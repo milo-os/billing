@@ -13,7 +13,7 @@
 # Node 25+ no longer ships corepack, so the build stage installs the pnpm that
 # packageManager pins; it stays in that stage only.
 
-FROM node:26.13.1-slim AS build
+FROM node:26.14.0-slim AS build
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 RUN npm install --global "$(node -p 'require("./package.json").packageManager.split("+")[0]')" --no-audit --no-fund && \
@@ -21,7 +21,7 @@ RUN npm install --global "$(node -p 'require("./package.json").packageManager.sp
 COPY . .
 RUN pnpm run build
 
-FROM node:26.13.1-slim
+FROM node:26.14.0-slim
 WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY serve.ts ./
