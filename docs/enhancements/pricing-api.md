@@ -21,6 +21,7 @@ latest-milestone: "v0"
   - [datumctl](#datumctl)
   - [The assistant](#the-assistant)
   - [Estimates](#estimates)
+  - [Usage that needs a quote](#usage-that-needs-a-quote)
 - [Rollout](#rollout)
 - [Open questions](#open-questions)
 - [Implementation History](#implementation-history)
@@ -148,6 +149,8 @@ VPC, Hosted Resources), and items in each. An item is one of four kinds:
 - An announced item is marked as not yet billed, so nobody, and no agent
   making an estimate, mistakes it for a charge.
 - An item can say "Contact us" above an amount, as egress does above 500 TB.
+  The list gives no rate above it, to people or to programs (see
+  [Usage that needs a quote](#usage-that-needs-a-quote)).
 - A new price that the list neither shows nor hides is flagged to staff, so
   nothing is billed without being on the page by accident.
 - Prices are written for people ("$1.00 per million requests", "$0.0504 per
@@ -295,7 +298,9 @@ datumctl billing estimate --usage 'alb-requests=50M' --usage 'egress=800GB'
 
 `estimate` prints a line per item with the quantity, the rate, any free
 allowance and the amount, then the monthly total before and after discounts,
-and what it assumed.
+and what it assumed. When part of the usage has no price, it prints a
+subtotal and says so (see
+[Usage that needs a quote](#usage-that-needs-a-quote)).
 
 ### The assistant
 
@@ -326,6 +331,55 @@ datumctl and the assistant.
 - An estimate isn't a quote. It's before tax and credits, and only as good
   as the usage it was given.
 
+### Usage that needs a quote
+
+Some usage has no price on the list: egress above 500 TB is "Contact us".
+An estimate that reaches it can't give a total. Treating that usage as free
+would be wrong, and so would carrying the last rate on, because we haven't
+offered that rate. So the estimate prices what has a price, says how much
+usage is left over, and doesn't call the result a total.
+
+For 600 TB of egress in a month, at public prices and before discounts:
+
+```text
+$ datumctl billing estimate --usage 'egress=600TB' --public
+
+Estimate for one month at public prices
+
+ITEM          USAGE         RATE            AMOUNT
+Egress data   200 GB        Free            $0.00
+              9,800 GB      $0.05 per GB    $490.00
+              140,000 GB    $0.04 per GB    $5,600.00
+              350,000 GB    $0.03 per GB    $10,500.00
+              100,000 GB    Contact us      Needs a quote
+
+Subtotal for the first 500 TB:   $16,590.00
+Not priced:                      100 TB of egress above 500 TB
+
+This is a subtotal, not a total. Egress above 500 TB a month is priced by
+agreement. Contact us for a rate.
+```
+
+- **In datumctl**, the last line is labelled "Subtotal", never "Total", and
+  the unpriced usage is listed under it. The command still succeeds.
+- **The assistant** says the same in words: the priced part, the usage that
+  needs a quote, and that the figure isn't the whole bill. When only the
+  high end of a low, expected and high estimate passes 500 TB, it gives the
+  low and expected totals and a subtotal for the high one.
+- **For programs**, an estimate says whether it's complete. An incomplete
+  one has a subtotal and no total, and lists each item's unpriced usage with
+  the amount it starts from. A program can't read a total that isn't one.
+  The price list itself gives no rate above the amount, so a program doing
+  its own sums has nothing to carry on with.
+- **An account with an agreed rate** above 500 TB has that rate on its own
+  price list, so its estimate is complete and has a total.
+
+An estimate and a bill answer different questions. An account that does pass
+500 TB in a month without an agreed rate isn't cut off, and the usage isn't
+free: it's billed at the last priced tier's rate. The estimate doesn't
+assume that, because it's what happens when nothing was agreed, not a price
+we're offering.
+
 ## Rollout
 
 1. **The price list**, matching today's pricing page, on staging. Close the
@@ -341,6 +395,8 @@ Each step is useful without the next.
 
 ## Open questions
 
+- **Nearing a "Contact us" amount.** Should staff be told when an account is
+  on course to pass one, so a rate is agreed before the usage is billed?
 - **How long are revisions kept?** Long enough to undo a mistake noticed
   late. 90 days is a starting point.
 - **Galactic VPC egress.** When it's measured, is it billed at the same
