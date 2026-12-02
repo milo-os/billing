@@ -36,6 +36,19 @@ This service sits in the middle: it answers the question *"who pays for this pro
 - A billing account cannot be deleted while it still has active project bindings.
 - Each project has exactly one active billing account binding at a time.
 
+## Claude Code Plugin
+
+Customers can ask Claude Code about their billing with the `milo-billing`
+plugin in [`claude-plugin/`](./claude-plugin): what they're spending and what
+drives it, invoices, payment problems, contract terms, prices and credits. It
+reads billing through the `datumctl billing` plugin in
+[`cmd/milo-billing`](./cmd/milo-billing).
+
+```bash
+claude plugin marketplace add datum-cloud/claude-code-plugins
+claude plugin install milo-billing@datum-claude-code-plugins
+```
+
 ## Development
 
 ```bash
