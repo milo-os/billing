@@ -21,9 +21,15 @@ const capabilityDir = "../../config/milo/assistant-capability"
 
 type agentConfiguration struct {
 	Spec struct {
-		Version string `json:"version"`
-		Tools   struct {
+		Version   string `json:"version"`
+		Knowledge struct {
+			Sources []struct {
+				URL string `json:"url"`
+			} `json:"sources"`
+		} `json:"knowledge"`
+		Tools struct {
 			MCPServers []struct {
+				Endpoint     string `json:"endpoint"`
 				ToolSelector struct {
 					Include []string `json:"include"`
 				} `json:"toolSelector"`
@@ -115,6 +121,30 @@ func TestNewestCapabilityMatchesTheServer(t *testing.T) {
 	for _, r := range c.Spec.Authority.Reads {
 		if r.GVK.Kind == "BillingEntitlement" {
 			t.Errorf("%s still reads BillingEntitlement", c.Spec.Version)
+		}
+	}
+}
+
+// The assistant refuses to send a caller's token over plain HTTP, so one
+// http:// URL here quietly takes every tool away.
+func TestNewestCapabilityOnlyUsesHTTPS(t *testing.T) {
+	c := newestConfiguration(t)
+	var urls []string
+	for _, source := range c.Spec.Knowledge.Sources {
+		urls = append(urls, source.URL)
+	}
+	for _, server := range c.Spec.Tools.MCPServers {
+		urls = append(urls, server.Endpoint)
+	}
+	for _, skill := range c.Spec.Skills {
+		urls = append(urls, skill.Source)
+	}
+	if len(urls) < 3 {
+		t.Fatalf("found only %d URLs in the newest capability; the test no longer reads it right", len(urls))
+	}
+	for _, u := range urls {
+		if !strings.HasPrefix(u, "https://") {
+			t.Errorf("%q is not an https URL", u)
 		}
 	}
 }

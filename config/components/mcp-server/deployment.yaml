@@ -48,6 +48,10 @@ spec:
             - mcp
             - --addr=:8080
             - --kubeconfig=/etc/kubernetes/milo/auth/kubeconfig.yaml
+            - --tls-cert-file=/etc/billing-mcp/tls/tls.crt
+            - --tls-key-file=/etc/billing-mcp/tls/tls.key
+          # Still named http although it carries HTTPS: the Service and the
+          # NetworkPolicy address this port by name and number.
           ports:
             - name: http
               containerPort: 8080
@@ -69,12 +73,14 @@ spec:
             httpGet:
               path: /healthz
               port: http
+              scheme: HTTPS
             initialDelaySeconds: 5
             periodSeconds: 10
           readinessProbe:
             httpGet:
               path: /healthz
               port: http
+              scheme: HTTPS
             initialDelaySeconds: 5
             periodSeconds: 10
           volumeMounts:
@@ -83,6 +89,9 @@ spec:
               readOnly: true
             - name: trust-bundle
               mountPath: /etc/kubernetes/pki/trust
+              readOnly: true
+            - name: serving-cert
+              mountPath: /etc/billing-mcp/tls
               readOnly: true
       volumes:
         # A kubeconfig naming the Milo API server and CA, without
@@ -93,4 +102,20 @@ spec:
         - name: trust-bundle
           configMap:
             name: datum-control-plane-trust-bundle
+        # The assistant only sends a caller's token over HTTPS, and verifies
+        # the certificate against the control plane's CA. It names the
+        # Service as it is deployed: billing-mcp in billing-system. A
+        # deployer that renames either must patch dns-names to match, or the
+        # assistant fails verification.
+        - name: serving-cert
+          csi:
+            driver: csi.cert-manager.io
+            readOnly: true
+            volumeAttributes:
+              csi.cert-manager.io/issuer-name: datum-control-plane
+              csi.cert-manager.io/issuer-kind: ClusterIssuer
+              csi.cert-manager.io/common-name: billing-mcp
+              csi.cert-manager.io/dns-names: billing-mcp,billing-mcp.billing-system.svc,billing-mcp.billing-system.svc.cluster.local
+              csi.cert-manager.io/key-usages: digital signature,key encipherment,server auth
+              csi.cert-manager.io/fs-group: "65532"
       terminationGracePeriodSeconds: 30

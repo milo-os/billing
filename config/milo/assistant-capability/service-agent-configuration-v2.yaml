@@ -42,7 +42,7 @@ spec:
     sources:
       - type: LLMDocs
         title: Usage, spend, prices, contracts, credits, billing accounts and invoices
-        url: http://billing-mcp.billing-system.svc.cluster.local:8080/llms-full.txt
+        url: https://billing-mcp.billing-system.svc.cluster.local:8080/llms-full.txt
     # Short explanations so basic questions need no fetch.
     concepts:
       - gvk:
@@ -75,12 +75,15 @@ spec:
       # Tools reach the assistant as "billing__<tool>", so they cannot clash
       # with another service's.
       - name: billing
-        # Points straight at billing-mcp, which is fine in staging.
+        # Points straight at billing-mcp, in staging and production, as the
+        # other services' agents do. HTTPS, as every URL here is: the
+        # assistant only sends the caller's token over HTTPS, and billing-mcp
+        # serves a certificate from the control plane's issuer for this name.
         #
-        # Production needs this changed to the AI gateway address. Going direct
-        # there means the call is not billed, does not carry the customer's
-        # identity, and is refused by CAPABILITY_MCP_ENDPOINT_HOSTS.
-        endpoint: http://billing-mcp.billing-system.svc.cluster.local:8080/mcp
+        # The assistant forwards the caller's identity only to hosts on its
+        # CAPABILITY_IDENTITY_FORWARD_HOSTS list, so each environment has to
+        # list this one.
+        endpoint: https://billing-mcp.billing-system.svc.cluster.local:8080/mcp
         toolSelector:
           # The approved list. Anything not named here is never offered to the
           # assistant, even if billing-mcp serves it.
@@ -103,20 +106,20 @@ spec:
   skills:
     - name: explain-spend
       description: Explain what a project's spend is made of, which meters and dimensions drive it, what discounts took off, and how it compares with the previous billing cycle
-      source: http://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/explain-spend.md
+      source: https://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/explain-spend.md
     - name: usage-spike
       description: Find when a meter's usage jumped, what drove it, and whether it is still going on
-      source: http://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/usage-spike.md
+      source: https://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/usage-spike.md
     - name: billing-problems
       description: Find why a billing account isn't working, such as a failed or expired card, an overdue invoice or a suspended account, and what fixes it
-      source: http://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/billing-problems.md
+      source: https://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/billing-problems.md
 
     - name: contract-and-renewal
       description: Answer what is in a billing account's contract, what it commits to, when its term ends, and whether it renews, carries on month to month or stops
-      source: http://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/contract-and-renewal.md
+      source: https://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/contract-and-renewal.md
     - name: what-will-i-pay
       description: Work out what something costs on this account, its rates, discounts and credit, and estimate the next invoice
-      source: http://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/what-will-i-pay.md
+      source: https://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/what-will-i-pay.md
 
   authority:
     # Reads run as the person asking, so this grants nothing they do not
