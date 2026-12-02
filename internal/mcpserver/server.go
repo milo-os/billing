@@ -4,7 +4,7 @@
 // MCP, alongside the documents it reads before calling them:
 //
 //	POST /mcp                  Streamable HTTP MCP, stateless
-//	GET  /llms-full.txt        Knowledge: usage, meters and spend
+//	GET  /llms-full.txt        Knowledge: usage, spend, prices and billing accounts
 //	GET  /runbooks/<name>.md   Skills: step-by-step procedures
 //	GET  /healthz              Liveness
 //

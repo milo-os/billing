@@ -95,33 +95,22 @@ func (c *Client) PaymentTerms(ctx context.Context, s Scope) *billingv1alpha1.Pay
 	if s.Org == "" {
 		return nil
 	}
-	base := Scope{Org: s.Org}.ControlPlane() + "/apis/billing.miloapis.com/v1alpha1/namespaces/organization-" + s.Org
-
 	accountName := ""
 	if s.Project != "" {
-		var bindings billingv1alpha1.BillingAccountBindingList
-		if err := c.Do(ctx, http.MethodGet, base+"/billingaccountbindings", nil, &bindings); err != nil {
+		name, err := c.projectAccountName(ctx, s.Org, s.Project)
+		if err != nil || name == "" {
 			return nil
 		}
-		for _, b := range bindings.Items {
-			if b.Spec.ProjectRef.Name == s.Project &&
-				(b.Status.Phase == "" || b.Status.Phase == billingv1alpha1.BillingAccountBindingPhaseActive) {
-				accountName = b.Spec.BillingAccountRef.Name
-				break
-			}
-		}
-		if accountName == "" {
-			return nil
-		}
+		accountName = name
 	}
 
-	var accounts billingv1alpha1.BillingAccountList
-	if err := c.Do(ctx, http.MethodGet, base+"/billingaccounts", nil, &accounts); err != nil {
+	accounts, err := c.ListBillingAccounts(ctx, s.Org)
+	if err != nil {
 		return nil
 	}
 	var chosen *billingv1alpha1.BillingAccount
-	for i := range accounts.Items {
-		a := &accounts.Items[i]
+	for i := range accounts {
+		a := &accounts[i]
 		switch {
 		case accountName != "":
 			if a.Name == accountName {
@@ -131,8 +120,8 @@ func (c *Client) PaymentTerms(ctx context.Context, s Scope) *billingv1alpha1.Pay
 			chosen = a
 		}
 	}
-	if chosen == nil && accountName == "" && len(accounts.Items) > 0 {
-		chosen = &accounts.Items[0]
+	if chosen == nil && accountName == "" && len(accounts) > 0 {
+		chosen = &accounts[0]
 	}
 	if chosen == nil {
 		return nil

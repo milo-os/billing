@@ -28,23 +28,37 @@ func orgBillingPath(org string) string {
 	return Scope{Org: org}.ControlPlane() + "/apis/billing.miloapis.com/v1alpha1/namespaces/organization-" + org
 }
 
-// ProjectBillingAccount returns the billing account a project is bound to,
-// or nil when it has no active binding.
-func (c *Client) ProjectBillingAccount(ctx context.Context, org, project string) (*billingv1alpha1.BillingAccount, error) {
-	var bindings billingv1alpha1.BillingAccountBindingList
-	if err := c.Do(ctx, http.MethodGet, orgBillingPath(org)+"/billingaccountbindings", nil, &bindings); err != nil {
+// ListBillingAccounts returns an organization's billing accounts.
+func (c *Client) ListBillingAccounts(ctx context.Context, org string) ([]billingv1alpha1.BillingAccount, error) {
+	var list billingv1alpha1.BillingAccountList
+	if err := c.Do(ctx, http.MethodGet, orgBillingPath(org)+"/billingaccounts", nil, &list); err != nil {
 		return nil, err
 	}
-	name := ""
+	return list.Items, nil
+}
+
+// projectAccountName returns the name of the billing account a project is
+// bound to, or "" when it has no active binding.
+func (c *Client) projectAccountName(ctx context.Context, org, project string) (string, error) {
+	var bindings billingv1alpha1.BillingAccountBindingList
+	if err := c.Do(ctx, http.MethodGet, orgBillingPath(org)+"/billingaccountbindings", nil, &bindings); err != nil {
+		return "", err
+	}
 	for _, b := range bindings.Items {
 		if b.Spec.ProjectRef.Name == project &&
 			(b.Status.Phase == "" || b.Status.Phase == billingv1alpha1.BillingAccountBindingPhaseActive) {
-			name = b.Spec.BillingAccountRef.Name
-			break
+			return b.Spec.BillingAccountRef.Name, nil
 		}
 	}
-	if name == "" {
-		return nil, nil
+	return "", nil
+}
+
+// ProjectBillingAccount returns the billing account a project is bound to,
+// or nil when it has no active binding.
+func (c *Client) ProjectBillingAccount(ctx context.Context, org, project string) (*billingv1alpha1.BillingAccount, error) {
+	name, err := c.projectAccountName(ctx, org, project)
+	if err != nil || name == "" {
+		return nil, err
 	}
 	var account billingv1alpha1.BillingAccount
 	if err := c.Do(ctx, http.MethodGet, orgBillingPath(org)+"/billingaccounts/"+name, nil, &account); err != nil {
@@ -83,21 +97,6 @@ func (c *Client) ListInvoices(ctx context.Context, org, account string) ([]billi
 	return out, nil
 }
 
-// AccountPlan returns the name of the Offer a billing account is on, or ""
-// when it can't be read.
-func (c *Client) AccountPlan(ctx context.Context, org, account string) string {
-	var list billingv1alpha1.BillingEntitlementList
-	if err := c.Do(ctx, http.MethodGet, orgBillingPath(org)+"/billingentitlements", nil, &list); err != nil {
-		return ""
-	}
-	for _, e := range list.Items {
-		if e.Spec.BillingAccountRef.Name == account {
-			return e.Spec.OfferRef.Name
-		}
-	}
-	return ""
-}
-
 // AccountSummary is what the assistant may know about a billing account.
 // Contact details, postal addresses and tax IDs are deliberately left out.
 type AccountSummary struct {
@@ -113,8 +112,11 @@ type AccountSummary struct {
 	Currency     string            `json:"currency"`
 	PaymentTerms *TermsSummary     `json:"paymentTerms,omitempty"`
 	CurrentCycle *Period           `json:"currentCycle,omitempty"`
-	Plan         string            `json:"plan,omitempty"`
 	Arrangement  *ArrangementTerms `json:"invoiceArrangement,omitempty"`
+	// Contract is the contract the account is billed under, when it has one.
+	Contract *ContractSummary `json:"contract,omitempty"`
+	// Discounts is set when any of the account's prices is discounted.
+	Discounts *DiscountsSummary `json:"discounts,omitempty"`
 	// DefaultPaymentMethod is what invoices are charged to.
 	DefaultPaymentMethod *PaymentMethodSummary `json:"defaultPaymentMethod,omitempty"`
 	LinkedProjects       int32                 `json:"linkedProjects"`
@@ -135,6 +137,9 @@ type ArrangementTerms struct {
 	CreditLimit string `json:"creditLimit,omitempty"`
 	StartsAt    string `json:"startsAt,omitempty"`
 	EndsAt      string `json:"endsAt,omitempty"`
+	// EndsWithContract is set when the terms last as long as the account's
+	// contract and end when it stops.
+	EndsWithContract bool `json:"endsWithContract,omitempty"`
 }
 
 // PaymentMethodSummary is what the assistant may know about a payment
@@ -171,8 +176,9 @@ type BankSummary struct {
 // InvoiceSummary is one invoice.
 type InvoiceSummary struct {
 	Name string `json:"name"`
-	// Number is the invoice's number on the document, such as
-	// "DATUM-0042", once it's issued. Name is internal.
+	// Number is the invoice's number on the document, exactly as the
+	// provider assigned it, such as "1042-0003", once it's issued. It has no
+	// format to rely on: pass it on unchanged. Name is internal.
 	Number      string `json:"number,omitempty"`
 	PeriodStart string `json:"periodStart"`
 	PeriodEnd   string `json:"periodEnd"`
@@ -193,18 +199,24 @@ type InvoiceSummary struct {
 
 // SummarizeAccount describes a billing account. defaultPM is its default
 // payment method, when it could be read.
-func SummarizeAccount(a *billingv1alpha1.BillingAccount, plan string, defaultPM *billingv1alpha1.PaymentMethod, now time.Time) AccountSummary {
+func SummarizeAccount(a *billingv1alpha1.BillingAccount, defaultPM *billingv1alpha1.PaymentMethod, now time.Time) AccountSummary {
 	s := AccountSummary{
 		Name:           a.Name,
 		DisplayName:    a.Annotations[displayNameAnnotation],
 		Phase:          string(a.Status.Phase),
 		Currency:       a.Spec.CurrencyCode,
-		Plan:           plan,
 		LinkedProjects: a.Status.LinkedProjectsCount,
+		Contract:       SummarizeContract(a, now),
+		Discounts:      SummarizeDiscounts(a),
 	}
 	for _, c := range a.Status.Conditions {
 		if c.Type == "Ready" {
 			s.Status = c.Message
+		}
+		// ContractRenewalDue is the other way round: False while there is
+		// nothing to decide. The contract's term says when it is due.
+		if c.Type == billingv1alpha1.BillingAccountConditionContractRenewalDue {
+			continue
 		}
 		if c.Status != metav1.ConditionTrue && c.Message != "" {
 			s.Issues = append(s.Issues, c.Message)
@@ -216,7 +228,10 @@ func SummarizeAccount(a *billingv1alpha1.BillingAccount, plan string, defaultPM 
 	current, _ := BillingCycles(CycleTerms(a, now), now)
 	s.CurrentCycle = &Period{Name: current.Name, Start: current.Start, End: current.End, Label: RangeLabel(current.Start, current.PeriodEnd)}
 	if arr := a.Status.PaymentArrangement; arr != nil {
-		terms := &ArrangementTerms{Type: string(arr.Type), StartsAt: dateOf(arr.StartsAt), EndsAt: dateOf(arr.EndsAt)}
+		terms := &ArrangementTerms{
+			Type: string(arr.Type), StartsAt: dateOf(arr.StartsAt), EndsAt: dateOf(arr.EndsAt),
+			EndsWithContract: arr.EndsWithContract,
+		}
 		if arr.Invoice != nil {
 			terms.NetDays = arr.Invoice.NetDays
 			terms.CreditLimit = arr.Invoice.CreditLimit

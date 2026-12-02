@@ -39,8 +39,9 @@ func newUsageCommand(out io.Writer, newAPI func() (api, error)) *cobra.Command {
 
 Usage is read from Milo's UsageQuery API with your datumctl session. With a
 project selected (in your context or with --project), the query only sees that
-project's usage. Spend is priced the way the invoice prices it, before taxes,
-credits and discounts.`,
+project's usage. Spend is priced the way the invoice prices it: after your
+plan's discounts, and before taxes, credits and minimum commitments. When a
+discount took something off, the table also shows the amount before it.`,
 		Example: `  # Usage and spend for the current billing cycle
   datumctl billing usage
 
@@ -171,7 +172,7 @@ var flagNames = strings.NewReplacer("invalid from", "invalid --from", "invalid t
 	"unknown cycle", "unknown --cycle")
 
 type tableRow struct {
-	date, service, meter, group, usage, spend string
+	date, service, meter, group, usage, before, discount, spend string
 }
 
 func renderTable(out io.Writer, r usagereport.Report, opts summaryOptions) error {
@@ -186,12 +187,28 @@ func renderTable(out io.Writer, r usagereport.Report, opts summaryOptions) error
 	// Spend is per meter, so it only fits a row per meter.
 	showSpend := !breakdown && !opts.daily
 
+	// A discount gets its own columns, so a spend of $0 reads as discounted
+	// rather than as free or unpriced.
+	showDiscount := false
+	if showSpend {
+		showDiscount = r.Spend.Discounted()
+		for _, m := range r.Meters {
+			showDiscount = showDiscount || m.Spend.Discounted()
+		}
+	}
+
 	var rows []tableRow
 	for _, m := range r.Meters {
-		row := tableRow{service: m.Service, meter: m.Name, usage: m.Display, spend: "—"}
+		row := tableRow{service: m.Service, meter: m.Name, usage: m.Display, before: "—", discount: "—", spend: "—"}
 		switch {
 		case m.Spend != nil:
 			row.spend = m.Spend.Display
+			if m.Spend.BeforeDiscounts != nil {
+				row.before = m.Spend.BeforeDiscounts.Display
+			}
+			if m.Spend.Discounted() {
+				row.discount = m.Spend.DiscountLabel()
+			}
 		case m.SpendUnavailable:
 			row.spend = "unavailable"
 		}
@@ -229,6 +246,9 @@ func renderTable(out io.Writer, r usagereport.Report, opts summaryOptions) error
 			header = append(header, strings.ToUpper(opts.by))
 		}
 		header = append(header, "USAGE")
+		if showDiscount {
+			header = append(header, "BEFORE DISCOUNT", "DISCOUNT")
+		}
 		if showSpend {
 			header = append(header, "SPEND")
 		}
@@ -243,6 +263,9 @@ func renderTable(out io.Writer, r usagereport.Report, opts summaryOptions) error
 				cells = append(cells, row.group)
 			}
 			cells = append(cells, row.usage)
+			if showDiscount {
+				cells = append(cells, row.before, row.discount)
+			}
 			if showSpend {
 				cells = append(cells, row.spend)
 			}
@@ -255,6 +278,8 @@ func renderTable(out io.Writer, r usagereport.Report, opts summaryOptions) error
 
 	_, _ = fmt.Fprintln(out)
 	switch {
+	case r.Spend.Discounted():
+		_, _ = fmt.Fprintf(out, "Spend this period: %s\n", r.Spend.Summary)
 	case r.Spend != nil:
 		_, _ = fmt.Fprintf(out, "Spend this period: %s\n", r.Spend.Display)
 	case r.SpendUnavailable:

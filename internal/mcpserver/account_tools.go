@@ -20,6 +20,8 @@ const (
 	ToolGetBillingAccount  = "get_billing_account"
 	ToolListPaymentMethods = "list_payment_methods"
 	ToolListInvoices       = "list_invoices"
+	ToolListPrices         = "list_prices"
+	ToolGetBalance         = "get_balance"
 )
 
 const (
@@ -39,14 +41,44 @@ type ListInvoicesArgs struct {
 	Limit  int    `json:"limit,omitempty" jsonschema:"Most invoices to return, newest first. Defaults to 12, at most 50."`
 }
 
+// ListPricesArgs are list_prices' arguments.
+type ListPricesArgs struct {
+	Search string `json:"search,omitempty" jsonschema:"Only prices whose name, service or meter contains this text, e.g. egress, compute or dns. Omit for every price."`
+	Type   string `json:"type,omitempty" jsonschema:"Only usage (metered rates) or fees (one-time and recurring fixed fees). Omit for both."`
+}
+
+// GetBalanceArgs are get_balance's arguments.
+type GetBalanceArgs struct {
+	IncludeEnded bool `json:"includeEnded,omitempty" jsonschema:"Also list credits that expired, were voided or failed. They are only counted otherwise."`
+}
+
 func registerAccountTools(server *mcp.Server, t *tools) {
 	addTool(server, &mcp.Tool{
 		Name: ToolGetBillingAccount,
 		Description: "The billing account this project is billed to: whether it is ready or suspended and why, " +
-			"its currency, plan, payment terms and current billing cycle, any invoice arrangement, and the default " +
-			"payment method invoices are charged to.",
+			"its currency, payment terms and current billing cycle, any invoice arrangement, the default payment " +
+			"method invoices are charged to, its discounts, and its contract when it has one: when it started, its " +
+			"term, when that ends and whether it renews, carries on month to month or stops, and its fixed fees. " +
+			"Use it for questions about the contract, renewal or discounts as well as the account's status.",
 		Annotations: readOnly(),
 	}, t.getBillingAccount)
+
+	addTool(server, &mcp.Tool{
+		Name: ToolListPrices,
+		Description: "What this project's billing account is charged: every usage rate (per GB, per million " +
+			"requests, per vCPU-hour, with tiers and free allowances) and every fixed fee, each with its discount. " +
+			"These are the account's own prices, which can differ from the public price list. Use it for \"what " +
+			"does X cost\" and \"what are my rates\"; narrow a long list with search or type.",
+		Annotations: readOnly(),
+	}, t.listPrices)
+
+	addTool(server, &mcp.Tool{
+		Name: ToolGetBalance,
+		Description: "Credits and balance for this project's billing account: credit remaining, what is owed on " +
+			"invoices already issued, the current billing period so far (usage, how much of it credit covers and " +
+			"what would be due), and each credit grant with what is left of it and when it expires.",
+		Annotations: readOnly(),
+	}, t.getBalance)
 
 	addTool(server, &mcp.Tool{
 		Name: ToolListPaymentMethods,
@@ -113,8 +145,99 @@ func (t *tools) getBillingAccount(ctx context.Context, _ *mcp.CallToolRequest, _
 			}
 		}
 	}
-	plan := client.AccountPlan(ctx, ac.org, ac.account.Name)
-	return jsonResult(usagereport.SummarizeAccount(ac.account, plan, defaultPM, t.now()))
+	return jsonResult(usagereport.SummarizeAccount(ac.account, defaultPM, t.now()))
+}
+
+// priceList is list_prices' result.
+type priceList struct {
+	BillingAccount string `json:"billingAccount"`
+	Currency       string `json:"currency"`
+	// Discounts sums up the discounts across every price, filtered or not.
+	Discounts *usagereport.DiscountsSummary `json:"discounts,omitempty"`
+	Prices    []usagereport.PriceSummary    `json:"prices"`
+	// Total is how many prices the account has when a filter left some out.
+	Total int      `json:"total,omitempty"`
+	Notes []string `json:"notes,omitempty"`
+}
+
+func (t *tools) listPrices(ctx context.Context, _ *mcp.CallToolRequest, args ListPricesArgs) (*mcp.CallToolResult, any, error) {
+	filter := usagereport.PriceFilter{Search: strings.TrimSpace(args.Search), Type: strings.ToLower(strings.TrimSpace(args.Type))}
+	switch filter.Type {
+	case "", usagereport.PriceTypeUsage, usagereport.PriceTypeFees:
+	case "fee":
+		filter.Type = usagereport.PriceTypeFees
+	default:
+		return errorResult(fmt.Sprintf("Unknown type %q; use usage or fees.", args.Type)), nil, nil
+	}
+
+	ac, msg := t.account(ctx)
+	if msg != "" {
+		return errorResult(msg), nil, nil
+	}
+	all := usagereport.SummarizePrices(ac.account, usagereport.PriceFilter{})
+	out := priceList{
+		BillingAccount: ac.account.Name,
+		Currency:       ac.account.Spec.CurrencyCode,
+		Discounts:      usagereport.SummarizeDiscounts(ac.account),
+		Prices:         usagereport.SummarizePrices(ac.account, filter),
+	}
+	switch {
+	case len(all) == 0:
+		out.Notes = append(out.Notes, "This account's prices aren't published: it has no plan yet, or its plan "+
+			"isn't published. Don't quote public list prices as the account's own.")
+	case len(out.Prices) == 0:
+		out.Total = len(all)
+		out.Notes = append(out.Notes, fmt.Sprintf("None of the account's %d prices match; call list_prices "+
+			"without search or type to see them all.", len(all)))
+	default:
+		if len(out.Prices) < len(all) {
+			out.Total = len(all)
+		}
+		out.Notes = append(out.Notes, "Prices are before discounts and taxes; discountPercent is what comes off each.")
+	}
+	return jsonResult(out)
+}
+
+// balanceResult is get_balance's result.
+type balanceResult struct {
+	BillingAccount string `json:"billingAccount"`
+	usagereport.BalanceSummary
+	Notes []string `json:"notes,omitempty"`
+}
+
+func (t *tools) getBalance(ctx context.Context, _ *mcp.CallToolRequest, args GetBalanceArgs) (*mcp.CallToolResult, any, error) {
+	ac, msg := t.account(ctx)
+	if msg != "" {
+		return errorResult(msg), nil, nil
+	}
+	client := ac.caller.client
+
+	// The balance and the grants are read separately, and either says
+	// something on its own: the balance has what is left, the grants why
+	// they were given and the ones that ended.
+	balance, balanceErr := client.Balance(ctx, ac.org, ac.account.Name)
+	grants, grantsErr := client.ListCreditGrants(ctx, ac.org, ac.account.Name)
+	if balanceErr != nil && grantsErr != nil {
+		return errorResult(describeAccountError(balanceErr, ac.caller.project)), nil, nil
+	}
+
+	out := balanceResult{
+		BillingAccount: ac.account.Name,
+		BalanceSummary: usagereport.SummarizeBalance(balance, grants, args.IncludeEnded),
+	}
+	if balanceErr != nil {
+		out.Notes = append(out.Notes, "The live balance "+balanceUnavailable(balanceErr)+", so credit remaining, the "+
+			"amount owed and the current period are missing. list_invoices shows unpaid invoices.")
+	}
+	if grantsErr != nil {
+		out.Notes = append(out.Notes, "The credit grants couldn't be read, so credits are listed without their reason, "+
+			"and expired or voided ones aren't counted.")
+	}
+	if n := out.EndedCredits; n > 0 {
+		out.Notes = append(out.Notes, fmt.Sprintf("%d expired, voided or failed credits are left out; call "+
+			"get_balance with includeEnded to list them.", n))
+	}
+	return jsonResult(out)
 }
 
 func (t *tools) listPaymentMethods(ctx context.Context, _ *mcp.CallToolRequest, _ ListPaymentMethodsArgs) (*mcp.CallToolResult, any, error) {
@@ -161,6 +284,21 @@ func (t *tools) listInvoices(ctx context.Context, _ *mcp.CallToolRequest, args L
 		"billingAccount": ac.account.Name,
 		"invoices":       usagereport.SummarizeInvoices(invoices, args.Status, limit, t.now()),
 	})
+}
+
+// balanceUnavailable says why the live balance is missing, to follow "The
+// live balance".
+func balanceUnavailable(err error) string {
+	var apiErr *usagereport.APIError
+	if errors.As(err, &apiErr) {
+		switch apiErr.Status {
+		case http.StatusForbidden:
+			return "isn't readable by the person asking"
+		case http.StatusNotFound, http.StatusServiceUnavailable:
+			return "isn't available right now"
+		}
+	}
+	return "couldn't be read"
 }
 
 // describeAccountError explains a failure to read the organization's billing

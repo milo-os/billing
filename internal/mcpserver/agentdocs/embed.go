@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package agentdocs embeds the documents the assistant reads before calling
-// billing's MCP tools: a knowledge document about usage, meters and spend,
-// and skills (runbooks) with step-by-step procedures. It lives under
+// billing's MCP tools: a knowledge document about usage, spend, prices,
+// contracts, credits and billing accounts, and skills (runbooks) with
+// step-by-step procedures. It lives under
 // internal/ so the container build, which copies internal/, includes it.
 package agentdocs
 

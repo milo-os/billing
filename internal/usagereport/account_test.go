@@ -3,6 +3,7 @@
 package usagereport
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -81,7 +82,7 @@ func TestSummarizeInvoices(t *testing.T) {
 		Message: "Invoice currency EUR does not match the billing account's USD.",
 	}}
 	invoices = append(invoices, mismatch)
-	invoices[2].Status.Number = "DATUM-0042"
+	invoices[2].Status.Number = "1042-0003"
 
 	got := SummarizeInvoices(invoices, "", 0, accountNow)
 	if len(got) != 3 || got[0].Name != "acme-2026-10" || got[1].Name != "acme-2026-09" || got[2].Name != "acme-2026-07" {
@@ -90,7 +91,7 @@ func TestSummarizeInvoices(t *testing.T) {
 	if !got[1].Overdue || got[0].Overdue {
 		t.Errorf("only the September invoice is past its due date: %+v", got)
 	}
-	if got[0].Total != "$12.50" || got[0].Number != "DATUM-0042" || got[0].Link != "https://invoice.stripe.com/i/acct_1/test_acme-2026-10" {
+	if got[0].Total != "$12.50" || got[0].Number != "1042-0003" || got[0].Link != "https://invoice.stripe.com/i/acct_1/test_acme-2026-10" {
 		t.Errorf("invoice = %+v", got[0])
 	}
 	if got[2].Problem == "" {
@@ -116,8 +117,8 @@ func TestSummarizeAccount(t *testing.T) {
 	}
 	pm := card("pm-1", 10, 2030, billingv1alpha1.PaymentMethodPhaseFailed)
 
-	s := SummarizeAccount(a, "payg-4", &pm, accountNow)
-	if s.DisplayName != "Acme" || s.Phase != "Suspended" || s.Status != "Billing account is suspended." || s.Plan != "payg-4" {
+	s := SummarizeAccount(a, &pm, accountNow)
+	if s.DisplayName != "Acme" || s.Phase != "Suspended" || s.Status != "Billing account is suspended." {
 		t.Errorf("summary = %+v", s)
 	}
 	if len(s.Issues) != 2 {
@@ -128,5 +129,26 @@ func TestSummarizeAccount(t *testing.T) {
 	}
 	if s.DefaultPaymentMethod == nil || !s.DefaultPaymentMethod.Default || s.DefaultPaymentMethod.Card.Last4 != "4242" {
 		t.Errorf("default payment method = %+v", s.DefaultPaymentMethod)
+	}
+}
+
+// The number is whatever the provider assigned, so every format must reach
+// the assistant and the CLI exactly as it was.
+func TestSummarizeInvoicesKeepsTheNumberAsAssigned(t *testing.T) {
+	numbers := []string{"1042-0003", "DATUM-0042", "inv_00042", " 7a/B-0001 ", "000123"}
+	var invoices []billingv1alpha1.Invoice
+	for i, number := range numbers {
+		inv := invoice("acme-"+strconv.Itoa(i), "inv_"+strconv.Itoa(i), accountNow.AddDate(0, -i, 0), billingv1alpha1.InvoicePhaseOpen, nil)
+		inv.Status.Number = number
+		invoices = append(invoices, inv)
+	}
+	got := SummarizeInvoices(invoices, "", 0, accountNow)
+	if len(got) != len(numbers) {
+		t.Fatalf("got %d invoices, want %d", len(got), len(numbers))
+	}
+	for i, number := range numbers {
+		if got[i].Number != number {
+			t.Errorf("invoice %d number = %q, want %q unchanged", i, got[i].Number, number)
+		}
 	}
 }

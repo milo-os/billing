@@ -1,0 +1,44 @@
+# Work out what someone will pay
+
+Use when someone asks what something costs them, what their rates or
+discounts are, how much credit they have, or what their next invoice will
+come to.
+
+1. For "what does X cost" or "what are my rates", call list_prices, with
+   search for the service or meter they mean (e.g. egress, compute, dns).
+   - Quote the price as written. For tiers, give each range and its price,
+     and point out a "Free" tier as the allowance. For a per-second rate,
+     lead with perHour.
+   - Prices are the account's own and are before discounts and taxes. When
+     discountPercent is set, say what comes off; for a fee, give
+     priceAfterDiscount.
+   - If the list is empty, the account's prices aren't published. Say so;
+     don't quote public list prices as theirs.
+2. For "what discount do I get", call get_billing_account and read
+   discounts: one percentage for everything, or the discounted prices. No
+   discounts field means none.
+3. For "how much credit do I have" or "what do I owe", call get_balance.
+   Give creditRemaining and amountOwed, then the credits that matter: what
+   is left of each and when it expires, soonest first. If amountOwed is
+   above zero, call list_invoices with status PastDue, then Open, for the
+   invoices and their links.
+4. For "what will my next invoice be", put it together and call it an
+   estimate:
+   - get_balance's currentPeriod: usage spend so far this period, the credit
+     expected to cover it, and what would be due if invoiced now.
+   - get_billing_account's contract, if there is one: its recurring fees,
+     after their discounts, billed in advance or in arrears.
+   - The period isn't over, so usage will keep adding to it. Don't project
+     the rest of the period unless they ask; if they do, scale the spend so
+     far by the share of the period that has passed and say that is all it
+     is.
+   - Taxes are added on the invoice and aren't in any of these figures.
+5. For "what would it cost if I used N of something", multiply the rate from
+   list_prices, walking the tiers in order, then take off discountPercent.
+   Show the working and call it an estimate: tiers count the whole billing
+   account's usage in the period, so usage already metered moves the
+   starting tier.
+
+Use figures as the tools display them. For usage already metered, always
+prefer usage_summary's spend to your own arithmetic: it prices tiers and
+discounts exactly as the invoice does.
