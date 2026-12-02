@@ -176,3 +176,49 @@ func TestResolveWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildCarriesDiscounts(t *testing.T) {
+	q, defs := sample()
+	// Staging's default offer discounts usage 100%, so spend is $0.
+	q.Status.Spend = &usagev1alpha1.UsageSpend{Amount: "0", AmountBeforeDiscounts: "412.30", DiscountAmount: "412.30", Currency: "USD"}
+	q.Status.Meters[0].Spend = &usagev1alpha1.UsageSpend{Amount: "9.08", AmountBeforeDiscounts: "11.35", DiscountAmount: "2.27", Currency: "USD"}
+	r := Build(Scope{Org: "acme"}, testWindow, q, defs, ReportOptions{})
+
+	total := r.Spend
+	if total.Display != "$0" || total.BeforeDiscounts.Display != "$412.30" || total.Discount.Display != "$412.30" || total.DiscountPercent != 100 {
+		t.Errorf("total = %+v", total)
+	}
+	if total.Summary != "$0 after a $412.30 discount (100% off $412.30)" {
+		t.Errorf("total summary = %q", total.Summary)
+	}
+	egress := r.Meters[1].Spend
+	if egress.Amount != "9.08" || egress.DiscountPercent != 20 || egress.Summary != "$9.08 after a $2.27 discount (20% off $11.35)" {
+		t.Errorf("egress = %+v", egress)
+	}
+	if got := egress.DiscountLabel(); got != "\u2212$2.27 (20% off)" {
+		t.Errorf("discount label = %q", got)
+	}
+}
+
+func TestBuildSpendWithoutADiscount(t *testing.T) {
+	q, defs := sample()
+	// A provider that doesn't report discounts: the amount is all there is.
+	r := Build(Scope{Org: "acme"}, testWindow, q, defs, ReportOptions{})
+	if s := r.Spend; s.BeforeDiscounts != nil || s.Discount != nil || s.Discounted() || s.Summary != "" {
+		t.Errorf("spend without discount fields = %+v", s)
+	}
+
+	// Reported, with nothing taken off: carried, but not a discount.
+	q.Status.Spend = &usagev1alpha1.UsageSpend{Amount: "0.05", AmountBeforeDiscounts: "0.05", DiscountAmount: "0", Currency: "USD"}
+	r = Build(Scope{Org: "acme"}, testWindow, q, defs, ReportOptions{})
+	if s := r.Spend; s.BeforeDiscounts == nil || s.Discount.Display != "$0" || s.Discounted() || s.DiscountLabel() != "" {
+		t.Errorf("spend with a zero discount = %+v", s)
+	}
+
+	// One of the two alone means the provider didn't say.
+	q.Status.Spend = &usagev1alpha1.UsageSpend{Amount: "0.05", AmountBeforeDiscounts: "0.05", Currency: "USD"}
+	r = Build(Scope{Org: "acme"}, testWindow, q, defs, ReportOptions{})
+	if s := r.Spend; s.BeforeDiscounts != nil || s.Discount != nil {
+		t.Errorf("half-reported discount = %+v", s)
+	}
+}

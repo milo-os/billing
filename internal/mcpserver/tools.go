@@ -96,7 +96,9 @@ func registerTools(server *mcp.Server, t *tools) {
 		Name: ToolUsageSummary,
 		Description: "Usage and spend for this project over a billing cycle or date range: each meter's usage " +
 			"(e.g. requests, egress bytes, tokens, vCPU time) with what it costs, and the total spend. " +
-			"Start here for questions about usage, cost, spend or the bill. Spend is before taxes, credits and discounts.",
+			"Start here for questions about usage, cost, spend or the bill. Spend is after the plan's discounts " +
+			"and before taxes, credits and minimum commitments; when a discount took something off, the amount " +
+			"before it and the discount are given too, so a spend of $0 can be a 100% discount rather than no cost.",
 		Annotations: readOnly(),
 	}, t.usageSummary)
 

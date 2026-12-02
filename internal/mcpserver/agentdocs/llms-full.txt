@@ -31,8 +31,20 @@ while it still has usage.
 
 Spend is what the usage costs, priced the way the invoice prices it: with the
 prices of the billing account's plan in effect at the time, with tiered prices
-continuing from usage earlier in the billing period. It is before taxes,
-credits and discounts, so the invoice total can differ.
+continuing from usage earlier in the billing period. It is after the plan's
+discounts, as the invoice charges it, and before taxes, credits and minimum
+commitments, so the invoice total can differ.
+
+- When the usage provider reports them, a spend also gives beforeDiscounts
+  (what the usage costs at the account's rates), discount (what the plan's
+  discounts take off) and, when something was taken off, discountPercent and
+  a summary such as "$0 after a $412.30 discount (100% off $412.30)". The
+  spend itself is always the amount after the discount.
+- A spend of $0 with a discount is not "no usage" or "free": say what the
+  usage would cost and that the discount covers it. Some accounts are
+  discounted 100% on purpose.
+- Without beforeDiscounts and discount, the spend is all that is known;
+  don't infer that there is no discount.
 
 - Spend is per meter and for the whole period. A breakdown or daily view
   shows usage only.

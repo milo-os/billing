@@ -156,6 +156,40 @@ func TestSummaryTable(t *testing.T) {
 	}
 }
 
+func TestSummaryTableShowsDiscounts(t *testing.T) {
+	client := sampleAPI()
+	// Staging's default offer discounts usage 100%: spend is $0 on purpose.
+	client.status.Spend = &usagev1alpha1.UsageSpend{Amount: "0", AmountBeforeDiscounts: "1.75", DiscountAmount: "1.75", Currency: "USD"}
+	client.status.Meters[0].Spend = &usagev1alpha1.UsageSpend{Amount: "0", AmountBeforeDiscounts: "1.70", DiscountAmount: "1.70", Currency: "USD"}
+	client.status.Meters[1].Spend = &usagev1alpha1.UsageSpend{Amount: "0.05", AmountBeforeDiscounts: "0.05", DiscountAmount: "0", Currency: "USD"}
+	out := run(t, client, usagereport.Scope{Org: "acme"}, "table", summaryOptions{})
+
+	for _, want := range []string{
+		"BEFORE DISCOUNT", "DISCOUNT", "SPEND",
+		"$1.70", "\u2212$1.70 (100% off)", "$0",
+		"Spend this period: $0 after a $1.75 discount (100% off $1.75)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output is missing %q:\n%s", want, out)
+		}
+	}
+	// Egress has no discount: its amount before discounts is its spend.
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "ALB Egress") && strings.Join(strings.Fields(line), " ") != "Networking ALB Egress 270 MB $0.05 — $0.05" {
+			t.Errorf("egress row = %q", line)
+		}
+	}
+}
+
+func TestSummaryTableWithoutDiscountsHasNoDiscountColumns(t *testing.T) {
+	client := sampleAPI()
+	client.status.Spend = &usagev1alpha1.UsageSpend{Amount: "1.75", AmountBeforeDiscounts: "1.75", DiscountAmount: "0", Currency: "USD"}
+	out := run(t, client, usagereport.Scope{Org: "acme"}, "table", summaryOptions{})
+	if strings.Contains(out, "DISCOUNT") || !strings.Contains(out, "Spend this period: $1.75\n") {
+		t.Errorf("a zero discount should not add columns:\n%s", out)
+	}
+}
+
 func TestSummaryAllShowsIdleMeters(t *testing.T) {
 	out := run(t, sampleAPI(), usagereport.Scope{Org: "acme"}, "table", summaryOptions{all: true})
 	if !strings.Contains(out, "DNS Queries") || strings.Contains(out, "hidden") {

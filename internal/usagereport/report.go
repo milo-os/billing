@@ -3,6 +3,8 @@
 package usagereport
 
 import (
+	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -31,6 +33,49 @@ type Money struct {
 	Amount   string `json:"amount"`
 	Currency string `json:"currency"`
 	Display  string `json:"display"`
+}
+
+// Spend is what usage costs. The amount is after the plan's discounts, as
+// the invoice charges it, and before taxes, credits and minimum
+// commitments.
+type Spend struct {
+	Money
+	// BeforeDiscounts is what the usage costs before the plan's discounts,
+	// and Discount what they take off. They are set together, when the
+	// usage provider reports them; without them the amount is all that is
+	// known.
+	BeforeDiscounts *Money `json:"beforeDiscounts,omitempty"`
+	Discount        *Money `json:"discount,omitempty"`
+	// DiscountPercent is the discount as a share of BeforeDiscounts, to the
+	// nearest whole percent. It is worked out from the amounts, so usage
+	// under two different discounts shows what they took off together.
+	// Unset when nothing was discounted, or less than half a percent was.
+	DiscountPercent int `json:"discountPercent,omitempty"`
+	// Summary reads the three together when a discount took something off,
+	// e.g. "$0 after a $412.30 discount (100% off $412.30)", so a spend of
+	// $0 isn't mistaken for no usage or no price.
+	Summary string `json:"summary,omitempty"`
+}
+
+// Discounted reports whether a discount took something off the spend.
+func (s *Spend) Discounted() bool {
+	return s != nil && s.Summary != ""
+}
+
+// DiscountLabel is the discount as it reads beside the spend, e.g.
+// "−$4.48 (100% off)", or "" when nothing was discounted.
+func (s *Spend) DiscountLabel() string {
+	if !s.Discounted() {
+		return ""
+	}
+	return fmt.Sprintf("\u2212%s (%s)", s.Discount.Display, s.percentOff())
+}
+
+func (s *Spend) percentOff() string {
+	if s.DiscountPercent == 0 {
+		return "under 1% off"
+	}
+	return fmt.Sprintf("%d%% off", s.DiscountPercent)
 }
 
 // Point is one day's usage.
@@ -68,7 +113,7 @@ type Meter struct {
 	Display   string  `json:"display"`
 	Qualifier string  `json:"qualifier,omitempty"`
 	// Spend is unset when no plan prices the meter.
-	Spend            *Money     `json:"spend,omitempty"`
+	Spend            *Spend     `json:"spend,omitempty"`
 	SpendUnavailable bool       `json:"spendUnavailable,omitempty"`
 	Deprecated       bool       `json:"deprecated,omitempty"`
 	Daily            []Point    `json:"daily,omitempty"`
@@ -94,9 +139,10 @@ type Report struct {
 	// so there is no usage to report.
 	NoBillingAccount bool    `json:"noBillingAccount,omitempty"`
 	Meters           []Meter `json:"meters"`
-	// Spend is the total across meters, before taxes, credits and
-	// discounts. It is left out when ReportOptions.Meter narrows the report.
-	Spend            *Money `json:"spend,omitempty"`
+	// Spend is the total across meters, after the plan's discounts and
+	// before taxes, credits and minimum commitments. It is left out when
+	// ReportOptions.Meter narrows the report.
+	Spend            *Spend `json:"spend,omitempty"`
 	SpendUnavailable bool   `json:"spendUnavailable,omitempty"`
 	// MetersWithoutUsage counts published meters left out for having no
 	// usage (see ReportOptions.IncludeIdle).
@@ -172,7 +218,7 @@ func Build(s Scope, w Window, q *usagev1alpha1.UsageQuery, defs []billingv1alpha
 			Deprecated:       mi.deprecated,
 		}
 		if m.Spend != nil {
-			meter.Spend = money(m.Spend.Amount, m.Spend.Currency)
+			meter.Spend = spend(m.Spend)
 		}
 		if opts.Daily && total != nil {
 			meter.Daily = points(unit, total.Points)
@@ -224,7 +270,7 @@ func Build(s Scope, w Window, q *usagev1alpha1.UsageQuery, defs []billingv1alpha
 	if opts.Meter == "" {
 		switch {
 		case q.Status.Spend != nil:
-			report.Spend = money(q.Status.Spend.Amount, q.Status.Spend.Currency)
+			report.Spend = spend(q.Status.Spend)
 		case q.Status.SpendError != "":
 			report.SpendUnavailable = true
 		}
@@ -243,6 +289,26 @@ func matchesMeter(want string, m usagev1alpha1.MeterUsage, mi meterInfo) bool {
 
 func money(amount, currency string) *Money {
 	return &Money{Amount: amount, Currency: currency, Display: FormatMoney(amount, currency)}
+}
+
+// spend carries a UsageSpend into a report. The amount before discounts and
+// the discount come together or not at all, as the portals read them.
+func spend(in *usagev1alpha1.UsageSpend) *Spend {
+	out := &Spend{Money: *money(in.Amount, in.Currency)}
+	if in.AmountBeforeDiscounts == "" || in.DiscountAmount == "" {
+		return out
+	}
+	out.BeforeDiscounts = money(in.AmountBeforeDiscounts, in.Currency)
+	out.Discount = money(in.DiscountAmount, in.Currency)
+
+	before, discount := ParseDecimal(in.AmountBeforeDiscounts), ParseDecimal(in.DiscountAmount)
+	if discount <= 0 || before <= 0 {
+		return out
+	}
+	out.DiscountPercent = int(math.Round(discount / before * 100))
+	out.Summary = fmt.Sprintf("%s after a %s discount (%s %s)",
+		out.Display, out.Discount.Display, out.percentOff(), out.BeforeDiscounts.Display)
+	return out
 }
 
 func points(unit MeterUnit, in []usagev1alpha1.UsagePoint) []Point {

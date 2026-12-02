@@ -15,6 +15,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"k8s.io/client-go/rest"
+
+	"go.miloapis.com/billing/internal/usagereport"
 )
 
 // fakeMilo stands in for the Milo API: it records UsageQuery requests and
@@ -28,6 +30,8 @@ type fakeMilo struct {
 	paymentTerms bool
 	// unbound leaves the project without a billing account binding.
 	unbound bool
+	// discounted prices usage under a 100% discount, as staging does.
+	discounted bool
 }
 
 func (f *fakeMilo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +88,14 @@ func (f *fakeMilo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.forbidden {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = io.WriteString(w, `{"message":"usagequeries is forbidden"}`)
+			return
+		}
+		if f.discounted {
+			_, _ = io.WriteString(w, `{"status":{"spend":{"amount":"0","amountBeforeDiscounts":"412.30","discountAmount":"412.30","currency":"USD"},"meters":[
+				{"meterDefinition":"egress","meterName":"networking.datumapis.com/gateway/egress-bytes","unit":"By","aggregation":"Sum",
+				 "spend":{"amount":"0","amountBeforeDiscounts":"412.30","discountAmount":"412.30","currency":"USD"},
+				 "groupings":[{"series":[{"total":"283115520"}]}]}
+			]}}`)
 			return
 		}
 		_, _ = io.WriteString(w, `{"status":{"spend":{"amount":"0.05","currency":"USD"},"meters":[
@@ -197,6 +209,25 @@ func TestUsageSummaryReadsTheProjectAsTheCaller(t *testing.T) {
 	// months, and the notes say so.
 	if report.Period.Label != "1 Oct - 1 Nov 2026" || len(report.Notes) != 1 || !strings.Contains(report.Notes[0], "calendar months") {
 		t.Errorf("period = %+v, notes = %v", report.Period, report.Notes)
+	}
+}
+
+func TestUsageSummaryExplainsADiscountedSpend(t *testing.T) {
+	milo, session, _ := setup(t, asCaller)
+	milo.discounted = true
+	text, isErr := call(t, session, ToolUsageSummary, nil)
+	if isErr {
+		t.Fatalf("error: %s", text)
+	}
+	var report toolReport
+	if err := json.Unmarshal([]byte(text), &report); err != nil {
+		t.Fatalf("not a report: %v\n%s", err, text)
+	}
+	for name, s := range map[string]*usagereport.Spend{"total": report.Spend, "meter": report.Meters[0].Spend} {
+		if s.Display != "$0" || s.BeforeDiscounts.Display != "$412.30" || s.Discount.Amount != "412.30" || s.DiscountPercent != 100 ||
+			s.Summary != "$0 after a $412.30 discount (100% off $412.30)" {
+			t.Errorf("%s spend = %+v", name, s)
+		}
 	}
 }
 

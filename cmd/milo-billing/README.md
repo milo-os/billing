@@ -48,8 +48,20 @@ Spend this period: $11.35
   usage. Otherwise it reads the organization's.
 - **Billing cycles** come from the billing account's payment terms, like the
   portal's cycle picker; `--from`/`--to` read any range instead.
-- **Spend** is priced the way the invoice prices it, before taxes, credits
-  and discounts. It is per meter, so `--by` and `--daily` show usage only.
+- **Spend** is priced the way the invoice prices it: after your plan's
+  discounts, and before taxes, credits and minimum commitments. It is per
+  meter, so `--by` and `--daily` show usage only.
+- **Discounts.** When a discount took something off, the table adds what the
+  usage costs before it and what it takes off, so a spend of `$0` reads as
+  discounted, not free:
+
+  ```text
+  SERVICE      METER          USAGE      BEFORE DISCOUNT   DISCOUNT            SPEND
+  Compute      Memory         272 GB·h   $4.48             −$4.48 (100% off)   $0
+  Networking   ALB Requests   15,210     $0.02             −$0.02 (100% off)   $0
+
+  Spend this period: $0 after a $4.50 discount (100% off $4.50)
+  ```
 - **`-o json|yaml`** prints the API's `UsageQuery`, spec and status.
 
 ## Development
