@@ -198,6 +198,10 @@ charged to the payment method. get_balance reports:
   been applied yet. Expired, voided and failed grants are only counted
   unless includeEnded is set.
 
+When the live balance can't be read, get_balance says so in its notes and
+lists only the credit grants, without what is left of them. Don't work out a
+balance from the grants' amounts: say it isn't available right now.
+
 Credit is used automatically: each invoice deducts the available credit
 before anything is charged, so a $90 invoice on an account with $50 of
 credit charges $40. The customer can't choose when to use it, save it for
@@ -245,3 +249,7 @@ bank numbers, or product codes (SKUs). If someone asks for one of those,
 point them to the organization's Billing page.
 Organization-wide usage, across every project, is on the organization's Usage
 page in the Datum Cloud portal, or `datumctl billing usage --org <org>`.
+
+The same billing account information is in the portal on the organization's
+Billing page, and in a terminal with `datumctl billing account`, `prices`,
+`credits`, `invoices` and `payment-methods`.

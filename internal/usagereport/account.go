@@ -28,23 +28,37 @@ func orgBillingPath(org string) string {
 	return Scope{Org: org}.ControlPlane() + "/apis/billing.miloapis.com/v1alpha1/namespaces/organization-" + org
 }
 
-// ProjectBillingAccount returns the billing account a project is bound to,
-// or nil when it has no active binding.
-func (c *Client) ProjectBillingAccount(ctx context.Context, org, project string) (*billingv1alpha1.BillingAccount, error) {
-	var bindings billingv1alpha1.BillingAccountBindingList
-	if err := c.Do(ctx, http.MethodGet, orgBillingPath(org)+"/billingaccountbindings", nil, &bindings); err != nil {
+// ListBillingAccounts returns an organization's billing accounts.
+func (c *Client) ListBillingAccounts(ctx context.Context, org string) ([]billingv1alpha1.BillingAccount, error) {
+	var list billingv1alpha1.BillingAccountList
+	if err := c.Do(ctx, http.MethodGet, orgBillingPath(org)+"/billingaccounts", nil, &list); err != nil {
 		return nil, err
 	}
-	name := ""
+	return list.Items, nil
+}
+
+// projectAccountName returns the name of the billing account a project is
+// bound to, or "" when it has no active binding.
+func (c *Client) projectAccountName(ctx context.Context, org, project string) (string, error) {
+	var bindings billingv1alpha1.BillingAccountBindingList
+	if err := c.Do(ctx, http.MethodGet, orgBillingPath(org)+"/billingaccountbindings", nil, &bindings); err != nil {
+		return "", err
+	}
 	for _, b := range bindings.Items {
 		if b.Spec.ProjectRef.Name == project &&
 			(b.Status.Phase == "" || b.Status.Phase == billingv1alpha1.BillingAccountBindingPhaseActive) {
-			name = b.Spec.BillingAccountRef.Name
-			break
+			return b.Spec.BillingAccountRef.Name, nil
 		}
 	}
-	if name == "" {
-		return nil, nil
+	return "", nil
+}
+
+// ProjectBillingAccount returns the billing account a project is bound to,
+// or nil when it has no active binding.
+func (c *Client) ProjectBillingAccount(ctx context.Context, org, project string) (*billingv1alpha1.BillingAccount, error) {
+	name, err := c.projectAccountName(ctx, org, project)
+	if err != nil || name == "" {
+		return nil, err
 	}
 	var account billingv1alpha1.BillingAccount
 	if err := c.Do(ctx, http.MethodGet, orgBillingPath(org)+"/billingaccounts/"+name, nil, &account); err != nil {

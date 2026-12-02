@@ -90,7 +90,7 @@ func SummarizeContract(a *billingv1alpha1.BillingAccount, now time.Time) *Contra
 		return s
 	}
 
-	day := ordinal(int(c.BillingDayOfMonth))
+	day := Ordinal(int(c.BillingDayOfMonth))
 	switch {
 	case billsOnInvoiceDay(c):
 		s.Billing = fmt.Sprintf("Bills on the account's invoice day, the %s of each month. The first period runs from the "+
@@ -208,7 +208,8 @@ func currentTermMonths(t *billingv1alpha1.BillingAccountContractTerm) int32 {
 	return t.Months
 }
 
-func ordinal(n int) string {
+// Ordinal writes a day of the month as "1st", "22nd" or "18th".
+func Ordinal(n int) string {
 	suffix := "th"
 	if n%100 < 11 || n%100 > 13 {
 		switch n % 10 {

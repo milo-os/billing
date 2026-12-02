@@ -1,14 +1,24 @@
 # milo-billing
 
-The [datumctl](https://github.com/datum-cloud/datumctl) billing plugin.
-`datumctl billing usage` shows metered usage and spend for an organization or
-project. It reads
-`usage.billing.miloapis.com/v1alpha1` `UsageQuery` with your datumctl session,
-the same API the cloud portal's usage page uses.
+The [datumctl](https://github.com/datum-cloud/datumctl) billing plugin. It
+shows metered usage and spend for an organization or project, and the billing
+account it is billed to: prices, discounts, contract, credits, invoices and
+payment methods. It reads with your datumctl session, the same APIs the cloud
+portal's Usage and Billing pages use, and changes nothing.
 
 ```sh
 datumctl plugin install billing
 ```
+
+| Command | Shows |
+| --- | --- |
+| `datumctl billing usage` | Usage and spend per meter, for a billing cycle or date range |
+| `datumctl billing meters` | The meters usage is reported for, with units and dimensions |
+| `datumctl billing account` | The billing account: status, payment terms, discounts and contract |
+| `datumctl billing prices` | What the account is charged: usage rates, fees and discounts |
+| `datumctl billing credits` | Credits and balance, and the current billing period so far |
+| `datumctl billing invoices` | Invoices, with what is due and a link to each |
+| `datumctl billing payment-methods` | Payment methods and which is the default |
 
 ## Usage
 
@@ -46,8 +56,9 @@ Spend this period: $11.35
 - **Scope.** With a project selected (in your context or with `--project`),
   the query is made in the project's context and only sees that project's
   usage. Otherwise it reads the organization's.
-- **Billing cycles** come from the billing account's payment terms, like the
-  portal's cycle picker; `--from`/`--to` read any range instead.
+- **Billing cycles** come from the billing account's payment terms, or from
+  its contract once that has started, like the portal's cycle picker;
+  `--from`/`--to` read any range instead.
 - **Spend** is priced the way the invoice prices it: after your plan's
   discounts, and before taxes, credits and minimum commitments. It is per
   meter, so `--by` and `--daily` show usage only.
@@ -63,6 +74,121 @@ Spend this period: $11.35
   Spend this period: $0 after a $4.50 discount (100% off $4.50)
   ```
 - **`-o json|yaml`** prints the API's `UsageQuery`, spec and status.
+
+## The billing account
+
+`account`, `prices`, `credits`, `invoices` and `payment-methods` are about one
+billing account:
+
+- With a project selected (in your context or with `--project`), the account
+  that project is billed to.
+- Otherwise the organization's account. An organization with more than one
+  needs `--account <name>`; the error lists them.
+- `--account` always wins, so you can look at another of the organization's
+  accounts from inside a project.
+
+Billing accounts belong to the organization, so these need an organization
+role (Viewer, Editor or Owner), even for a project you can see usage in.
+
+```sh
+# Status, payment terms, default payment method, discounts and contract
+datumctl billing account
+
+# What the account is charged; narrow a long list
+datumctl billing prices
+datumctl billing prices --search egress
+datumctl billing prices --type usage   # or: fees
+
+# Credit left, what is owed, and the current period so far
+datumctl billing credits
+datumctl billing credits --all         # include expired and voided credits
+
+# Invoices, newest first
+datumctl billing invoices
+datumctl billing invoices --status PastDue
+datumctl billing invoices --limit 0    # all of them
+
+# Payment methods
+datumctl billing payment-methods
+
+# One of an organization's several accounts
+datumctl billing invoices --org my-org --account my-account
+```
+
+```text
+$ datumctl billing account
+Billing account acme-main (Acme), organization acme
+
+Status:          Ready: Billing account is active.
+Currency:        USD
+Billing cycle:   18 Oct - 18 Nov 2026
+Payment terms:   Invoiced monthly on the 1st, due in 30 days
+Payment method:  Visa ending 4242, expires 10/2030 (Active)
+Projects:        2
+Discounts:       Discounts on 2 of the account's 3 prices
+  20% off ALB Egress
+  10% off Dedicated server
+
+Contract
+  Contract since 18 April 2026, with 1 fixed fee, plus usage at the account's rates. 36-month term, until 18 April 2029. Then it renews for 12 months at a time, at the same prices.
+  Bills on the 18th of each month, the day it starts.
+
+FEE                PRICE                         DISCOUNT                  BILLED       ENDS
+Dedicated server   $2,400 / month (2 × $1,200)   10% off: $2,160 / month   In advance   —
+```
+
+```text
+$ datumctl billing prices
+Prices for billing account acme-main (Acme), before discounts and taxes
+
+SERVICE      NAME               PRICE                                            DISCOUNT
+Contract     Dedicated server   $2,400 / month (2 × $1,200), billed in advance   10% off: $2,160 / month
+Compute      Compute vCPU       $0.0504 per vCPU per hour                        —
+Networking   ALB Egress         0 – 200 GB: Free                                 20% off
+                                200 GB+: $0.05 per GB
+
+Discounts on 2 of the account's 3 prices.
+```
+
+```text
+$ datumctl billing credits
+Credits and balance for billing account acme-main (Acme), as of 2026-10-21 12:00:00 UTC
+
+Credit remaining:         $80.00
+Owed on issued invoices:  $2,400.00
+
+Current billing period (18 Oct - 18 Nov 2026), estimated
+  Usage so far:         $60.00
+  Covered by credit:    $60.00
+  Due if invoiced now:  $0
+  Credit left after:    $20.00
+
+CREDIT    REASON        AMOUNT    USED      REMAINING   EXPIRES      STATUS   DESCRIPTION
+welcome   Promotional   $500.00   $420.00   $80.00      2027-01-01   Active   Welcome credit
+
+1 expired, voided or failed credit hidden; use --all to show it.
+```
+
+- **Prices** are the account's own, which can differ from the public price
+  list, and are before discounts and taxes. Fees that are part of a contract
+  show under `Contract`. An account whose plan isn't published has no prices
+  to list.
+- **The contract** shows when the account has one: its fees, the day it bills
+  on, its term and what happens when the term ends. From 90 days before the
+  end it adds a reminder to talk to your account manager; contracts aren't
+  renewed or changed here or in the portal.
+- **Credits** are used automatically, the one expiring first first, before
+  anything is charged to the payment method. The current period's figures are
+  estimates until its invoice is issued. If the live balance can't be read,
+  the credits are still listed, without what is left of them.
+- **Invoices** appear once issued; the current cycle's charges are in `usage`
+  and `credits` until then. `LINK` opens the invoice's hosted page, to view,
+  download or pay it.
+- **Payment methods** show only what identifies them: brand or bank, last
+  four digits and a card's expiry. They are added and changed in the portal.
+- **`-o json|yaml`** prints the summary the table is built from, with
+  display-ready amounts, not the API objects. Contact details, postal
+  addresses, tax IDs and card or bank numbers are left out.
 
 ## Development
 

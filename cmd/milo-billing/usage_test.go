@@ -29,6 +29,20 @@ type fakeAPI struct {
 	defs   []billingv1alpha1.MeterDefinition
 	terms  *billingv1alpha1.PaymentTerms
 	err    error
+
+	// Billing accounts by organization, and what belongs to them.
+	accounts map[string][]billingv1alpha1.BillingAccount
+	// projects maps a project to its organization and the account it is
+	// bound to ("" for none).
+	projects map[string][2]string
+	methods  []billingv1alpha1.PaymentMethod
+	invs     []billingv1alpha1.Invoice
+	grants   []billingv1alpha1.CreditGrant
+	bal      *usagev1alpha1.BillingAccountBalance
+	// balanceErr and grantsErr fail those reads.
+	balanceErr, grantsErr error
+	// read records the organization and account the last account read was for.
+	read [2]string
 }
 
 func (f *fakeAPI) queryUsage(_ context.Context, s usagereport.Scope, spec usagev1alpha1.UsageQuerySpec) (*usagev1alpha1.UsageQuery, error) {
@@ -359,10 +373,19 @@ func TestCommandTree(t *testing.T) {
 		t.Errorf("plugin name = %q, want billing", got)
 	}
 	root := newRootCommand(&bytes.Buffer{}, func() (api, error) { return sampleAPI(), nil })
-	for _, name := range []string{"usage", "meters"} {
+	for _, name := range []string{"usage", "meters", "account", "invoices", "payment-methods", "prices", "credits"} {
 		cmd, _, err := root.Find([]string{name})
 		if err != nil || cmd.Name() != name {
 			t.Errorf("datumctl billing %s: got %v, %v", name, cmd, err)
+		}
+	}
+	// The commands about one billing account all take --account.
+	for _, name := range []string{"account", "invoices", "payment-methods", "prices", "credits"} {
+		cmd, _, _ := root.Find([]string{name})
+		for _, flag := range []string{"account", "org", "project", "output"} {
+			if cmd.Flag(flag) == nil {
+				t.Errorf("datumctl billing %s has no --%s", name, flag)
+			}
 		}
 	}
 	// --org, --project and -o come from the root, for every subcommand.
