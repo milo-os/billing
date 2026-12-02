@@ -75,14 +75,14 @@ spec:
       # Tools reach the assistant as "billing__<tool>", so they cannot clash
       # with another service's.
       - name: billing
-        # Points straight at billing-mcp, which is fine in staging. HTTPS,
-        # as every URL here is: the assistant only sends the caller's token
-        # over HTTPS, and billing-mcp serves a certificate from the control
-        # plane's issuer for this name.
+        # Points straight at billing-mcp, in staging and production, as the
+        # other services' agents do. HTTPS, as every URL here is: the
+        # assistant only sends the caller's token over HTTPS, and billing-mcp
+        # serves a certificate from the control plane's issuer for this name.
         #
-        # Production needs this changed to the AI gateway address. Going direct
-        # there means the call is not billed, does not carry the customer's
-        # identity, and is refused by CAPABILITY_MCP_ENDPOINT_HOSTS.
+        # The assistant forwards the caller's identity only to hosts on its
+        # CAPABILITY_IDENTITY_FORWARD_HOSTS list, so each environment has to
+        # list this one.
         endpoint: https://billing-mcp.billing-system.svc.cluster.local:8080/mcp
         toolSelector:
           # The approved list. Anything not named here is never offered to the
