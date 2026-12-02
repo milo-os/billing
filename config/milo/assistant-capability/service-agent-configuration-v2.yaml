@@ -12,6 +12,13 @@
 #
 # Changes from v1:
 #   - UsageQuery spend is after the plan's discounts, not before them.
+#   - New tools: list_prices (the account's usage rates and fees) and
+#     get_balance (credits, amount owed, the current period so far).
+#     get_billing_account now carries the contract, its term and the
+#     account's discounts, and no longer the plan's name.
+#   - New skills: contract-and-renewal, what-will-i-pay.
+#   - Reads: CreditGrant and BillingAccountBalance added. BillingEntitlement
+#     removed: customers can't read it, and nothing reads it any more.
 apiVersion: services.miloapis.com/v1alpha1
 kind: ServiceAgentConfiguration
 metadata:
@@ -34,7 +41,7 @@ spec:
     # unreachable the assistant carries on without it.
     sources:
       - type: LLMDocs
-        title: Usage, spend, billing accounts and invoices
+        title: Usage, spend, prices, contracts, credits, billing accounts and invoices
         url: http://billing-mcp.billing-system.svc.cluster.local:8080/llms-full.txt
     # Short explanations so basic questions need no fetch.
     concepts:
@@ -45,11 +52,19 @@ spec:
       - gvk:
           group: billing.miloapis.com
           kind: BillingAccount
-        summary: "What an organization's projects are billed to: its currency, payment terms (billing cycle and days to pay), default payment method, and a phase (Provisioning, Ready, Suspended, Archived) with conditions saying why it isn't ready."
+        summary: "What an organization's projects are billed to: its currency, payment terms (billing cycle and days to pay), default payment method, and a phase (Provisioning, Ready, Suspended, Archived) with conditions saying why it isn't ready. Its status also publishes what the customer pays: every usage rate and fixed fee with its discount, and any contract with its fees, term, end date and what happens then (renew, month to month or stop)."
       - gvk:
           group: billing.miloapis.com
           kind: Invoice
         summary: "What a billing account owes for one billing cycle, issued once the cycle closes: Open (payment outstanding), PastDue, Paid or Void, with the total, amount due, due date and a link to the hosted invoice page to view or pay it."
+      - gvk:
+          group: billing.miloapis.com
+          kind: CreditGrant
+        summary: "A dollar amount of credit Datum gives a billing account (Promotional, Sponsorship or Goodwill), optionally with an expiry. Usage draws credit down, the grant expiring first, before anything is charged to the payment method."
+      - gvk:
+          group: usage.billing.miloapis.com
+          kind: BillingAccountBalance
+        summary: "A live read of a billing account's balance: credit remaining, what is owed on invoices already issued, an estimate of the current billing period (spend so far, credit that will cover it, amount due), and what is left of each active credit grant."
       - gvk:
           group: billing.miloapis.com
           kind: MeterDefinition
@@ -77,6 +92,8 @@ spec:
             - get_billing_account
             - list_payment_methods
             - list_invoices
+            - list_prices
+            - get_balance
         # None of these change anything. Left explicit so the next person
         # adding a tool has to think about it.
         mutating: []
@@ -85,7 +102,7 @@ spec:
   # fetched when it is relevant.
   skills:
     - name: explain-spend
-      description: Explain what a project's spend is made of, which meters and dimensions drive it, and how it compares with the previous billing cycle
+      description: Explain what a project's spend is made of, which meters and dimensions drive it, what discounts took off, and how it compares with the previous billing cycle
       source: http://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/explain-spend.md
     - name: usage-spike
       description: Find when a meter's usage jumped, what drove it, and whether it is still going on
@@ -94,10 +111,18 @@ spec:
       description: Find why a billing account isn't working, such as a failed or expired card, an overdue invoice or a suspended account, and what fixes it
       source: http://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/billing-problems.md
 
+    - name: contract-and-renewal
+      description: Answer what is in a billing account's contract, what it commits to, when its term ends, and whether it renews, carries on month to month or stops
+      source: http://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/contract-and-renewal.md
+    - name: what-will-i-pay
+      description: Work out what something costs on this account, its rates, discounts and credit, and estimate the next invoice
+      source: http://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/what-will-i-pay.md
+
   authority:
     # Reads run as the person asking, so this grants nothing they do not
-    # already have. The tools leave out contact details, addresses and
-    # payment instrument details beyond brand, last four and expiry.
+    # already have. The tools leave out contact details, addresses, tax IDs,
+    # product codes (SKUs) and payment instrument details beyond brand, last
+    # four and expiry.
     reads:
       - gvk:
           group: usage.billing.miloapis.com
@@ -113,7 +138,10 @@ spec:
           kind: BillingAccountBinding
       - gvk:
           group: billing.miloapis.com
-          kind: BillingEntitlement
+          kind: CreditGrant
+      - gvk:
+          group: usage.billing.miloapis.com
+          kind: BillingAccountBalance
       - gvk:
           group: billing.miloapis.com
           kind: PaymentMethod

@@ -25,4 +25,9 @@ or where their spend goes.
    spendUnavailable means the price couldn't be worked out, so don't estimate
    it.
 
+6. If they ask why a meter costs what it does, call list_prices with search
+   for that meter: its rate, tiers and discount explain the figure. If they
+   ask what they will actually be charged, call get_balance: credit may
+   cover some or all of the spend.
+
 Answer with figures from the tools as they display them, not recomputed ones.

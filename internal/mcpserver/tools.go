@@ -33,6 +33,7 @@ const (
 var Tools = []string{
 	ToolUsageSummary, ToolUsageBreakdown, ToolUsageDaily, ToolListMeters,
 	ToolGetBillingAccount, ToolListPaymentMethods, ToolListInvoices,
+	ToolListPrices, ToolGetBalance,
 }
 
 // ToolCallTimeout bounds one tool call end to end. It sits below the 60

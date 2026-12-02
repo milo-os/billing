@@ -38,7 +38,8 @@ type InvoiceStatusApplyConfiguration struct {
 	// PaidAt is set once amountDue reaches zero.
 	PaidAt *v1.Time `json:"paidAt,omitempty"`
 	// Number is the invoice's number as the customer sees it, on the
-	// invoice document and for their accounting, such as "DATUM-0042".
+	// invoice document and for their accounting, such as "1042-0003":
+	// the customer's number and the invoice's sequence.
 	// The provider assigns it when the invoice is issued, so a draft has
 	// none. It's not the object's name, which is internal.
 	Number *string `json:"number,omitempty"`
