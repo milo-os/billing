@@ -21,7 +21,7 @@ latest-milestone: "v0"
   - [datumctl](#datumctl)
   - [The assistant](#the-assistant)
   - [Estimates](#estimates)
-  - [Usage that needs a quote](#usage-that-needs-a-quote)
+  - [What's shown and what's billed](#whats-shown-and-whats-billed)
 - [Rollout](#rollout)
 - [Open questions](#open-questions)
 - [Implementation History](#implementation-history)
@@ -63,7 +63,7 @@ The page and what we bill have already drifted. Checked on staging on
 
 | On the pricing page | Billed today |
 |---|---|
-| Egress, ALB requests, compute | Yes. Egress is load balancer traffic only, and its tier sizes differ slightly from the page. |
+| Egress, ALB requests, compute | Yes. Egress is load balancer traffic only. Above 500 TB the page says "Contact us", and billing has a rate. |
 | DNS | Priced, but not in the default Offer |
 | Tunnels, internal data | Not measured yet |
 | GSLB, Object Storage ("Soon") | Not launched |
@@ -149,8 +149,9 @@ VPC, Hosted Resources), and items in each. An item is one of four kinds:
 - An announced item is marked as not yet billed, so nobody, and no agent
   making an estimate, mistakes it for a charge.
 - An item can say "Contact us" above an amount, as egress does above 500 TB.
-  The list gives no rate above it, to people or to programs (see
-  [Usage that needs a quote](#usage-that-needs-a-quote)).
+  That's wording for the page. It doesn't change a price, a bill or an
+  estimate (see
+  [What's shown and what's billed](#whats-shown-and-whats-billed)).
 - A new price that the list neither shows nor hides is flagged to staff, so
   nothing is billed without being on the page by accident.
 - Prices are written for people ("$1.00 per million requests", "$0.0504 per
@@ -160,7 +161,8 @@ VPC, Hosted Resources), and items in each. An item is one of four kinds:
 Decided so far:
 
 - **Public IPv4** is shown.
-- **Egress above 500 TB** is "Contact us".
+- **Egress above 500 TB** says "Contact us" on the page. It's still billed
+  and estimated at the Offer's rate.
 - **Egress** is load balancer traffic today. Galactic VPC traffic joins the
   same item when we start measuring it, and until then the item's tooltip
   says what's billed.
@@ -231,12 +233,13 @@ prices. There's no file to change and nothing to deploy.
 | A badge | Type it ("Soon"), or clear it |
 | Which price an item shows | Pick it from the default Offer's prices |
 | An item with no price | Add it as free, or as an announced price |
-| "Contact us" above an amount | Set the amount |
+| "Contact us" above an amount | Set the amount. It changes what the page says, not what's billed. |
 | Hiding a price | Tick it in the list of prices not shown |
 
-Tier ranges and the way a rate is written come from the price, so they
-aren't typed. The editor shows them as they'll appear, and the wording can
-be overridden for one item.
+Nothing in the editor changes a price, a bill or an estimate. Tier ranges
+and the way a rate is written come from the price, so they aren't typed.
+The editor shows them as they'll appear, and the wording can be overridden
+for one item.
 
 Edits go to a **draft**. The editor previews the draft with real prices and
 warns about anything missing one. **Publish** makes it live, and the pricing
@@ -278,19 +281,20 @@ SECTION            ITEM           PRICE                               YOURS
 Galactic VPC       Egress data    0 – 200 GB       Free
                                   200 GB – 10 TB   $0.05 per GB       $0.04 per GB
                                   10 – 150 TB      $0.04 per GB       $0.03 per GB
-                                  150 – 500 TB     $0.03 per GB
-                                  500 TB+          Contact us
+                                  150 TB+          $0.03 per GB
 Hosted Resources   ALB requests   $1.00 per million
                    vCPU           $0.0504 per hour
                    Memory         $0.0162 per GiB per hour
                    Public IPv4    $0.005 per IP per hour
 
+Egress above 500 TB a month: contact us for volume pricing.
 Free during the public beta: 100% off usage until 1 February 2027.
 ```
 
-`YOURS` is filled in only where the customer's rate differs. An
-organization with several billing accounts gets one table per account, or
-one account's with `--billing-account`.
+`YOURS` is filled in only where the customer's rate differs. datumctl gives
+every tier its rate, as the Offer has it. Where the page says "Contact us",
+datumctl adds that as a note. An organization with several billing accounts
+gets one table per account, or one account's with `--billing-account`.
 
 ```sh
 datumctl billing estimate --usage 'alb-requests=50M' --usage 'egress=800GB'
@@ -298,9 +302,8 @@ datumctl billing estimate --usage 'alb-requests=50M' --usage 'egress=800GB'
 
 `estimate` prints a line per item with the quantity, the rate, any free
 allowance and the amount, then the monthly total before and after discounts,
-and what it assumed. When part of the usage has no price, it prints a
-subtotal and says so (see
-[Usage that needs a quote](#usage-that-needs-a-quote)).
+and what it assumed. When the Offer has no price for part of the usage, it
+prints a subtotal and says so (see [Estimates](#estimates)).
 
 ### The assistant
 
@@ -321,25 +324,42 @@ through the Datum Cloud plugin.
 
 ### Estimates
 
-An estimate applies the price list to the usage it's given, the same way in
-datumctl and the assistant.
+An estimate applies an Offer's prices to the usage it's given, the same way
+in datumctl and the assistant: the default Offer for public prices, the
+account's own for a customer.
 
 - Free allowances and tiers count across a whole billing account each month.
   An estimate for one new workload says so, because the allowance may
   already be used.
-- Announced prices are listed separately and left out of the total.
 - An estimate isn't a quote. It's before tax and credits, and only as good
   as the usage it was given.
+- **Usage the Offer has no price for** isn't guessed at. An announced item
+  isn't billed yet, and a customer's Offer can leave an item out. The
+  estimate prices the rest, lists what it couldn't price, and labels the
+  figure "Subtotal", never "Total".
+- **For programs**, an estimate says whether it's complete. An incomplete
+  one has a subtotal and no total, and lists the usage it couldn't price. A
+  program can't read a total that isn't one.
 
-### Usage that needs a quote
+### What's shown and what's billed
 
-Some usage has no price on the list: egress above 500 TB is "Contact us".
-An estimate that reaches it can't give a total. Treating that usage as free
-would be wrong, and so would carrying the last rate on, because we haven't
-offered that rate. So the estimate prices what has a price, says how much
-usage is left over, and doesn't call the result a total.
+Two things decide what a reader gets, and they're kept apart.
 
-For 600 TB of egress in a month, at public prices and before discounts:
+- **The Offer decides the price.** Which usage has a rate, and what the rate
+  is, comes only from the Offer that applies. Bills and estimates use
+  nothing else.
+- **The price list decides what's shown**: the order, the wording, tooltips
+  and badges, which prices are hidden, and where the page says "Contact us".
+
+So editing the price list can't change a bill or an estimate, for anyone.
+The rule is the same for every item. Nothing is special to egress, DNS or
+compute.
+
+**"Contact us" on the page.** The page says "Contact us" for egress above
+500 TB, because that's where a customer should talk to us about a better
+rate. The default Offer still has a rate there, $0.03 per GB, and that's
+what is billed and estimated when nothing else is agreed. For 600 TB of
+egress in a month, at public prices:
 
 ```text
 $ datumctl billing estimate --usage 'egress=600TB' --public
@@ -348,43 +368,64 @@ Estimate for one month at public prices
 
 ITEM          USAGE         RATE            AMOUNT
 Egress data   200 GB        Free            $0.00
-              9,800 GB      $0.05 per GB    $490.00
-              140,000 GB    $0.04 per GB    $5,600.00
-              350,000 GB    $0.03 per GB    $10,500.00
-              100,000 GB    Contact us      Needs a quote
+              10,040 GB     $0.05 per GB    $502.00
+              143,360 GB    $0.04 per GB    $5,734.40
+              460,800 GB    $0.03 per GB    $13,824.00
 
-Subtotal for the first 500 TB:   $16,590.00
-Not priced:                      100 TB of egress above 500 TB
+Total before discounts:   $20,060.40
 
-This is a subtotal, not a total. Egress above 500 TB a month is priced by
-agreement. Contact us for a rate.
+Egress above 500 TB a month: contact us for volume pricing.
 ```
 
-- **In datumctl**, the last line is labelled "Subtotal", never "Total", and
-  the unpriced usage is listed under it. The command still succeeds.
-- **The assistant** says the same in words: the priced part, the usage that
-  needs a quote, and that the figure isn't the whole bill. When only the
-  high end of a low, expected and high estimate passes 500 TB, it gives the
-  low and expected totals and a subtotal for the high one.
-- **For programs**, an estimate says whether it's complete. An incomplete
-  one has a subtotal and no total, and lists each item's unpriced usage with
-  the amount it starts from. A program can't read a total that isn't one.
-  The price list itself gives no rate above the amount, so a program doing
-  its own sums has nothing to carry on with.
-- **An account with an agreed rate** above 500 TB has that rate on its own
-  price list, so its estimate is complete and has a total.
+The total is complete, because the Offer prices all 600 TB. (A TB is
+1,024 GB, as on the bill.) The last line is the page's note, passed on.
+Moving the "Contact us" amount, or removing it, changes that line and
+nothing above it.
 
-An estimate and a bill answer different questions. An account that does pass
-500 TB in a month without an agreed rate isn't cut off, and the usage isn't
-free: it's billed at the last priced tier's rate. The estimate doesn't
-assume that, because it's what happens when nothing was agreed, not a price
-we're offering.
+**An agreed rate the page doesn't show.** Say Acme has agreed $0.04 per
+vCPU per hour, where the public price is $0.0504. The agreed rate is in
+Acme's own Offer. Acme runs three 2-vCPU instances all month, which is
+4,380 vCPU hours:
+
+```text
+$ datumctl billing estimate --usage 'vcpu=4380h'
+
+Estimate for one month at your prices (organization acme)
+
+ITEM   USAGE         RATE             STANDARD           AMOUNT
+vCPU   4,380 hours   $0.04 per hour   $0.0504 per hour   $175.20
+
+Total before discounts:   $175.20
+```
+
+```text
+$ datumctl billing estimate --usage 'vcpu=4380h' --public
+
+Estimate for one month at public prices
+
+ITEM   USAGE         RATE               AMOUNT
+vCPU   4,380 hours   $0.0504 per hour   $220.75
+
+Total before discounts:   $220.75
+```
+
+- Acme's estimate is complete and comes from Acme's own Offer. The public
+  page plays no part in it.
+- The pricing page, the public price list and a public estimate are built
+  only from the default Offer. Acme's rate isn't in anything a public
+  reader can get.
+- An account's prices can be read only by people with access to that
+  billing account, and by staff.
+- It's the same when the agreed price is for something the public page
+  doesn't list at all. Acme sees it and is estimated on it. Nobody else
+  does.
 
 ## Rollout
 
-1. **The price list**, matching today's pricing page, on staging. Close the
-   gaps found above: DNS into the default Offer once it has a price, and
-   egress tiers that match the page.
+1. **The price list**, on staging, showing what's billed today. Where
+   today's page and billing disagree, the page changes and the charge
+   doesn't: DNS shows as announced until it's billed. A change to a charge,
+   such as adding DNS to the default Offer, is proposed separately.
 2. **Read it**: `datumctl billing prices`, and prices in the assistant.
 3. **The pricing page and the portal** read the API, and the staff portal's
    editor ships, so the page's owners can change it from the day it stops
@@ -396,7 +437,7 @@ Each step is useful without the next.
 ## Open questions
 
 - **Nearing a "Contact us" amount.** Should staff be told when an account is
-  on course to pass one, so a rate is agreed before the usage is billed?
+  on course to pass one, so we can talk to them about a rate?
 - **How long are revisions kept?** Long enough to undo a mistake noticed
   late. 90 days is a starting point.
 - **Galactic VPC egress.** When it's measured, is it billed at the same
