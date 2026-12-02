@@ -38,9 +38,11 @@ description: Use when someone asks about their Datum Cloud invoices, such as lis
 
 - **Total** is what the invoice charges. **Amount due** is what is left to
   pay, after payments and credits.
-- An invoice number is digits, such as `1042-0003`: the customer's number,
-  then a count of their invoices. Always name an invoice by its number, not
-  its resource name.
+- Quote an invoice number exactly as the command shows it. The billing
+  provider assigns it, so its format can differ: `1042-0003` and
+  `DATUM-0042` are equally valid. Don't parse it, reformat it, or work out
+  what its parts mean. Always name an invoice by its number, not its
+  resource name.
 - The line items are on the hosted page, not in the command's output. For
   the usage behind an invoice, read the same period:
   `datumctl billing usage --from <period start> --to <period end>`.

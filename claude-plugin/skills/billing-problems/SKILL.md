@@ -68,6 +68,7 @@ organization's **Billing** page in the Datum Cloud portal
   bank and the last four digits identify one.
 - Cards on file aren't charged while payment terms are active, so a failed
   card is not the cause of an overdue invoice on those accounts.
-- Refer to an invoice by its number, never by its resource name.
+- Refer to an invoice by its number, quoted exactly as shown, never by its
+  resource name.
 - Don't guess when an account will be suspended or reinstated. Say what is
   unpaid and what the account reports.
