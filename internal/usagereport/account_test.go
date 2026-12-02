@@ -3,6 +3,7 @@
 package usagereport
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -128,5 +129,26 @@ func TestSummarizeAccount(t *testing.T) {
 	}
 	if s.DefaultPaymentMethod == nil || !s.DefaultPaymentMethod.Default || s.DefaultPaymentMethod.Card.Last4 != "4242" {
 		t.Errorf("default payment method = %+v", s.DefaultPaymentMethod)
+	}
+}
+
+// The number is whatever the provider assigned, so every format must reach
+// the assistant and the CLI exactly as it was.
+func TestSummarizeInvoicesKeepsTheNumberAsAssigned(t *testing.T) {
+	numbers := []string{"1042-0003", "DATUM-0042", "inv_00042", " 7a/B-0001 ", "000123"}
+	var invoices []billingv1alpha1.Invoice
+	for i, number := range numbers {
+		inv := invoice("acme-"+strconv.Itoa(i), "inv_"+strconv.Itoa(i), accountNow.AddDate(0, -i, 0), billingv1alpha1.InvoicePhaseOpen, nil)
+		inv.Status.Number = number
+		invoices = append(invoices, inv)
+	}
+	got := SummarizeInvoices(invoices, "", 0, accountNow)
+	if len(got) != len(numbers) {
+		t.Fatalf("got %d invoices, want %d", len(got), len(numbers))
+	}
+	for i, number := range numbers {
+		if got[i].Number != number {
+			t.Errorf("invoice %d number = %q, want %q unchanged", i, got[i].Number, number)
+		}
 	}
 }

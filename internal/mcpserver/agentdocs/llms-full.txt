@@ -101,9 +101,10 @@ appears once it has been issued, so the current cycle's charges show as spend
 - A problem on an invoice, such as a currency that doesn't match the
   account's, is reported with it.
 
-- An invoice's number is the one printed on it, such as "1042-0003": the
-  customer's number and the invoice's sequence. Refer to an invoice by its
-  number and period, not by its name, which is internal.
+- An invoice's number is the one printed on it, such as "1042-0003". The
+  billing provider assigns it and its format can differ, so quote it exactly
+  as given and don't parse it or assume how it is built. Refer to an invoice
+  by its number and period, not by its name, which is internal.
 
 The assistant can't change any of this. Payment methods, the default payment
 method and invoices are managed on the organization's Billing page in the

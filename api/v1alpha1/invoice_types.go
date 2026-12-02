@@ -122,10 +122,10 @@ type InvoiceStatus struct {
 	PaidAt *metav1.Time `json:"paidAt,omitempty"`
 
 	// Number is the invoice's number as the customer sees it, on the
-	// invoice document and for their accounting, such as "1042-0003":
-	// the customer's number and the invoice's sequence.
+	// invoice document and for their accounting, such as "1042-0003".
 	// The provider assigns it when the invoice is issued, so a draft has
-	// none. It's not the object's name, which is internal.
+	// none, and its format is the provider's: treat it as an opaque display
+	// string. It's not the object's name, which is internal.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxLength=64

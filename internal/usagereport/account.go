@@ -176,9 +176,9 @@ type BankSummary struct {
 // InvoiceSummary is one invoice.
 type InvoiceSummary struct {
 	Name string `json:"name"`
-	// Number is the invoice's number on the document, such as "1042-0003"
-	// (the customer's number and the invoice's sequence), once it's
-	// issued. Name is internal.
+	// Number is the invoice's number on the document, exactly as the
+	// provider assigned it, such as "1042-0003", once it's issued. It has no
+	// format to rely on: pass it on unchanged. Name is internal.
 	Number      string `json:"number,omitempty"`
 	PeriodStart string `json:"periodStart"`
 	PeriodEnd   string `json:"periodEnd"`

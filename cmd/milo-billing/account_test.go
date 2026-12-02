@@ -479,3 +479,25 @@ func TestCreditsCommand(t *testing.T) {
 		t.Errorf("with neither read: %v", err)
 	}
 }
+
+func TestInvoicesCommandShowsAlphanumericNumbersAsAssigned(t *testing.T) {
+	api := billingAPI()
+	api.invs[0].Status.Number = "DATUM-0042"
+	api.invs[1].Status.Number = "inv_7a/B-0002"
+	api.invs[1].Status.Conditions = []metav1.Condition{{
+		Type: "Ready", Status: metav1.ConditionFalse, Reason: "CurrencyMismatch", Message: "Currency does not match.",
+	}}
+
+	out := mustBilling(t, api, "invoices", "--org", "acme")
+	wantAll(t, out, "DATUM-0042", "inv_7a/B-0002", "Invoice inv_7a/B-0002: Currency does not match.")
+
+	out = mustBilling(t, api, "invoices", "--org", "acme", "-o", "json")
+	var list invoiceList
+	if err := json.Unmarshal([]byte(out), &list); err != nil {
+		t.Fatal(err)
+	}
+	got := []string{list.Invoices[0].Number, list.Invoices[1].Number}
+	if got[0] != "inv_7a/B-0002" || got[1] != "DATUM-0042" {
+		t.Errorf("json numbers = %q, want them unchanged", got)
+	}
+}
