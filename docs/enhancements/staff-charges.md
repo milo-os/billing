@@ -696,7 +696,7 @@ the `Charge` and builds:
 | `tax` | `spec.tax` |
 | `discountPercent` | `spec.discountPercent`, the same percentage OpenMeter applied. The invoice's total after discounts is then checked against OpenMeter's. |
 | `note` | `spec.note`. Stripe metadata `datum_note`, never printed. |
-| `metadata` | `charge` (namespace/name), `chargeUid`, `addedBy`, `servicePricing`, `listUnitAmount` when the price was changed, `pricingUnit`. stripe-provider adds `datum_sku` from the Product. |
+| `metadata` | `charge` (namespace/name), `chargeUid`, `addedBy`, `servicePricing`, `listUnitAmount` when the price was changed, `pricing_unit` when the charge has a `pricingUnit`. stripe-provider adds `datum_sku` from the Product. |
 
 stripe-provider writes `period.start` and `period.end` on every line
 already, and refuses a line without one. It writes a unit price with more
