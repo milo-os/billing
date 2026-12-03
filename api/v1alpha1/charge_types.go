@@ -79,6 +79,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="has(self.servicePricingRef) || (has(self.description) && has(self.unitAmount))",message="a custom charge (no servicePricingRef) needs a description and a unitAmount"
 // +kubebuilder:validation:XValidation:rule="!has(self.tax) || !has(self.tax.taxable) || self.tax.taxable || (has(self.note) && size(self.note) > 0)",message="a charge that isn't taxable needs a note saying why"
 // +kubebuilder:validation:XValidation:rule="!has(self.invoiceGroup) || (has(self.invoice) && self.invoice == 'Now')",message="only a charge invoiced now can be in an invoice group"
+// +kubebuilder:validation:XValidation:rule="!has(self.daysUntilDue) || (has(self.invoice) && self.invoice == 'Now')",message="only a charge invoiced now can have its own due date (daysUntilDue)"
 type ChargeSpec struct {
 	// BillingAccountRef names the BillingAccount, in this namespace, the
 	// charge is billed to.
@@ -112,12 +113,21 @@ type ChargeSpec struct {
 	Quantity string `json:"quantity"`
 
 	// UnitAmount is the price of one, before any discount: a decimal with
-	// up to two decimal places, zero or more (e.g. "300.00"). Defaulted
-	// from the pricing's amount; staff may change it.
+	// up to twelve decimal places, zero or more (e.g. "300.00",
+	// "26.480729"). The amount, quantity × unitAmount, is rounded to the
+	// cent. Defaulted from the pricing's amount; staff may change it.
 	//
 	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:Pattern=`^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$`
+	// +kubebuilder:validation:Pattern=`^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$`
 	UnitAmount string `json:"unitAmount,omitempty"`
+
+	// PricingUnit is what unitAmount is per (e.g. "hr", "kWh"), shown in
+	// the portals as "192 hr × $26.48". Defaulted from the pricing's
+	// pricingUnit. It isn't printed on the invoice.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=32
+	PricingUnit string `json:"pricingUnit,omitempty"`
 
 	// Currency is the ISO 4217 currency of the amounts. USD only.
 	//
@@ -168,6 +178,17 @@ type ChargeSpec struct {
 	//
 	// +kubebuilder:validation:Optional
 	InvoiceGroup *ChargeInvoiceGroup `json:"invoiceGroup,omitempty"`
+
+	// DaysUntilDue is how many days the customer has to pay the charge's
+	// invoice, in place of the net days of the account's payment terms.
+	// Only for a charge invoiced now, to an account on payment terms, whose
+	// invoices are sent rather than charged to a card. Every charge in an
+	// invoice group gives the same value.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=365
+	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
 }
 
 // ChargeInvoiceGroup names the invoice group a charge is in.
@@ -242,7 +263,8 @@ type ChargeStatus struct {
 	// +kubebuilder:validation:Optional
 	Phase ChargePhase `json:"phase,omitempty"`
 
-	// Amount is quantity × unitAmount, before any discount.
+	// Amount is quantity × unitAmount, before any discount, rounded to the
+	// cent.
 	//
 	// +kubebuilder:validation:Optional
 	Amount string `json:"amount,omitempty"`

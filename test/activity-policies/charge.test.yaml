@@ -59,6 +59,33 @@ tests:
           end: "2026-12-31"
         invoice: Now
   exp_summary: "alice@example.com added a charge to billing account acme: Remote hands, December, 3.5 × 150.00, for 1 December 2026 to 31 December 2026, invoiced now"
+- name: add a charge per hour, invoiced now with its own due date
+  audit:
+    verb: create
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: charges
+      name: gpu-hours-x1
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/charges
+    responseStatus:
+      code: 201
+    responseObject:
+      spec:
+        billingAccountRef:
+          name: acme
+        description: GPU usage
+        quantity: "192"
+        unitAmount: "26.480729"
+        pricingUnit: hr
+        servicePeriod:
+          start: "2026-11-23"
+          end: "2026-11-30"
+        invoice: Now
+        daysUntilDue: 15
+  exp_summary: "alice@example.com added a charge to billing account acme: GPU usage, 192 hr × 26.480729, for 23 November 2026 to 30 November 2026, invoiced now, due in 15 days"
 - name: add a charge the webhook couldn't default
   audit:
     verb: create

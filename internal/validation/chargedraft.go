@@ -31,6 +31,8 @@ func ValidateChargeDraft(ctx context.Context, c client.Reader, draft *billingv1a
 	if invoice == "" {
 		invoice = billingv1alpha1.ChargeInvoiceNext
 	}
+	allErrs = append(allErrs, validateChargeDaysUntilDue(draft.Spec.DaysUntilDue, invoice, account,
+		specPath.Child("daysUntilDue"))...)
 	for i := range draft.Spec.Lines {
 		line := draft.Spec.Lines[i].DeepCopy()
 		spec := line.ChargeSpec(draft.Spec.BillingAccountRef.Name, invoice)

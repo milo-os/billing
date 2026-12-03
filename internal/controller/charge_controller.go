@@ -94,11 +94,11 @@ func (r *ChargeReconciler) Reconcile(ctx context.Context, req reconcile.Request)
 // chargeListUnitAmount returns the pricing's own amount, with two decimal
 // places, when it differs from the charge's.
 func chargeListUnitAmount(pricingAmount, unitAmount string) (string, bool) {
-	list, ok := validation.CentsString(pricingAmount)
+	list, ok := validation.UnitAmountString(pricingAmount)
 	if !ok {
 		return pricingAmount, pricingAmount != "" && pricingAmount != unitAmount
 	}
-	charged, ok := validation.CentsString(unitAmount)
+	charged, ok := validation.UnitAmountString(unitAmount)
 	return list, !ok || charged != list
 }
 

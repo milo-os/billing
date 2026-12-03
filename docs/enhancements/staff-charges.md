@@ -144,6 +144,7 @@ spec:
   description: Cross-connect install, cage 12   # defaulted from the pricing
   quantity: "2"
   unitAmount: "250.00"      # defaulted from the pricing; here, a lower price
+  pricingUnit: install      # optional, defaulted from the pricing; portals only
   currency: USD
   tax:
     code: txcd_20030000     # defaulted from the pricing
@@ -156,9 +157,10 @@ spec:
   # invoiceGroup:           # optional, invoice-now only: lines sent together
   #   name: install-cage-12
   #   size: 2
+  # daysUntilDue: 15        # optional, invoice-now only, for an account on payment terms
 status:
   phase: Scheduled          # Pending | Scheduled | Invoiced | Failed
-  amount: "500.00"          # quantity × unitAmount, before the discount
+  amount: "500.00"          # quantity × unitAmount, rounded to the cent, before the discount
   listUnitAmount: "300.00"  # the pricing's own price, when it was changed
   invoiceAt: "2027-01-01T00:00:00Z"
   removableUntil: "2026-12-31T00:00:00Z"   # when the provider puts it on the invoice
@@ -201,7 +203,7 @@ catalog item only supplies defaults.
 | `servicePricingRef` | A `OneTime` or `Recurring` pricing; not `Usage`. A list price, or the account's own customer price (`basedOn`). | Not set. |
 | `description` | Defaulted from the pricing's `displayName`. Staff can change it, for example to add a cage number. | Required. |
 | `unitAmount` | Defaulted from the pricing's `amount`. Staff can change it. | Required. |
-| Unit | The pricing's `pricingUnit`, shown in the portal and on the line's metadata. | None. |
+| `pricingUnit` | Defaulted from the pricing's `pricingUnit`. Staff can change it. | Optional, e.g. `hr` or `kWh`. |
 | Product and SKU | The pricing's: the line counts as that product in Stripe's reports, at whatever price. The SKU is in metadata only, never in the description. | The [custom charge product](#the-custom-charge-product). |
 | `tax` | Defaulted from the pricing's `tax`. Staff can change the code or mark it not taxable. | Optional. Omitted, the account's default tax code applies. |
 
@@ -255,13 +257,20 @@ line.
 ### Amounts, discounts and tax
 
 - `quantity` is a positive decimal string with up to two decimal places
-  ("2", "3.5"). `unitAmount` is a decimal string with up to two decimal
-  places, zero or more. A zero amount is allowed, for a waived install that
-  should still appear on the invoice.
-- The amount is `quantity × unitAmount`, and it must come to whole cents.
-  The webhook refuses a charge where it doesn't ("3.33 × 0.15"), rather than
-  round, because Stripe's rounding is never allowed to change an amount (see
-  stripe-provider's "Checking amounts"). `status.amount` records it.
+  ("2", "3.5"). `unitAmount` is a decimal string with up to twelve decimal
+  places, zero or more, so a price worked out from an agreed total or a
+  usage rate ("26.480729" an hour) can be entered as it is. A zero amount is
+  allowed, for a waived install that should still appear on the invoice.
+- The amount is `quantity × unitAmount`, rounded to the nearest cent
+  (192 × 26.480729 = 5,084.299968, so 5,084.30). Stripe takes the same unit
+  price as `unit_amount_decimal` and rounds the line the same way, and
+  stripe-provider checks its amount matches (see stripe-provider's
+  "Checking amounts"). A total of exactly half a cent ("1 × 0.005") is
+  refused rather than rounded, because Stripe may round a tie the other way.
+  `status.amount` records the rounded amount.
+- `pricingUnit` says what the price is per ("hr", "kWh"), up to 32
+  characters. The portals show it ("192 hr × $26.480729"); it isn't printed
+  on the invoice, which has its own quantity and unit price columns.
 - Stripe's editor can price "per N units" (a pack price). A charge is
   always per unit: a pack is entered as the pack's price, with the quantity
   in packs.
@@ -316,6 +325,17 @@ never sends an invoice with only some of its lines. Then they all go on one
 invoice of their own. Staff add a group from Add charge by adding more than
 one line before invoicing now.
 
+An invoice-now charge is due by the account's payment terms: for an
+account on payment terms (an Invoice arrangement), its net days after the
+invoice is sent; for one paying by card, it's charged straight away and has
+no due date. `spec.daysUntilDue`, from 1 to 365, gives an invoice-now
+charge its own due date on an account on payment terms: the invoice is due
+that many days after it's sent, in place of the net days. Every charge in
+an invoice group gives the same value. It isn't offered for the next
+invoice, which carries the account's usage and is due by its terms, or to
+an account paying by card, which would mean sending one invoice instead of
+charging the card.
+
 A group whose charges never all arrive waits, each charge `Pending` with
 reason `WaitingForInvoiceGroup` and how many of the group are added. Its
 charges can still be removed, since none is on an invoice yet; staff remove
@@ -336,7 +356,12 @@ create; the spec is immutable after that.
 | Without `servicePricingRef`: `description` and `unitAmount` are set | CEL |
 | `discountPercent`: more than 0, up to 100, at most two decimal places | CRD |
 | `description`: 1 to 256 characters | CRD (OpenMeter's line name allows 256) |
-| `quantity × unitAmount` is whole cents | Webhook |
+| `unitAmount`: zero or more, at most twelve decimal places | CRD |
+| `quantity × unitAmount` isn't exactly half a cent | Webhook |
+| The discount on the rounded amount is whole cents | Webhook |
+| `pricingUnit`: up to 32 characters | CRD |
+| `daysUntilDue` only with `invoice: Now`; 1 to 365 | CEL, CRD |
+| `daysUntilDue` only for an account on payment terms; an invoice group's charges agree on it | Webhook |
 | `tax.code` not set when `tax.taxable` is false; a non-taxable charge has a `note` | CEL |
 | `note`: up to 500 characters | CRD (Stripe's metadata value limit) |
 | The account's currency is USD | Webhook |
@@ -442,6 +467,7 @@ spec:
   billingAccountRef:
     name: acme
   invoice: Now            # NextInvoice | Now, for every line
+  daysUntilDue: 15        # optional, with invoice: Now; every charge sent gets it
   lines:                  # 1 to 50, in invoice order
     - description: Remote hands, December
       quantity: "3"
@@ -461,16 +487,16 @@ spec:
 - **Validated on every save.** The webhook checks the account takes charges,
   then each line as it would check the Charge it becomes, once billing fills
   in what the line leaves out, and reports problems at `spec.lines[i]`. So
-  staff see a bad period or cents that don't divide when they save, not when
-  they send.
+  staff see a bad period or an amount of exactly half a cent when they
+  save, not when they send.
 - **Nothing is filled in on the draft.** A line left to its catalog item's
   price, or to the current billing period, gets them when it's sent, as of
   then.
 - **Nothing in a draft is billed.** No provider reads drafts except to
   preview one.
 - **Sending** is done by the staff portal: it adds a Charge for each line,
-  in one invoice group when they're invoiced now, and then deletes the
-  draft. A send that stops part way leaves the charges it added; sending
+  in one invoice group when they're invoiced now, each with the draft's
+  `daysUntilDue`, and then deletes the draft. A send that stops part way leaves the charges it added; sending
   again adds the rest to the same group.
 - **Previewing**: an `InvoiceRequest` Preview with `chargeDraftRef` works out
   the invoice the draft's lines would make on their own, with Stripe's tax,
@@ -665,15 +691,21 @@ the `Charge` and builds:
 | `description` | `spec.description` |
 | `servicePricingRef` | `spec.servicePricingRef`, or the custom charge pricing |
 | `quantity`, `unitAmount` | `spec.quantity`, `spec.unitAmount` |
-| `amount` | OpenMeter's line amount **before** its discount (`totals.amount`, not `totals.total`), which equals `quantity × unitAmount`. The builder refuses the line if it doesn't, and stripe-provider checks Stripe's item amount, before its coupon, against it. |
+| `amount` | OpenMeter's line amount **before** its discount (`totals.amount`, not `totals.total`), which equals `quantity × unitAmount` rounded to the cent. The builder refuses the line if it doesn't, and stripe-provider checks Stripe's item amount, before its coupon, against it. |
 | `period` | OpenMeter's line period, end made inclusive. The same rule as every other line, and it gives back the charge's dates (below). |
 | `tax` | `spec.tax` |
 | `discountPercent` | `spec.discountPercent`, the same percentage OpenMeter applied. The invoice's total after discounts is then checked against OpenMeter's. |
 | `note` | `spec.note`. Stripe metadata `datum_note`, never printed. |
 | `metadata` | `charge` (namespace/name), `chargeUid`, `addedBy`, `servicePricing`, `listUnitAmount` when the price was changed, `pricingUnit`. stripe-provider adds `datum_sku` from the Product. |
 
-stripe-provider needs nothing new for charges. It writes `period.start` and
-`period.end` on every line already, and refuses a line without one.
+stripe-provider writes `period.start` and `period.end` on every line
+already, and refuses a line without one. It writes a unit price with more
+than two decimal places as `unit_amount_decimal`, as it does for usage.
+
+An invoice of invoice-now charges with `spec.daysUntilDue` sets the
+`StripeInvoice`'s `spec.daysUntilDue`, and stripe-provider sends the
+invoice due that many days later in place of the account's net days. It's
+ignored for an account paying by card, whose invoice is charged.
 
 ### The period at each hop
 
@@ -773,11 +805,12 @@ On the invoice   Cross-connect install, cage 12
   account's own customer prices first. The custom charge pricing is hidden.
   Typing a name that isn't in the catalog offers "Add *name* as a custom
   item". The item's name becomes the description, editable either way.
-- **Qty.** Decimal, up to two places.
-- **Price.** Filled from a catalog item and editable. When it differs from
-  the pricing's, the form shows the list price next to it, with "Reset".
-  Required for a custom item. The unit is the pricing's `pricingUnit`, or
-  "unit" for a custom item.
+- **Qty.** Decimal, up to two places, with the unit beside it: the
+  pricing's `pricingUnit`, editable ("hr", "kWh"), or blank for "unit".
+- **Price.** Up to twelve decimal places, filled from a catalog item and
+  editable. When it differs from the pricing's, the form shows the list
+  price next to it, with "Reset". Required for a custom item. It reads "per
+  hr" with the unit, or "per unit". The amount is rounded to the cent.
 - **Item options**, collapsed by default as in Stripe, opened automatically
   when a catalog item brings a tax code:
   - **Tax code**: the item's, or the account default for a custom item. The
@@ -802,7 +835,10 @@ On the invoice   Cross-connect install, cage 12
   shows the total before tax and says what happens next, by how the account
   pays: "Acme's card ending 4242 is charged US$ 450.00 plus tax straight
   away", or "Acme is sent an invoice for US$ 450.00 plus tax, due in 30
-  days". Staff confirm or go back. This stays until the approval question
+  days". Staff confirm or go back.
+- **Due date**: invoiced now, to an account on payment terms, "Due" offers
+  the account's terms ("Net 30") or a number of days, with the date it
+  comes to. It sets `daysUntilDue` on each charge, or on the draft. This stays until the approval question
   ([open question 3](#open-questions)) is settled.
 - **Old periods are flagged.** A supply date that ends before the current
   billing period starts gets a warning under the dates ("These dates are
@@ -811,7 +847,7 @@ On the invoice   Cross-connect install, cage 12
 - **On the invoice**: the line as the customer will read it, without the
   SKU, the list price or the note.
 
-Errors from the webhook (a bad period, cents that don't divide) show on
+Errors from the webhook (a bad period, an amount of exactly half a cent) show on
 their fields, the way the contract editor shows its rows' errors since
 staff-portal#870.
 

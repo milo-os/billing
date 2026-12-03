@@ -33,9 +33,14 @@ type ChargeSpecApplyConfiguration struct {
 	// decimal places (e.g. "2", "3.5").
 	Quantity *string `json:"quantity,omitempty"`
 	// UnitAmount is the price of one, before any discount: a decimal with
-	// up to two decimal places, zero or more (e.g. "300.00"). Defaulted
-	// from the pricing's amount; staff may change it.
+	// up to twelve decimal places, zero or more (e.g. "300.00",
+	// "26.480729"). The amount, quantity × unitAmount, is rounded to the
+	// cent. Defaulted from the pricing's amount; staff may change it.
 	UnitAmount *string `json:"unitAmount,omitempty"`
+	// PricingUnit is what unitAmount is per (e.g. "hr", "kWh"), shown in
+	// the portals as "192 hr × $26.48". Defaulted from the pricing's
+	// pricingUnit. It isn't printed on the invoice.
+	PricingUnit *string `json:"pricingUnit,omitempty"`
 	// Currency is the ISO 4217 currency of the amounts. USD only.
 	Currency *string `json:"currency,omitempty"`
 	// Tax is how the charge is taxed. Defaulted from the pricing's tax.
@@ -60,6 +65,12 @@ type ChargeSpecApplyConfiguration struct {
 	// Only for a charge invoiced now. The group's charges wait until all of
 	// them are added, then go on one invoice of their own.
 	InvoiceGroup *ChargeInvoiceGroupApplyConfiguration `json:"invoiceGroup,omitempty"`
+	// DaysUntilDue is how many days the customer has to pay the charge's
+	// invoice, in place of the net days of the account's payment terms.
+	// Only for a charge invoiced now, to an account on payment terms, whose
+	// invoices are sent rather than charged to a card. Every charge in an
+	// invoice group gives the same value.
+	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
 }
 
 // ChargeSpecApplyConfiguration constructs a declarative configuration of the ChargeSpec type for use with
@@ -105,6 +116,14 @@ func (b *ChargeSpecApplyConfiguration) WithQuantity(value string) *ChargeSpecApp
 // If called multiple times, the UnitAmount field is set to the value of the last call.
 func (b *ChargeSpecApplyConfiguration) WithUnitAmount(value string) *ChargeSpecApplyConfiguration {
 	b.UnitAmount = &value
+	return b
+}
+
+// WithPricingUnit sets the PricingUnit field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the PricingUnit field is set to the value of the last call.
+func (b *ChargeSpecApplyConfiguration) WithPricingUnit(value string) *ChargeSpecApplyConfiguration {
+	b.PricingUnit = &value
 	return b
 }
 
@@ -161,5 +180,13 @@ func (b *ChargeSpecApplyConfiguration) WithInvoice(value apiv1alpha1.ChargeInvoi
 // If called multiple times, the InvoiceGroup field is set to the value of the last call.
 func (b *ChargeSpecApplyConfiguration) WithInvoiceGroup(value *ChargeInvoiceGroupApplyConfiguration) *ChargeSpecApplyConfiguration {
 	b.InvoiceGroup = value
+	return b
+}
+
+// WithDaysUntilDue sets the DaysUntilDue field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the DaysUntilDue field is set to the value of the last call.
+func (b *ChargeSpecApplyConfiguration) WithDaysUntilDue(value int32) *ChargeSpecApplyConfiguration {
+	b.DaysUntilDue = &value
 	return b
 }

@@ -96,9 +96,12 @@ func ApplyChargeDefaults(spec *billingv1alpha1.ChargeSpec, pricing *billingv1alp
 			}
 		}
 		if spec.UnitAmount == "" {
-			if amount, ok := CentsString(pricing.Spec.Amount); ok {
+			if amount, ok := UnitAmountString(pricing.Spec.Amount); ok {
 				spec.UnitAmount = amount
 			}
+		}
+		if spec.PricingUnit == "" && len(pricing.Spec.PricingUnit) <= chargePricingUnitMaxLength {
+			spec.PricingUnit = pricing.Spec.PricingUnit
 		}
 		if spec.Tax == nil && pricing.Spec.Tax != nil {
 			spec.Tax = pricing.Spec.Tax.DeepCopy()
@@ -110,14 +113,21 @@ func ApplyChargeDefaults(spec *billingv1alpha1.ChargeSpec, pricing *billingv1alp
 	}
 }
 
+// chargePricingUnitMaxLength is spec.pricingUnit's MaxLength. A catalog
+// pricingUnit longer than it isn't copied onto the charge.
+const chargePricingUnitMaxLength = 32
+
 // defaultPricingNamespace is where the catalog's ServicePricings live.
 const defaultPricingNamespace = "milo-system"
 
-// ChargeAmounts works out a charge's amount (quantity × unitAmount) and
-// amount due (after its discount), as decimal strings with two decimal
-// places. Both must come to whole cents: Stripe's rounding is never
-// allowed to change an amount, so a charge that doesn't divide is refused
-// rather than rounded.
+// ChargeAmounts works out a charge's amount (quantity × unitAmount,
+// rounded to the cent) and amount due (after its discount), as decimal
+// strings with two decimal places.
+//
+// A total that's exactly half a cent is refused rather than rounded: Stripe
+// rounds the line itself, and its rounding is never allowed to change an
+// amount, so the tie is left for staff to settle. The discount must come to
+// whole cents of the rounded amount, for the same reason.
 func ChargeAmounts(spec *billingv1alpha1.ChargeSpec) (amount, amountDue string, err error) {
 	qty, ok := new(big.Rat).SetString(spec.Quantity)
 	if !ok || qty.Sign() <= 0 {
@@ -127,10 +137,11 @@ func ChargeAmounts(spec *billingv1alpha1.ChargeSpec) (amount, amountDue string, 
 	if !ok || unit.Sign() < 0 {
 		return "", "", fmt.Errorf("unitAmount %q isn't a decimal amount", spec.UnitAmount)
 	}
-	total := new(big.Rat).Mul(qty, unit)
-	if !wholeCents(total) {
-		return "", "", fmt.Errorf("%s × %s comes to %s, which isn't whole cents; change the quantity or the price",
-			spec.Quantity, spec.UnitAmount, total.FloatString(4))
+	exact := new(big.Rat).Mul(qty, unit)
+	total, ok := roundToCents(exact)
+	if !ok {
+		return "", "", fmt.Errorf("%s × %s comes to %s, exactly half a cent, which Stripe may round either way; change the quantity or the price",
+			spec.Quantity, spec.UnitAmount, exact.FloatString(3))
 	}
 	due := total
 	if spec.DiscountPercent != "" {
@@ -148,19 +159,53 @@ func ChargeAmounts(spec *billingv1alpha1.ChargeSpec) (amount, amountDue string, 
 	return total.FloatString(2), due.FloatString(2), nil
 }
 
+// roundToCents rounds a non-negative r to the nearest cent. It returns
+// false when r is exactly half a cent from two, a tie Stripe may round
+// differently.
+func roundToCents(r *big.Rat) (*big.Rat, bool) {
+	cents := new(big.Rat).Mul(r, big.NewRat(100, 1))
+	if cents.IsInt() {
+		return r, true
+	}
+	whole := new(big.Int).Quo(cents.Num(), cents.Denom())
+	frac := new(big.Rat).Sub(cents, new(big.Rat).SetInt(whole))
+	switch frac.Cmp(big.NewRat(1, 2)) {
+	case 0:
+		return nil, false
+	case 1:
+		whole.Add(whole, big.NewInt(1))
+	}
+	return new(big.Rat).SetFrac(whole, big.NewInt(100)), true
+}
+
 // wholeCents reports whether r is a whole number of cents.
 func wholeCents(r *big.Rat) bool {
 	return new(big.Rat).Mul(r, big.NewRat(100, 1)).IsInt()
 }
 
-// CentsString returns amount with exactly two decimal places, or false
-// when it has more than two that aren't zeros.
-func CentsString(amount string) (string, bool) {
+// unitAmountMaxDecimals is the most decimal places a charge's unit price
+// may have, as spec.unitAmount's pattern allows.
+const unitAmountMaxDecimals = 12
+
+// UnitAmountString returns amount as a charge's unit price: at least two
+// decimal places, and no trailing zeros past them ("300" is "300.00",
+// "26.4807290" is "26.480729"). It returns false for a negative amount, or
+// one with more than twelve decimal places that aren't zeros.
+func UnitAmountString(amount string) (string, bool) {
 	r, ok := new(big.Rat).SetString(amount)
-	if !ok || r.Sign() < 0 || !wholeCents(r) {
+	if !ok || r.Sign() < 0 {
 		return "", false
 	}
-	return r.FloatString(2), true
+	scaled := new(big.Rat).Mul(r, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(unitAmountMaxDecimals), nil)))
+	if !scaled.IsInt() {
+		return "", false
+	}
+	s := r.FloatString(unitAmountMaxDecimals)
+	s = strings.TrimRight(s, "0")
+	if dot := strings.IndexByte(s, '.'); len(s)-dot-1 < 2 {
+		s += strings.Repeat("0", 2-(len(s)-dot-1))
+	}
+	return s, true
 }
 
 // ValidateChargeCreate validates a Charge on creation, after defaulting.
@@ -169,8 +214,38 @@ func ValidateChargeCreate(ctx context.Context, c client.Reader, charge *billingv
 	account, allErrs := validateChargeAccount(ctx, c, charge.Namespace, charge.Spec.BillingAccountRef.Name,
 		specPath.Child("billingAccountRef", "name"))
 	allErrs = append(allErrs, validateChargeFields(ctx, c, charge, account, now, specPath)...)
+	allErrs = append(allErrs, validateChargeDaysUntilDue(charge.Spec.DaysUntilDue, charge.Spec.Invoice, account,
+		specPath.Child("daysUntilDue"))...)
 	allErrs = append(allErrs, validateChargeInvoiceGroup(ctx, c, charge, specPath.Child("invoiceGroup"))...)
 	return allErrs
+}
+
+// validateChargeDaysUntilDue checks a charge's own due date: only for an
+// invoice of its own (invoice now), sent to an account on payment terms.
+// An account that pays by card is charged straight away, so its invoices
+// have no due date to change.
+func validateChargeDaysUntilDue(days *int32, invoice billingv1alpha1.ChargeInvoiceTiming,
+	account *billingv1alpha1.BillingAccount, fldPath *field.Path) field.ErrorList {
+	if days == nil {
+		return nil
+	}
+	if invoice != billingv1alpha1.ChargeInvoiceNow {
+		return field.ErrorList{field.Invalid(fldPath, *days,
+			"only a charge invoiced now can have its own due date; the next invoice is due by the account's payment terms")}
+	}
+	if account != nil && !accountSentInvoices(account) {
+		return field.ErrorList{field.Invalid(fldPath, *days, fmt.Sprintf(
+			"billing account %q isn't on payment terms, so its invoices are charged to its payment method straight away and have no due date", account.Name))}
+	}
+	return nil
+}
+
+// accountSentInvoices reports whether the account's invoices are sent to
+// be paid by their due date (an Invoice payment arrangement), rather than
+// charged to its payment method.
+func accountSentInvoices(account *billingv1alpha1.BillingAccount) bool {
+	arr := account.Status.PaymentArrangement
+	return arr != nil && arr.Type == billingv1alpha1.BillingArrangementTypeInvoice
 }
 
 // validateChargeAccount checks the billing account charges are added to:
@@ -212,7 +287,7 @@ func validateChargeFields(ctx context.Context, c client.Reader, charge *billingv
 	}
 	if spec.UnitAmount == "" {
 		allErrs = append(allErrs, field.Required(specPath.Child("unitAmount"),
-			"a price is required; the catalog item's amount has more than two decimal places, or there's no catalog item"))
+			"a price is required; the catalog item's amount has more than twelve decimal places, or there's no catalog item"))
 	} else if _, _, err := ChargeAmounts(spec); err != nil {
 		allErrs = append(allErrs, field.Invalid(specPath.Child("quantity"), spec.Quantity, err.Error()))
 	}
@@ -256,6 +331,11 @@ func validateChargeInvoiceGroup(ctx context.Context, c client.Reader, charge *bi
 			return field.ErrorList{field.Invalid(fldPath.Child("size"), group.Size,
 				fmt.Sprintf("invoice group %q has %d charges, as charge %q says", group.Name, m.Spec.InvoiceGroup.Size, m.Name))}
 		}
+		if !equalDays(m.Spec.DaysUntilDue, charge.Spec.DaysUntilDue) {
+			return field.ErrorList{field.Invalid(field.NewPath("spec", "daysUntilDue"), daysString(charge.Spec.DaysUntilDue),
+				fmt.Sprintf("invoice group %q is due %s, as charge %q says; every charge in a group gives the same due date",
+					group.Name, daysString(m.Spec.DaysUntilDue), m.Name))}
+		}
 		if m.Status.Phase == billingv1alpha1.ChargePhaseInvoiced || ChargeOnInvoice(m) {
 			return field.ErrorList{field.Forbidden(fldPath.Child("name"),
 				fmt.Sprintf("invoice group %q is already on an invoice; use a new group", group.Name))}
@@ -266,6 +346,18 @@ func validateChargeInvoiceGroup(ctx context.Context, c client.Reader, charge *bi
 			fmt.Sprintf("invoice group %q already has all %d of its charges", group.Name, group.Size)))
 	}
 	return allErrs
+}
+
+func equalDays(a, b *int32) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
+
+// daysString describes a charge's own due date for an error message.
+func daysString(days *int32) string {
+	if days == nil {
+		return "by the account's payment terms"
+	}
+	return fmt.Sprintf("in %d days", *days)
 }
 
 // ChargeInvoiceGroupMembers returns the other charges of charge's billing
