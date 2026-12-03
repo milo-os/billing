@@ -36,7 +36,9 @@ func TestValidateChargeDraft(t *testing.T) {
 		name    string
 		draft   *billingv1alpha1.ChargeDraft
 		account *billingv1alpha1.BillingAccount
-		wantErr []string
+		// dueDatesOff turns enableChargeDueDates off.
+		dueDatesOff bool
+		wantErr     []string
 	}{
 		{name: "two custom lines", draft: chargeDraft(customLine("Node", "10", "25.00"), customLine("Control node", "10", "4.50"))},
 		{name: "a catalog line left to its defaults", draft: chargeDraft(billingv1alpha1.ChargeDraftLine{
@@ -69,6 +71,12 @@ func TestValidateChargeDraft(t *testing.T) {
 			d.Spec.DaysUntilDue = ptrInt32(15)
 			return d
 		}(), wantErr: []string{"spec.daysUntilDue", "isn't on payment terms"}},
+		{name: "its own due date, before due dates are turned on", account: onPaymentTerms(chargeTestAccount(true)), dueDatesOff: true,
+			draft: func() *billingv1alpha1.ChargeDraft {
+				d := chargeDraft(customLine("Node", "1", "10"))
+				d.Spec.DaysUntilDue = ptrInt32(15)
+				return d
+			}(), wantErr: []string{"spec.daysUntilDue", "isn't available yet"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,7 +86,7 @@ func TestValidateChargeDraft(t *testing.T) {
 			}
 			c := chargeTestClient(t, []client.Object{account, oneTime, usage}...)
 			before := tt.draft.DeepCopy()
-			errs := ValidateChargeDraft(context.Background(), c, tt.draft, chargeNow)
+			errs := ValidateChargeDraft(context.Background(), c, tt.draft, chargeNow, ChargeOptions{DueDates: !tt.dueDatesOff})
 			if len(tt.wantErr) == 0 {
 				if len(errs) > 0 {
 					t.Fatalf("unexpected errors: %v", errs)

@@ -208,13 +208,21 @@ func UnitAmountString(amount string) (string, bool) {
 	return s, true
 }
 
+// ChargeOptions are the charge features turned on in this environment.
+type ChargeOptions struct {
+	// DueDates allows spec.daysUntilDue. It's off until the invoice
+	// providers carry it to the Stripe invoice (the operator's
+	// enableChargeDueDates).
+	DueDates bool
+}
+
 // ValidateChargeCreate validates a Charge on creation, after defaulting.
-func ValidateChargeCreate(ctx context.Context, c client.Reader, charge *billingv1alpha1.Charge, now time.Time) field.ErrorList {
+func ValidateChargeCreate(ctx context.Context, c client.Reader, charge *billingv1alpha1.Charge, now time.Time, opts ChargeOptions) field.ErrorList {
 	specPath := field.NewPath("spec")
 	account, allErrs := validateChargeAccount(ctx, c, charge.Namespace, charge.Spec.BillingAccountRef.Name,
 		specPath.Child("billingAccountRef", "name"))
 	allErrs = append(allErrs, validateChargeFields(ctx, c, charge, account, now, specPath)...)
-	allErrs = append(allErrs, validateChargeDaysUntilDue(charge.Spec.DaysUntilDue, charge.Spec.Invoice, account,
+	allErrs = append(allErrs, validateChargeDaysUntilDue(charge.Spec.DaysUntilDue, charge.Spec.Invoice, account, opts,
 		specPath.Child("daysUntilDue"))...)
 	allErrs = append(allErrs, validateChargeInvoiceGroup(ctx, c, charge, specPath.Child("invoiceGroup"))...)
 	return allErrs
@@ -225,9 +233,13 @@ func ValidateChargeCreate(ctx context.Context, c client.Reader, charge *billingv
 // An account that pays by card is charged straight away, so its invoices
 // have no due date to change.
 func validateChargeDaysUntilDue(days *int32, invoice billingv1alpha1.ChargeInvoiceTiming,
-	account *billingv1alpha1.BillingAccount, fldPath *field.Path) field.ErrorList {
+	account *billingv1alpha1.BillingAccount, opts ChargeOptions, fldPath *field.Path) field.ErrorList {
 	if days == nil {
 		return nil
+	}
+	if !opts.DueDates {
+		return field.ErrorList{field.Forbidden(fldPath,
+			"a charge's own due date isn't available yet: the invoice would still be due by the account's payment terms; leave daysUntilDue out")}
 	}
 	if invoice != billingv1alpha1.ChargeInvoiceNow {
 		return field.ErrorList{field.Invalid(fldPath, *days,

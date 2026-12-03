@@ -277,7 +277,10 @@ func TestValidateChargeCreate(t *testing.T) {
 		mutate  func(*billingv1alpha1.Charge)
 		account *billingv1alpha1.BillingAccount
 		extra   []client.Object
-		wantErr string
+		// dueDatesOff turns enableChargeDueDates off, as before the
+		// invoice providers carry daysUntilDue.
+		dueDatesOff bool
+		wantErr     string
 	}{
 		{name: "a custom charge"},
 		{name: "a catalog charge at a changed price", mutate: func(c *billingv1alpha1.Charge) {
@@ -330,6 +333,11 @@ func TestValidateChargeCreate(t *testing.T) {
 			c.Spec.Invoice = billingv1alpha1.ChargeInvoiceNext
 		}, account: onPaymentTerms(chargeTestAccount(true)), wantErr: "only a charge invoiced now"},
 		{name: "its own due date, for an account paying by card", mutate: dueIn(15), wantErr: "isn't on payment terms"},
+		{name: "its own due date, before due dates are turned on", mutate: dueIn(15), account: onPaymentTerms(chargeTestAccount(true)),
+			dueDatesOff: true, wantErr: "isn't available yet"},
+		{name: "no due date, before due dates are turned on", mutate: func(c *billingv1alpha1.Charge) {
+			c.Spec.Invoice = billingv1alpha1.ChargeInvoiceNow
+		}, account: onPaymentTerms(chargeTestAccount(true)), dueDatesOff: true},
 		{name: "an invoice group due on the same day", account: onPaymentTerms(chargeTestAccount(true)),
 			mutate: func(c *billingv1alpha1.Charge) { inGroup("install-cage-12", 2)(c); dueIn(15)(c) },
 			extra:  []client.Object{groupMember("cpu", "install-cage-12", 2, dueIn(15))}},
@@ -408,7 +416,7 @@ func TestValidateChargeCreate(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(charge)
 			}
-			errs := ValidateChargeCreate(context.Background(), c, charge, chargeNow)
+			errs := ValidateChargeCreate(context.Background(), c, charge, chargeNow, ChargeOptions{DueDates: !tt.dueDatesOff})
 			if tt.wantErr == "" {
 				if len(errs) > 0 {
 					t.Fatalf("unexpected errors: %v", errs)

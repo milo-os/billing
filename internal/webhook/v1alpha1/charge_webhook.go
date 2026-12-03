@@ -22,8 +22,8 @@ var chargeLog = logf.Log.WithName("charge-webhook")
 
 // SetupChargeWebhookWithManager registers the Charge defaulting and
 // validating webhooks with the manager.
-func SetupChargeWebhookWithManager(mgr ctrl.Manager) error {
-	webhook := &chargeWebhook{reader: mgr.GetAPIReader()}
+func SetupChargeWebhookWithManager(mgr ctrl.Manager, opts validation.ChargeOptions) error {
+	webhook := &chargeWebhook{reader: mgr.GetAPIReader(), opts: opts}
 	return ctrl.NewWebhookManagedBy(mgr, &billingv1alpha1.Charge{}).
 		WithDefaulter(webhook).
 		WithValidator(webhook).
@@ -43,6 +43,8 @@ func SetupChargeWebhookWithManager(mgr ctrl.Manager) error {
 
 type chargeWebhook struct {
 	reader client.Reader
+	// opts are the charge features turned on in this environment.
+	opts validation.ChargeOptions
 	// now returns the current time; time.Now when unset.
 	now func() time.Time
 }
@@ -105,7 +107,7 @@ func (r *chargeWebhook) Default(ctx context.Context, charge *billingv1alpha1.Cha
 // ValidateCreate validates a Charge on creation.
 func (r *chargeWebhook) ValidateCreate(ctx context.Context, charge *billingv1alpha1.Charge) (admission.Warnings, error) {
 	chargeLog.Info("validating create", "name", charge.GetName(), "namespace", charge.GetNamespace())
-	if errs := validation.ValidateChargeCreate(ctx, r.reader, charge, r.clock()); len(errs) > 0 {
+	if errs := validation.ValidateChargeCreate(ctx, r.reader, charge, r.clock(), r.opts); len(errs) > 0 {
 		return nil, errors.NewInvalid(billingv1alpha1.GroupVersion.WithKind("Charge").GroupKind(), charge.Name, errs)
 	}
 	return nil, nil

@@ -22,8 +22,8 @@ var chargeDraftLog = logf.Log.WithName("chargedraft-webhook")
 
 // SetupChargeDraftWebhookWithManager registers the ChargeDraft defaulting
 // and validating webhooks.
-func SetupChargeDraftWebhookWithManager(mgr ctrl.Manager) error {
-	webhook := &chargeDraftWebhook{reader: mgr.GetAPIReader()}
+func SetupChargeDraftWebhookWithManager(mgr ctrl.Manager, opts validation.ChargeOptions) error {
+	webhook := &chargeDraftWebhook{reader: mgr.GetAPIReader(), opts: opts}
 	return ctrl.NewWebhookManagedBy(mgr, &billingv1alpha1.ChargeDraft{}).
 		WithDefaulter(webhook).
 		WithValidator(webhook).
@@ -38,6 +38,8 @@ func SetupChargeDraftWebhookWithManager(mgr ctrl.Manager) error {
 
 type chargeDraftWebhook struct {
 	reader client.Reader
+	// opts are the charge features turned on in this environment.
+	opts validation.ChargeOptions
 	// now returns the current time; time.Now when unset.
 	now func() time.Time
 }
@@ -91,7 +93,7 @@ func (r *chargeDraftWebhook) validate(ctx context.Context, draft *billingv1alpha
 	if !draft.DeletionTimestamp.IsZero() {
 		return nil
 	}
-	if errs := validation.ValidateChargeDraft(ctx, r.reader, draft, r.clock()); len(errs) > 0 {
+	if errs := validation.ValidateChargeDraft(ctx, r.reader, draft, r.clock(), r.opts); len(errs) > 0 {
 		return errors.NewInvalid(billingv1alpha1.GroupVersion.WithKind("ChargeDraft").GroupKind(), draft.Name, errs)
 	}
 	return nil

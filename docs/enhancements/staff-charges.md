@@ -942,6 +942,26 @@ until it's on the writer (`InvoiceWriterReady`). So nothing waits weeks to
 bill. Staging accounts get charges as they move to the writer, and
 production follows the writer's account-by-account rollout.
 
+### Due dates on charges
+
+A charge's own due date (`daysUntilDue`) is only true once both providers
+carry it to the Stripe invoice. Before that, staff could set 15 days and see
+"due in 15 days" on the timeline while the customer's invoice was due by the
+account's net days. So billing refuses the field until the operator's
+`enableChargeDueDates` is on, and it's turned on per environment last:
+
+| Step | Repo | Depends on |
+|---|---|---|
+| 1. `daysUntilDue`, `pricingUnit` and sub-cent prices, with `enableChargeDueDates` off | billing | Nothing |
+| 2. `StripeInvoice.spec.daysUntilDue`, used in place of the net days | stripe-provider | Nothing |
+| 3. The writer sets it from the invoice's charges, and holds an invoice whose charges disagree | openmeter-provider | 1, 2 deployed (it holds the invoice if the StripeInvoice CRD drops the field) |
+| 4. The form's unit, prices and "Due" control | staff-portal | 1 deployed |
+| 5. `enableChargeDueDates: true` | infra, per environment | 2 and 3 deployed there |
+
+Until step 5, the portal's "Due" control is refused by the webhook with a
+message saying due dates aren't available yet; prices and units work from
+step 1.
+
 Rough size: billing a week and a half (charges and fee periods), the
 openmeter-provider controller and line builder changes a week and a half
 after the writer, the staff portal a week and a half.

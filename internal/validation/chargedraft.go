@@ -20,7 +20,7 @@ import (
 // valid Charge once billing fills in what it leaves out. Problems with a
 // line are reported at spec.lines[i], so staff see them when they save,
 // not when they send.
-func ValidateChargeDraft(ctx context.Context, c client.Reader, draft *billingv1alpha1.ChargeDraft, now time.Time) field.ErrorList {
+func ValidateChargeDraft(ctx context.Context, c client.Reader, draft *billingv1alpha1.ChargeDraft, now time.Time, opts ChargeOptions) field.ErrorList {
 	specPath := field.NewPath("spec")
 	account, allErrs := validateChargeAccount(ctx, c, draft.Namespace, draft.Spec.BillingAccountRef.Name,
 		specPath.Child("billingAccountRef", "name"))
@@ -31,7 +31,7 @@ func ValidateChargeDraft(ctx context.Context, c client.Reader, draft *billingv1a
 	if invoice == "" {
 		invoice = billingv1alpha1.ChargeInvoiceNext
 	}
-	allErrs = append(allErrs, validateChargeDaysUntilDue(draft.Spec.DaysUntilDue, invoice, account,
+	allErrs = append(allErrs, validateChargeDaysUntilDue(draft.Spec.DaysUntilDue, invoice, account, opts,
 		specPath.Child("daysUntilDue"))...)
 	for i := range draft.Spec.Lines {
 		line := draft.Spec.Lines[i].DeepCopy()
