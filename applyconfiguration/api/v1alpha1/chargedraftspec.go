@@ -26,6 +26,10 @@ type ChargeDraftSpecApplyConfiguration struct {
 	// with the rest of the account's current billing period, or Now, together
 	// on an invoice of their own.
 	Invoice *apiv1alpha1.ChargeInvoiceTiming `json:"invoice,omitempty"`
+	// DaysUntilDue is how many days the customer has to pay the charges'
+	// invoice, in place of the net days of the account's payment terms.
+	// Only when they're invoiced now, to an account on payment terms.
+	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
 }
 
 // ChargeDraftSpecApplyConfiguration constructs a declarative configuration of the ChargeDraftSpec type for use with
@@ -60,5 +64,13 @@ func (b *ChargeDraftSpecApplyConfiguration) WithLines(values ...*ChargeDraftLine
 // If called multiple times, the Invoice field is set to the value of the last call.
 func (b *ChargeDraftSpecApplyConfiguration) WithInvoice(value apiv1alpha1.ChargeInvoiceTiming) *ChargeDraftSpecApplyConfiguration {
 	b.Invoice = &value
+	return b
+}
+
+// WithDaysUntilDue sets the DaysUntilDue field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the DaysUntilDue field is set to the value of the last call.
+func (b *ChargeDraftSpecApplyConfiguration) WithDaysUntilDue(value int32) *ChargeDraftSpecApplyConfiguration {
+	b.DaysUntilDue = &value
 	return b
 }

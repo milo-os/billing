@@ -26,9 +26,14 @@ type ChargeDraftLineApplyConfiguration struct {
 	// decimal places (e.g. "2", "3.5").
 	Quantity *string `json:"quantity,omitempty"`
 	// UnitAmount is the price of one, before any discount: a decimal with
-	// up to two decimal places, zero or more (e.g. "300.00"). Defaulted
-	// from the pricing's amount; staff may change it.
+	// up to twelve decimal places, zero or more (e.g. "300.00",
+	// "26.480729"). The amount, quantity × unitAmount, is rounded to the
+	// cent. Defaulted from the pricing's amount; staff may change it.
 	UnitAmount *string `json:"unitAmount,omitempty"`
+	// PricingUnit is what unitAmount is per (e.g. "hr", "kWh"), shown in
+	// the portals as "192 hr × $26.48". Defaulted from the pricing's
+	// pricingUnit. It isn't printed on the invoice.
+	PricingUnit *string `json:"pricingUnit,omitempty"`
 	// Currency is the ISO 4217 currency of the amounts. USD only.
 	Currency *string `json:"currency,omitempty"`
 	// Tax is how the charge is taxed. Defaulted from the pricing's tax.
@@ -81,6 +86,14 @@ func (b *ChargeDraftLineApplyConfiguration) WithQuantity(value string) *ChargeDr
 // If called multiple times, the UnitAmount field is set to the value of the last call.
 func (b *ChargeDraftLineApplyConfiguration) WithUnitAmount(value string) *ChargeDraftLineApplyConfiguration {
 	b.UnitAmount = &value
+	return b
+}
+
+// WithPricingUnit sets the PricingUnit field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the PricingUnit field is set to the value of the last call.
+func (b *ChargeDraftLineApplyConfiguration) WithPricingUnit(value string) *ChargeDraftLineApplyConfiguration {
+	b.PricingUnit = &value
 	return b
 }
 
