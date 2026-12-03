@@ -153,13 +153,11 @@ spec:
 `contract.startsAt` is when the contract starts, at midnight UTC:
 
 - The Offer's charges start then. A one-time setup fee is charged for that date.
-- Monthly charges bill on that day of each month. A contract starting on the
-  18th bills on the 18th; one starting on the 29th, 30th or 31st bills on the
-  last day of shorter months.
-- It can be today or up to a year ahead, but not in the past. Billing providers
-  can't start charging retroactively: OpenMeter refuses to start a subscription
-  in the past. A contract signed before it's entered starts on the day it's
-  entered, or on a later date such as when the hardware is handed over.
+- Monthly charges bill on that day of each month, unless `billingDay` says
+  otherwise (below). A contract starting on the 18th bills on the 18th; one
+  starting on the 29th, 30th or 31st bills on the last day of shorter months.
+- It can be up to a year ahead, or up to 31 days in the past (see
+  [Starting in the Past](#starting-in-the-past)).
 
 A contract is set when the entitlement is created, or added to an existing one
 (see [Moving an Account onto a Contract](#moving-an-account-onto-a-contract)).
@@ -173,11 +171,21 @@ The Offer can be any mix of pricings. A contract that's only a set fee has a
 pricings to the same Offer, the platform's or the customer's own (see
 [Contract Usage Pricing](#contract-usage-pricing)).
 
-**Billing on the invoice day.** `contract.billingDay` chooses the day the
-contract bills on. `StartDate`, the default, is the day it starts, as above, so
-every period is whole. `InvoiceDay` bills on the account's invoice day (its
-payment terms' `invoiceDayOfMonth`, the 1st under the standard terms), as an
-account without a contract does:
+**Billing on another day.** `contract.billingDay` chooses the day the contract
+bills on. `StartDate`, the default, is the day it starts, as above, so every
+period is whole. `InvoiceDay` bills on the account's invoice day (its payment
+terms' `invoiceDayOfMonth`, the 1st under the standard terms), as an account
+without a contract does. `DayOfMonth` bills on `contract.billingDayOfMonth`,
+any day from the 1st to the 28th, whatever the account's invoice day:
+
+```yaml
+  contract:
+    startsAt: "2026-12-03T00:00:00Z"
+    billingDay: DayOfMonth
+    billingDayOfMonth: 15
+```
+
+`InvoiceDay` and `DayOfMonth` work the same way, on their own day:
 
 - The first period runs from the start to the next invoice day, and the
   provider prorates its recurring fees. A monthly fee on a contract starting
@@ -188,11 +196,47 @@ account without a contract does:
   2025. Their first period runs to the next of those.
 - A fee with `periods` runs for that many whole periods after the prorated
   one, so it ends on a billing date and nothing is charged after its end.
-- `status.contract.billingDayOfMonth` is the invoice day, and
-  `status.contract.billingDay` is `InvoiceDay`, so the portal can show the
-  prorated first period and when quarterly and annual fees bill.
+- `status.contract.billingDayOfMonth` is the day it bills on, and
+  `status.contract.billingDay` is `InvoiceDay` or `DayOfMonth`, so the portal
+  can show the prorated first period and when quarterly and annual fees bill.
 
-Like `startsAt`, `billingDay` can't be changed once set.
+Like `startsAt`, `billingDay` and `billingDayOfMonth` can't be changed once
+set. `billingDayOfMonth` stops at the 28th so every month has it; a contract
+that should bill on the 29th, 30th or 31st starts on that day and bills on its
+start date.
+
+### Starting in the Past
+
+A contract is often signed, or its service handed over, a few days before staff
+enter it. `contract.startsAt` can be up to 31 days before the day it's set, and
+the contract is charged from then, as if it had been entered on time:
+
+- The provider moves the account onto the contract's Offer as soon as the
+  contract is set. OpenMeter can't start a subscription in the past, so the
+  subscription starts then.
+- Each recurring fee is charged from `startsAt`. The provider adds the days
+  between `startsAt` and the subscription's start to the fee's first period,
+  so the first invoice has one line per fee, for the whole first period. A
+  monthly fee of $3,100 on a contract billed on the 1st and starting on 3
+  December is charged $2,900 for 3 December to 1 January, 29 of December's 31
+  days, whenever in December it's entered.
+- One-time fees are charged on the first invoice, as for any contract.
+- Usage before the account is moved stays on the account's previous Offer.
+  Providers can't re-rate usage they've already rated.
+- The contract's periods, term and renewals count from `startsAt`.
+
+The same applies to a contract that starts today: it's charged from midnight,
+not from when it's entered.
+
+The webhook refuses a start before today when the account's current Offer has
+recurring fees of its own, since the days before the contract would be charged
+twice, and while it can't read that Offer. A new entitlement has no previous
+Offer here, so the provider checks too: it doesn't catch up days that another of
+the account's subscriptions already charged fixed fees for.
+
+It also refuses a start before today when a fee with `periods` would already
+be over by the time the contract is set: a one-month fee on a contract starting
+31 January ends on 28 February, before the contract can be set on 3 March.
 
 `contract` is a struct so the term and what happens at its end can join it (see
 [End of Term](#end-of-term)).
@@ -807,8 +851,12 @@ status:
 ### Validation
 
 The `BillingEntitlement` webhook checks, when a contract is set (on create, or
-added to an existing entitlement), that `contract.startsAt` is midnight UTC,
-today or later and no more than a year ahead.
+added to an existing entitlement), that `contract.startsAt` is midnight UTC, no
+more than 31 days ago and no more than a year ahead, and, when it's before
+today, that the account's current Offer has no recurring fees (see
+[Starting in the Past](#starting-in-the-past)). It checks
+`contract.billingDayOfMonth` is set, from 1 to 28, exactly when `billingDay` is
+`DayOfMonth`.
 CEL rules on the CRD keep the contract from being removed and `startsAt` from
 changing, and the webhook repeats them.
 

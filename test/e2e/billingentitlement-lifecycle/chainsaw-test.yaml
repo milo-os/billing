@@ -8,8 +8,10 @@ spec:
     - Creating a BillingAccount, GA Offer, and BillingEntitlement
     - Entitlement becomes Ready with OfferAssigned
     - Webhook rejects a second entitlement for the same billing account
-    - A contract's start date must be midnight UTC, today or later, and
-      can't be moved or removed once set
+    - A contract's start date must be midnight UTC, no more than 31 days
+      ago, and can't be moved or removed once set
+    - A contract can bill on a day of the month of its own, which can't
+      be changed
     - A contract can be added to an existing entitlement
 
   steps:
@@ -99,17 +101,17 @@ spec:
     - name: add-contract-later
       description: |
         A contract can be added to an existing entitlement, which moves the
-        account onto it. It's checked like a new one, so it can't start
-        yesterday.
+        account onto it. It's checked like a new one, so it can't start more
+        than 31 days ago.
       try:
         - script:
             content: |
-              old=$(date -u -d '1 day ago' +%Y-%m-%dT00:00:00Z 2>/dev/null || date -u -v-1d +%Y-%m-%dT00:00:00Z)
+              old=$(date -u -d '32 days ago' +%Y-%m-%dT00:00:00Z 2>/dev/null || date -u -v-32d +%Y-%m-%dT00:00:00Z)
               kubectl patch billingentitlement e2e-be-entitlement -n default --type=merge \
                 --patch "{\"spec\":{\"contract\":{\"startsAt\":\"$old\"}}}"
             check:
               ($error != null): true
-              (contains($stderr, 'must be today or later')): true
+              (contains($stderr, 'must be no more than 31 days ago')): true
         - script:
             content: |
               start=$(date -u -d '1 day' +%Y-%m-%dT00:00:00Z 2>/dev/null || date -u -v+1d +%Y-%m-%dT00:00:00Z)
@@ -140,11 +142,13 @@ spec:
             file: 03-create-contract-account.yaml
 
     - name: reject-bad-contract-starts
-      description: A contract starting yesterday, or not at midnight UTC, is rejected.
+      description: |
+        A contract starting more than 31 days ago, not at midnight UTC, or
+        billed on a day of its own without one, is rejected.
       try:
         - script:
             content: |
-              old=$(date -u -d '1 day ago' +%Y-%m-%dT00:00:00Z 2>/dev/null || date -u -v-1d +%Y-%m-%dT00:00:00Z)
+              old=$(date -u -d '32 days ago' +%Y-%m-%dT00:00:00Z 2>/dev/null || date -u -v-32d +%Y-%m-%dT00:00:00Z)
               cat <<YAML | kubectl create -f -
               apiVersion: billing.miloapis.com/v1alpha1
               kind: BillingEntitlement
@@ -161,7 +165,28 @@ spec:
               YAML
             check:
               ($error != null): true
-              (contains($stderr, 'must be today or later')): true
+              (contains($stderr, 'must be no more than 31 days ago')): true
+        - script:
+            content: |
+              start=$(date -u +%Y-%m-%dT00:00:00Z)
+              cat <<YAML | kubectl create -f -
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: BillingEntitlement
+              metadata:
+                name: e2e-be-contract
+                namespace: default
+              spec:
+                billingAccountRef:
+                  name: e2e-be-contract-account
+                offerRef:
+                  name: e2e-be-standard-compute
+                contract:
+                  startsAt: "$start"
+                  billingDay: DayOfMonth
+              YAML
+            check:
+              ($error != null): true
+              (contains($stderr, 'billingDayOfMonth is required when billingDay is DayOfMonth')): true
         - script:
             content: |
               start=$(date -u +%Y-%m-%dT09:30:00Z)
@@ -184,11 +209,13 @@ spec:
               (contains($stderr, 'must be midnight UTC')): true
 
     - name: create-contract-entitlement
-      description: A contract starting today is accepted.
+      description: |
+        A contract that started yesterday, billed on the 15th, is accepted:
+        it's charged from its start.
       try:
         - script:
             content: |
-              start=$(date -u +%Y-%m-%dT00:00:00Z)
+              start=$(date -u -d '1 day ago' +%Y-%m-%dT00:00:00Z 2>/dev/null || date -u -v-1d +%Y-%m-%dT00:00:00Z)
               cat <<YAML | kubectl create -f -
               apiVersion: billing.miloapis.com/v1alpha1
               kind: BillingEntitlement
@@ -202,6 +229,8 @@ spec:
                   name: e2e-be-standard-compute
                 contract:
                   startsAt: "$start"
+                  billingDay: DayOfMonth
+                  billingDayOfMonth: 15
               YAML
         - assert:
             timeout: 60s
@@ -214,6 +243,7 @@ spec:
               spec:
                 contract:
                   (startsAt != null): true
+                  billingDayOfMonth: 15
               status:
                 conditions:
                   - type: Ready
@@ -222,7 +252,9 @@ spec:
                     status: "True"
 
     - name: reject-contract-changes
-      description: The contract's start can't move, and the contract can't be removed.
+      description: |
+        The contract's start and billing day can't move, and the contract
+        can't be removed.
       try:
         - script:
             content: |
@@ -232,6 +264,13 @@ spec:
             check:
               ($error != null): true
               (contains($stderr, 'contract.startsAt is immutable')): true
+        - script:
+            content: |
+              kubectl patch billingentitlement e2e-be-contract -n default --type=merge \
+                --patch '{"spec":{"contract":{"billingDayOfMonth":20}}}'
+            check:
+              ($error != null): true
+              (contains($stderr, 'contract.billingDayOfMonth is immutable')): true
         - script:
             content: |
               kubectl patch billingentitlement e2e-be-contract -n default --type=json \

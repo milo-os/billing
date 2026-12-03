@@ -92,6 +92,9 @@ func SummarizeContract(a *billingv1alpha1.BillingAccount, now time.Time) *Contra
 
 	day := Ordinal(int(c.BillingDayOfMonth))
 	switch {
+	case c.BillingDay == billingv1alpha1.ContractBillingDayDayOfMonth:
+		s.Billing = fmt.Sprintf("Bills on the %s of each month. The first period runs from the "+
+			"start to the next %s, and its recurring fees are charged in part.", day, day)
 	case billsOnInvoiceDay(c):
 		s.Billing = fmt.Sprintf("Bills on the account's invoice day, the %s of each month. The first period runs from the "+
 			"start to the next invoice day, and its recurring fees are charged in part.", day)

@@ -362,10 +362,14 @@ first. Pick the one the contract should use.
 
 ### Start date
 
-The day the contract's charges start, in UTC, from today up to a year ahead.
-It can't be in the past: charges can't be backdated. A contract signed before
-it's entered starts on the day you enter it, or on a later date such as when
-the hardware is handed over.
+The day the contract's charges start, in UTC, from 31 days ago up to a year
+ahead. A contract signed, or a service handed over, a few days before you
+enter it can start on that day: its fees are charged from then, and the first
+invoice has one line per fee for the whole first period. Usage before you save
+it is still billed at the account's old prices.
+
+A start date in the past isn't allowed when the account's current plan has
+monthly fees of its own, since those days are already charged.
 
 ### Billing day
 
@@ -386,15 +390,14 @@ covers:
   whole months from 1 December. Quarterly fees bill in January, April, July
   and October, and yearly ones in January, so their first period runs to the
   next of those. **Renewals** count whole periods after the prorated one.
+- **Another day**: any day from the 1st to the 28th, whatever the account's
+  invoice day. It works like the invoice day above: the first month runs from
+  the start date to that day and is charged for just that part.
 
 Like the start date, it can't be changed once the contract is saved.
 
 **Check the date before saving.** Once set, a contract's start date can't be
 moved and the contract can't be removed.
-
-A contract starting today is charged from the moment you save, so its first
-month is a part month, charged less. The summary warns you. Start tomorrow
-for a full first month.
 
 ### Summary
 
@@ -565,7 +568,9 @@ your internal notes and reasons.
 | What you see | What it means |
 |---|---|
 | **Set up contract** is greyed out | The account has no Offer yet. It gets the default offer automatically, so try again in a minute. If it doesn't, ask the billing team |
-| "A contract can't start in the past" | Pick today or a later date |
+| "Must be no more than 31 days ago" | Pick a start date within the last 31 days. For anything older, add the missing days as a charge |
+| "The account's current offer charges recurring fees" | The account's plan already charged those days. Start the contract today |
+| "Fee … would have ended on …, before the contract is set" | A fee with renewals runs out before today. Start the contract later, or take its renewals off |
 | "The contract has started, so a one-time fee would be charged again" | You added a one-time fee to a started contract. Remove it |
 | The preview says "There's nothing to invoice yet" | Everything due has already been invoiced. Previews don't include usage |
 | "The first invoice hasn't come through yet" | It arrives a few minutes after the contract starts. If it hasn't after an hour, ask the billing team |
