@@ -57,8 +57,11 @@ func TestValidateBillingEntitlementCreate_Contract(t *testing.T) {
 		{name: "starts next month", startsAt: day(time.April, 18)},
 		{name: "starts on the 31st", startsAt: day(time.March, 31)},
 		{name: "a year ahead", startsAt: func() *time.Time { t := time.Date(2027, time.March, 20, 0, 0, 0, 0, time.UTC); return &t }()},
-		{name: "started yesterday", startsAt: day(time.March, 19), wantErr: true},
-		{name: "backdated a week", startsAt: day(time.March, 13), wantErr: true},
+		// A contract set after its start is charged from it.
+		{name: "started yesterday", startsAt: day(time.March, 19)},
+		{name: "backdated a week", startsAt: day(time.March, 13)},
+		{name: "backdated 31 days", startsAt: day(time.February, 17)},
+		{name: "backdated 32 days", startsAt: day(time.February, 16), wantErr: true},
 		{name: "more than a year ahead", startsAt: func() *time.Time { t := time.Date(2027, time.March, 22, 0, 0, 0, 0, time.UTC); return &t }(), wantErr: true},
 		{name: "not midnight UTC", startsAt: func() *time.Time { t := time.Date(2026, time.March, 18, 9, 0, 0, 0, time.UTC); return &t }(), wantErr: true},
 		{name: "midnight in another zone", startsAt: func() *time.Time {
@@ -90,14 +93,22 @@ func TestValidateBillingEntitlementUpdate_Contract(t *testing.T) {
 		changeOffer bool
 		// oneTime makes the new Offer charge a one-time fee.
 		oneTime bool
-		wantErr bool
+		// oldRecurring puts the account on an Offer with a recurring fee
+		// before the change.
+		oldRecurring bool
+		wantErr      bool
 	}{
 		{name: "no contract either side"},
 		{name: "contract unchanged", old: &march18, new: &march18},
 		{name: "offer changed mid-term", old: &march18, new: &march18, changeOffer: true},
 		{name: "contract added, starting today", new: &march18},
 		{name: "contract added with a new offer", new: &march19, changeOffer: true},
-		{name: "contract added, started yesterday", new: &march17, wantErr: true},
+		{name: "contract added, started yesterday", new: &march17},
+		{name: "contract added, backdated 31 days", new: ptrTime(march18.AddDate(0, 0, -31)), changeOffer: true},
+		{name: "contract added, backdated 32 days", new: ptrTime(march18.AddDate(0, 0, -32)), changeOffer: true, wantErr: true},
+		// The days before today were charged the previous Offer's fees.
+		{name: "contract added, started yesterday, from an Offer with a recurring fee", new: &march17, changeOffer: true, oldRecurring: true, wantErr: true},
+		{name: "contract added, starting today, from an Offer with a recurring fee", new: &march18, changeOffer: true, oldRecurring: true},
 		{name: "contract added, not midnight UTC", new: &march19Noon, wantErr: true},
 		{name: "contract removed", old: &march18, wantErr: true},
 		{name: "start moved", old: &march18, new: &march19, wantErr: true},
@@ -129,14 +140,71 @@ func TestValidateBillingEntitlementUpdate_Contract(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			oldBE := contractEntitlement(tt.old)
+			if tt.oldRecurring {
+				monthly := &billingv1alpha1.Offer{
+					ObjectMeta: metav1.ObjectMeta{Name: "pro-monthly"},
+					Spec: billingv1alpha1.OfferSpec{
+						LaunchStage: billingv1alpha1.OfferLaunchStageGA,
+						ServicePricings: []billingv1alpha1.ServicePricingSnapshot{{Name: "pro-monthly-fee",
+							Spec: billingv1alpha1.ServicePricingSpec{ChargeType: billingv1alpha1.ChargeTypeRecurring}}},
+					},
+				}
+				if err := c.Create(context.Background(), monthly); err != nil {
+					t.Fatal(err)
+				}
+				oldBE.Spec.OfferRef.Name = monthly.Name
+			}
 			newBE := contractEntitlement(tt.new)
 			if tt.changeOffer {
 				newBE.Spec.OfferRef.Name = "bare-metal-acme-v2"
 			}
-			errs := ValidateBillingEntitlementUpdate(context.Background(), c, contractEntitlement(tt.old), newBE, now)
+			errs := ValidateBillingEntitlementUpdate(context.Background(), c, oldBE, newBE, now)
 			if (len(errs) > 0) != tt.wantErr {
 				t.Errorf("ValidateBillingEntitlementUpdate() errors = %v, wantErr %v", errs, tt.wantErr)
 			}
 		})
 	}
+}
+
+func ptrTime(t time.Time) *time.Time { return &t }
+
+func TestValidateBillingEntitlement_ContractBillingDayOfMonth(t *testing.T) {
+	now := time.Date(2026, time.March, 18, 15, 4, 5, 0, time.UTC)
+	march18 := time.Date(2026, time.March, 18, 0, 0, 0, 0, time.UTC)
+	withDay := func(billingDay billingv1alpha1.ContractBillingDay, day int32) *billingv1alpha1.BillingEntitlement {
+		be := contractEntitlement(&march18)
+		be.Spec.Contract.BillingDay = billingDay
+		be.Spec.Contract.BillingDayOfMonth = day
+		return be
+	}
+
+	tests := []struct {
+		name    string
+		be      *billingv1alpha1.BillingEntitlement
+		wantErr bool
+	}{
+		{name: "the 1st", be: withDay(billingv1alpha1.ContractBillingDayDayOfMonth, 1)},
+		{name: "the 28th", be: withDay(billingv1alpha1.ContractBillingDayDayOfMonth, 28)},
+		{name: "the 29th", be: withDay(billingv1alpha1.ContractBillingDayDayOfMonth, 29), wantErr: true},
+		{name: "DayOfMonth without a day", be: withDay(billingv1alpha1.ContractBillingDayDayOfMonth, 0), wantErr: true},
+		{name: "a day with InvoiceDay", be: withDay(billingv1alpha1.ContractBillingDayInvoiceDay, 15), wantErr: true},
+		{name: "a day with the default", be: withDay("", 15), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			errs := ValidateBillingEntitlementCreate(context.Background(), entitlementTestClient(t), tt.be, now)
+			if (len(errs) > 0) != tt.wantErr {
+				t.Errorf("ValidateBillingEntitlementCreate() errors = %v, wantErr %v", errs, tt.wantErr)
+			}
+		})
+	}
+
+	t.Run("day changed", func(t *testing.T) {
+		oldBE := withDay(billingv1alpha1.ContractBillingDayDayOfMonth, 1)
+		newBE := withDay(billingv1alpha1.ContractBillingDayDayOfMonth, 15)
+		if errs := ValidateBillingEntitlementUpdate(context.Background(), entitlementTestClient(t), oldBE, newBE, now); len(errs) == 0 {
+			t.Error("ValidateBillingEntitlementUpdate() allowed billingDayOfMonth to change")
+		}
+	})
 }

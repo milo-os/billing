@@ -57,6 +57,14 @@ func TestSummarizeContract(t *testing.T) {
 	if c.Started || !strings.HasPrefix(c.Summary, "Contract starting 12 November 2026") || !strings.Contains(c.Billing, "invoice day, the 1st") {
 		t.Errorf("before the start: %+v", c)
 	}
+
+	// Billed on a day of its own.
+	a.Status.Contract.BillingDay = billingv1alpha1.ContractBillingDayDayOfMonth
+	a.Status.Contract.BillingDayOfMonth = 15
+	c = SummarizeContract(a, time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC))
+	if want := "Bills on the 15th of each month. The first period runs from the start to the next 15th, and its recurring fees are charged in part."; c.Billing != want {
+		t.Errorf("billed on the 15th: billing = %q, want %q", c.Billing, want)
+	}
 }
 
 func TestSummarizeContractTerm(t *testing.T) {

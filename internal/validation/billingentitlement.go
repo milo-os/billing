@@ -21,6 +21,10 @@ import (
 // set.
 const MaxContractLeadTime = 366 * 24 * time.Hour
 
+// MaxContractBackdateDays is how many days before today a contract may
+// start when it's set.
+const MaxContractBackdateDays = 31
+
 // ValidateBillingEntitlementCreate validates a BillingEntitlement on creation.
 func ValidateBillingEntitlementCreate(
 	ctx context.Context,
@@ -33,6 +37,7 @@ func ValidateBillingEntitlementCreate(
 	allErrs = append(allErrs, validateBillingEntitlementOfferRef(ctx, c, be)...)
 	allErrs = append(allErrs, validateSingleBillingEntitlementPerAccount(ctx, c, be)...)
 	allErrs = append(allErrs, validateBillingContract(be.Spec.Contract, now)...)
+	allErrs = append(allErrs, validateBillingContractDay(be.Spec.Contract, nil)...)
 	allErrs = append(allErrs, validateContractTerm(ctx, c, nil, be, now)...)
 
 	return allErrs
@@ -60,6 +65,7 @@ func ValidateBillingEntitlementUpdate(
 	switch {
 	case oldContract == nil:
 		allErrs = append(allErrs, validateBillingContract(newContract, now)...)
+		allErrs = append(allErrs, validateBackdatedContractOffer(ctx, c, oldBE, newContract, now)...)
 	case newContract == nil:
 		allErrs = append(allErrs, field.Forbidden(field.NewPath("spec", "contract"),
 			"a contract can't be removed"))
@@ -70,6 +76,7 @@ func ValidateBillingEntitlementUpdate(
 		allErrs = append(allErrs, validateContractAmendment(ctx, c, newBE)...)
 	}
 	if newContract != nil {
+		allErrs = append(allErrs, validateBillingContractDay(newContract, oldContract)...)
 		allErrs = append(allErrs, validateContractTerm(ctx, c, oldBE, newBE, now)...)
 	}
 
@@ -106,10 +113,11 @@ func validateContractAmendment(
 		offer.Name, strings.Join(oneTime, ", ")))}
 }
 
-// validateBillingContract checks a new contract starts at midnight UTC,
-// today or later, and no more than MaxContractLeadTime after now. Billing
-// providers can't start charging retroactively (OpenMeter refuses to start
-// a subscription in the past), so a contract can't start before today.
+// validateBillingContract checks a new contract starts at midnight UTC, no
+// more than MaxContractBackdateDays before today and no more than
+// MaxContractLeadTime after now. A contract set after its start is charged
+// from it: billing providers charge the days before the account moved onto
+// it with each fee's first period.
 func validateBillingContract(contract *billingv1alpha1.BillingContract, now time.Time) field.ErrorList {
 	if contract == nil {
 		return nil
@@ -125,15 +133,81 @@ func validateBillingContract(contract *billingv1alpha1.BillingContract, now time
 		allErrs = append(allErrs, field.Invalid(fldPath, contract.StartsAt.Format(time.RFC3339),
 			"must be midnight UTC, since monthly charges bill on the contract's start day"))
 	}
-	if startsAt.Before(now.UTC().Truncate(24 * time.Hour)) {
+	if earliest := earliestContractStart(now); startsAt.Before(earliest) {
 		allErrs = append(allErrs, field.Invalid(fldPath, contract.StartsAt.Format(time.RFC3339),
-			"must be today or later: charges can't start in the past"))
+			fmt.Sprintf("must be no more than %d days ago, %s or later", MaxContractBackdateDays, formatDate(earliest))))
 	}
 	if startsAt.After(now.Add(MaxContractLeadTime)) {
 		allErrs = append(allErrs, field.Invalid(fldPath, contract.StartsAt.Format(time.RFC3339),
 			"must be no more than a year ahead"))
 	}
 	return allErrs
+}
+
+// earliestContractStart is the earliest a contract set at now may start:
+// MaxContractBackdateDays before today, in UTC.
+func earliestContractStart(now time.Time) time.Time {
+	return now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -MaxContractBackdateDays)
+}
+
+// validateBillingContractDay checks a contract's billingDayOfMonth is set,
+// from 1 to 28, exactly when its billingDay is DayOfMonth, and isn't
+// changed. CEL rules on the CRD enforce it; they're repeated here for
+// defence in depth. oldContract is nil for a new contract.
+func validateBillingContractDay(contract, oldContract *billingv1alpha1.BillingContract) field.ErrorList {
+	if contract == nil {
+		return nil
+	}
+	var allErrs field.ErrorList
+	fldPath := field.NewPath("spec", "contract", "billingDayOfMonth")
+	day := contract.BillingDayOfMonth
+	switch {
+	case contract.BillingDay == billingv1alpha1.ContractBillingDayDayOfMonth && day == 0:
+		allErrs = append(allErrs, field.Required(fldPath, "required when billingDay is DayOfMonth"))
+	case contract.BillingDay != billingv1alpha1.ContractBillingDayDayOfMonth && day != 0:
+		allErrs = append(allErrs, field.Forbidden(fldPath, "only allowed when billingDay is DayOfMonth"))
+	case day < 0 || day > billingv1alpha1.MaxContractBillingDayOfMonth:
+		allErrs = append(allErrs, field.Invalid(fldPath, day,
+			fmt.Sprintf("must be from 1 to %d, so every month has it", billingv1alpha1.MaxContractBillingDayOfMonth)))
+	}
+	if oldContract != nil && oldContract.BillingDayOfMonth != day {
+		allErrs = append(allErrs, field.Forbidden(fldPath, "contract.billingDayOfMonth is immutable"))
+	}
+	return allErrs
+}
+
+// validateBackdatedContractOffer checks a contract added to an existing
+// entitlement with a start before today doesn't charge the same days
+// twice. The account stays on its previous Offer until the contract is
+// set, and the contract's recurring fees are charged from its start, so
+// the previous Offer can't have recurring fees of its own. A missing or
+// unreadable Offer is passed over: there's nothing to charge twice.
+func validateBackdatedContractOffer(
+	ctx context.Context,
+	c client.Client,
+	oldBE *billingv1alpha1.BillingEntitlement,
+	contract *billingv1alpha1.BillingContract,
+	now time.Time,
+) field.ErrorList {
+	if contract == nil || !contract.StartsAt.UTC().Before(now.UTC().Truncate(24*time.Hour)) {
+		return nil
+	}
+	var offer billingv1alpha1.Offer
+	if err := c.Get(ctx, types.NamespacedName{Name: oldBE.Spec.OfferRef.Name}, &offer); err != nil {
+		return nil
+	}
+	var recurring []string
+	for _, sp := range offer.Spec.ServicePricings {
+		if sp.Spec.ChargeType == billingv1alpha1.ChargeTypeRecurring {
+			recurring = append(recurring, sp.Name)
+		}
+	}
+	if len(recurring) == 0 {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(field.NewPath("spec", "contract", "startsAt"), fmt.Sprintf(
+		"must be today or later: the account's current offer %q charges recurring fees (%s), which would charge the days before today twice",
+		offer.Name, strings.Join(recurring, ", ")))}
 }
 
 func validateBillingEntitlementOfferRef(

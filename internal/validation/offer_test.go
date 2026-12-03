@@ -577,6 +577,19 @@ func TestContractFeeEndsAt(t *testing.T) {
 		time.Date(2027, time.December, 1, 0, 0, 0, 0, time.UTC); !got.Equal(want) {
 		t.Errorf("billed on the invoice day: ends %v, want %v", got, want)
 	}
+	// Billed on the 10th, whatever the account's invoice day: 15 November
+	// to 10 December is prorated, then 12 whole months.
+	onTenth := &billingv1alpha1.BillingContract{StartsAt: startsAt,
+		BillingDay: billingv1alpha1.ContractBillingDayDayOfMonth, BillingDayOfMonth: 10}
+	if got, want := ContractFeeEndsAt(onTenth, 1, billingv1alpha1.ChargeIntervalMonthly, 12),
+		time.Date(2027, time.December, 10, 0, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("billed on the 10th: ends %v, want %v", got, want)
+	}
+	// A quarterly fee's first period runs to the next quarter's 10th.
+	if got, want := ContractFeeEndsAt(onTenth, 1, billingv1alpha1.ChargeIntervalQuarterly, 4),
+		time.Date(2028, time.January, 10, 0, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("quarterly, billed on the 10th: ends %v, want %v", got, want)
+	}
 	if got := ContractFeeEndsAt(onInvoiceDay, 1, billingv1alpha1.ChargeIntervalMonthly, 0); !got.IsZero() {
 		t.Errorf("no periods: ends %v, want no end", got)
 	}

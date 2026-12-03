@@ -23,6 +23,9 @@ type InvoiceRequestContractDraftApplyConfiguration struct {
 	// BillingDay is the day of the month it would bill on, as
 	// BillingContract.BillingDay. Defaults to StartDate.
 	BillingDay *apiv1alpha1.ContractBillingDay `json:"billingDay,omitempty"`
+	// BillingDayOfMonth is the day it would bill on when billingDay is
+	// DayOfMonth, as BillingContract.BillingDayOfMonth.
+	BillingDayOfMonth *int32 `json:"billingDayOfMonth,omitempty"`
 }
 
 // InvoiceRequestContractDraftApplyConfiguration constructs a declarative configuration of the InvoiceRequestContractDraft type for use with
@@ -52,5 +55,13 @@ func (b *InvoiceRequestContractDraftApplyConfiguration) WithStartsAt(value v1.Ti
 // If called multiple times, the BillingDay field is set to the value of the last call.
 func (b *InvoiceRequestContractDraftApplyConfiguration) WithBillingDay(value apiv1alpha1.ContractBillingDay) *InvoiceRequestContractDraftApplyConfiguration {
 	b.BillingDay = &value
+	return b
+}
+
+// WithBillingDayOfMonth sets the BillingDayOfMonth field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the BillingDayOfMonth field is set to the value of the last call.
+func (b *InvoiceRequestContractDraftApplyConfiguration) WithBillingDayOfMonth(value int32) *InvoiceRequestContractDraftApplyConfiguration {
+	b.BillingDayOfMonth = &value
 	return b
 }

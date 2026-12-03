@@ -235,3 +235,24 @@ func TestAccountContract_BilledOnInvoiceDay(t *testing.T) {
 		}
 	}
 }
+
+// A contract billed on a day of its own bills on that day, whatever the
+// account's invoice day, and counts a fee's periods from its first billing
+// date.
+func TestAccountContract_BilledOnDayOfMonth(t *testing.T) {
+	startsAt := time.Date(2026, time.December, 3, 0, 0, 0, 0, time.UTC)
+	monthly := fee("ports", "Cross connect", billingv1alpha1.ChargeTypeRecurring, "300.00")
+	monthly.Periods = 12
+	be := contractEntitlement("acme-day", startsAt)
+	be.Spec.Contract.BillingDay = billingv1alpha1.ContractBillingDayDayOfMonth
+	be.Spec.Contract.BillingDayOfMonth = 15
+
+	got := accountContract(be, publishedOffer("acme-day", billingv1alpha1.OfferLaunchStageGA, monthly), 1, time.Now())
+	if got == nil || got.BillingDayOfMonth != 15 || got.BillingDay != billingv1alpha1.ContractBillingDayDayOfMonth {
+		t.Fatalf("contract = %+v, want billed on its own day, the 15th", got)
+	}
+	// 3 to 15 December, then 12 months.
+	if end, want := got.Fees[0].EndsAt, time.Date(2027, time.December, 15, 0, 0, 0, 0, time.UTC); end == nil || !end.Time.Equal(want) {
+		t.Errorf("fee ends %v, want %v", end, want)
+	}
+}

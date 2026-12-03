@@ -237,11 +237,22 @@ func IntervalMonths(interval billingv1alpha1.ChargeInterval) int {
 	}
 }
 
-// ContractBillsOnInvoiceDay reports whether a contract bills on the
-// account's invoice day, with a prorated first period, rather than on the
-// day it starts.
-func ContractBillsOnInvoiceDay(contract *billingv1alpha1.BillingContract) bool {
-	return contract != nil && contract.BillingDay == billingv1alpha1.ContractBillingDayInvoiceDay
+// ContractSetBillingDay returns the day of the month a contract bills on
+// when that's a set day rather than the day it starts: the account's
+// invoiceDay for a contract billed on the invoice day, or the contract's
+// own billingDayOfMonth. Its first period runs from its start to that day
+// and is prorated. ok is false for a contract billed on the day it starts.
+func ContractSetBillingDay(contract *billingv1alpha1.BillingContract, invoiceDay int32) (day int32, ok bool) {
+	if contract == nil {
+		return 0, false
+	}
+	switch contract.BillingDay {
+	case billingv1alpha1.ContractBillingDayInvoiceDay:
+		return invoiceDay, true
+	case billingv1alpha1.ContractBillingDayDayOfMonth:
+		return contract.BillingDayOfMonth, true
+	}
+	return 0, false
 }
 
 // AccountInvoiceDay is the day of the month an account is invoiced on: its
@@ -273,14 +284,14 @@ func NextBillingDate(t time.Time, invoiceDay int32, interval billingv1alpha1.Cha
 
 // ContractFeeEndsAt returns when a contract's Recurring fee charged for
 // periods intervals stops: periods intervals after the contract starts,
-// or, for a contract billed on the invoice day, after its first billing
-// date, so the prorated first period isn't counted. Zero for a fee with
-// no end.
+// or, for a contract billed on a set day (see ContractSetBillingDay),
+// after its first billing date, so the prorated first period isn't
+// counted. invoiceDay is the account's. Zero for a fee with no end.
 func ContractFeeEndsAt(contract *billingv1alpha1.BillingContract, invoiceDay int32,
 	interval billingv1alpha1.ChargeInterval, periods int32) time.Time {
 	start := contract.StartsAt.Time
-	if ContractBillsOnInvoiceDay(contract) {
-		start = NextBillingDate(start, invoiceDay, interval)
+	if day, ok := ContractSetBillingDay(contract, invoiceDay); ok {
+		start = NextBillingDate(start, day, interval)
 	}
 	return FeeEndsAt(start, interval, periods)
 }

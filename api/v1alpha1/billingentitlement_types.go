@@ -53,7 +53,7 @@ type BillingEntitlementSpec struct {
 
 // ContractBillingDay is the day of the month a contract bills on.
 //
-// +kubebuilder:validation:Enum=StartDate;InvoiceDay
+// +kubebuilder:validation:Enum=StartDate;InvoiceDay;DayOfMonth
 type ContractBillingDay string
 
 const (
@@ -63,20 +63,39 @@ const (
 	// ContractBillingDayInvoiceDay bills on the account's invoice day, so
 	// the first period runs from the start to it and is prorated.
 	ContractBillingDayInvoiceDay ContractBillingDay = "InvoiceDay"
+	// ContractBillingDayDayOfMonth bills on the contract's own
+	// billingDayOfMonth, so the first period runs from the start to it and
+	// is prorated.
+	ContractBillingDayDayOfMonth ContractBillingDay = "DayOfMonth"
 )
+
+// MaxContractBillingDayOfMonth is the latest day of the month a contract
+// can choose to bill on, so every month has it.
+const MaxContractBillingDayOfMonth = 28
 
 // BillingContract holds the terms of a negotiated contract.
 //
 // +kubebuilder:validation:XValidation:rule="(has(oldSelf.billingDay) ? oldSelf.billingDay : 'StartDate') == (has(self.billingDay) ? self.billingDay : 'StartDate')",message="contract.billingDay is immutable"
+// +kubebuilder:validation:XValidation:rule="(has(oldSelf.billingDayOfMonth) ? oldSelf.billingDayOfMonth : 0) == (has(self.billingDayOfMonth) ? self.billingDayOfMonth : 0)",message="contract.billingDayOfMonth is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.billingDayOfMonth) == (has(self.billingDay) && self.billingDay == 'DayOfMonth')",message="contract.billingDayOfMonth is required when billingDay is DayOfMonth, and not allowed otherwise"
 type BillingContract struct {
 	// StartsAt is when the contract starts, at midnight UTC. The Offer's
 	// charges start on this day, so a one-time setup fee is charged then,
-	// and, unless billingDay is InvoiceDay, monthly charges bill on this day
+	// and, when billingDay is StartDate, monthly charges bill on this day
 	// of each month: a contract starting on the 18th bills on the 18th, and
 	// one starting on the 29th, 30th or 31st bills on the last day of
-	// shorter months. When the
-	// contract is set, it may be today or up to a year ahead, but not in
-	// the past: billing providers can't start charging retroactively.
+	// shorter months.
+	//
+	// When the contract is set, it may be up to a year ahead, or up to 31
+	// days in the past. A contract set after its start moves the account
+	// onto its Offer straight away, and its recurring fees are still
+	// charged from startsAt: billing providers that can't start charging
+	// in the past, such as OpenMeter, charge the days in between on the
+	// first invoice, as part of each fee's first period. The account's
+	// usage before it's moved stays on its previous Offer. A contract
+	// can't start in the past when that Offer charges recurring fees,
+	// which would charge the same days twice.
+	//
 	// Immutable.
 	//
 	// +kubebuilder:validation:Required
@@ -88,6 +107,9 @@ type BillingContract struct {
 	// StartDate, the default, bills on the day it starts, so every period
 	// is a full one: a contract starting on the 15th bills the 15th to the
 	// 15th.
+	//
+	// DayOfMonth bills on billingDayOfMonth, and works as InvoiceDay does,
+	// below, on that day instead of the account's invoice day.
 	//
 	// InvoiceDay bills on the account's invoice day (its payment terms'
 	// invoiceDayOfMonth, the 1st under the standard terms), like an account
@@ -103,6 +125,15 @@ type BillingContract struct {
 	//
 	// +kubebuilder:validation:Optional
 	BillingDay ContractBillingDay `json:"billingDay,omitempty"`
+
+	// BillingDayOfMonth is the day of the month, 1 to 28, a contract whose
+	// billingDay is DayOfMonth bills on. Required then, and not allowed
+	// otherwise. Immutable.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=28
+	BillingDayOfMonth int32 `json:"billingDayOfMonth,omitempty"`
 
 	// Term is how long the contract runs and what happens when it ends.
 	// Without one, the contract runs until it's changed.

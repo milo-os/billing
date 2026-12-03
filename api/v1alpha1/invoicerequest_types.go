@@ -119,6 +119,8 @@ type ChargeDraftReference struct {
 
 // InvoiceRequestContractDraft is a contract to preview before it's
 // published: its Offer, and the terms its BillingEntitlement would get.
+//
+// +kubebuilder:validation:XValidation:rule="has(self.billingDayOfMonth) == (has(self.billingDay) && self.billingDay == 'DayOfMonth')",message="billingDayOfMonth is required when billingDay is DayOfMonth, and not allowed otherwise"
 type InvoiceRequestContractDraft struct {
 	// OfferRef names the contract's Offer.
 	//
@@ -136,6 +138,14 @@ type InvoiceRequestContractDraft struct {
 	//
 	// +kubebuilder:validation:Optional
 	BillingDay ContractBillingDay `json:"billingDay,omitempty"`
+
+	// BillingDayOfMonth is the day it would bill on when billingDay is
+	// DayOfMonth, as BillingContract.BillingDayOfMonth.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=28
+	BillingDayOfMonth int32 `json:"billingDayOfMonth,omitempty"`
 }
 
 // Labels on a contract's Offer, which the staff portal sets: the billing
