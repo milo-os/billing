@@ -2,8 +2,10 @@
 
 // Command milo-billing is the billing plugin for datumctl. `datumctl billing
 // usage` reads metered usage and spend from usage.billing.miloapis.com
-// UsageQuery with the user's own datumctl session, in the context of the
-// active organization or project.
+// UsageQuery, and the account commands (account, prices, credits, invoices,
+// payment-methods) read the billing account an organization or project is
+// billed to. Everything is read with the user's own datumctl session, in the
+// context of the active organization or project, and nothing is changed.
 package main
 
 import (

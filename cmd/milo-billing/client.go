@@ -23,6 +23,18 @@ type api interface {
 	// paymentTerms returns the billing account's terms for the scope, or nil
 	// when they can't be read; callers fall back to calendar months.
 	paymentTerms(ctx context.Context, s usagereport.Scope) *billingv1alpha1.PaymentTerms
+
+	// projectOrganization returns the organization a project belongs to.
+	projectOrganization(ctx context.Context, project string) (string, error)
+	// billingAccounts lists an organization's billing accounts.
+	billingAccounts(ctx context.Context, org string) ([]billingv1alpha1.BillingAccount, error)
+	// projectBillingAccount returns the account a project is bound to, or
+	// nil when it has none.
+	projectBillingAccount(ctx context.Context, org, project string) (*billingv1alpha1.BillingAccount, error)
+	paymentMethods(ctx context.Context, org, account string) ([]billingv1alpha1.PaymentMethod, error)
+	invoices(ctx context.Context, org, account string) ([]billingv1alpha1.Invoice, error)
+	creditGrants(ctx context.Context, org, account string) ([]billingv1alpha1.CreditGrant, error)
+	balance(ctx context.Context, org, account string) (*usagev1alpha1.BillingAccountBalance, error)
 }
 
 // datumClient reads through Milo as the datumctl session that runs the
@@ -68,6 +80,69 @@ func (c *datumClient) listMeterDefinitions(ctx context.Context) ([]billingv1alph
 
 func (c *datumClient) paymentTerms(ctx context.Context, s usagereport.Scope) *billingv1alpha1.PaymentTerms {
 	return c.client.PaymentTerms(ctx, s)
+}
+
+func (c *datumClient) projectOrganization(ctx context.Context, project string) (string, error) {
+	org, err := c.client.ProjectOrganization(ctx, project)
+	if err != nil {
+		return "", describeError(err, usagereport.Scope{Project: project})
+	}
+	return org, nil
+}
+
+func (c *datumClient) billingAccounts(ctx context.Context, org string) ([]billingv1alpha1.BillingAccount, error) {
+	accounts, err := c.client.ListBillingAccounts(ctx, org)
+	return accounts, describeBillingError(err, org)
+}
+
+func (c *datumClient) projectBillingAccount(ctx context.Context, org, project string) (*billingv1alpha1.BillingAccount, error) {
+	account, err := c.client.ProjectBillingAccount(ctx, org, project)
+	return account, describeBillingError(err, org)
+}
+
+func (c *datumClient) paymentMethods(ctx context.Context, org, account string) ([]billingv1alpha1.PaymentMethod, error) {
+	methods, err := c.client.ListPaymentMethods(ctx, org, account)
+	return methods, describeBillingError(err, org)
+}
+
+func (c *datumClient) invoices(ctx context.Context, org, account string) ([]billingv1alpha1.Invoice, error) {
+	invoices, err := c.client.ListInvoices(ctx, org, account)
+	return invoices, describeBillingError(err, org)
+}
+
+func (c *datumClient) creditGrants(ctx context.Context, org, account string) ([]billingv1alpha1.CreditGrant, error) {
+	grants, err := c.client.ListCreditGrants(ctx, org, account)
+	return grants, describeBillingError(err, org)
+}
+
+func (c *datumClient) balance(ctx context.Context, org, account string) (*usagev1alpha1.BillingAccountBalance, error) {
+	balance, err := c.client.Balance(ctx, org, account)
+	if apiErr, ok := err.(*usagereport.APIError); ok && apiErr.Status == http.StatusNotFound {
+		// Not served in this environment, or the account isn't known to
+		// the usage service yet.
+		return nil, fmt.Errorf("no balance is available for this account")
+	}
+	return balance, describeBillingError(err, org)
+}
+
+// describeBillingError turns a failure to read an organization's billing
+// resources into advice. They belong to the organization, so a member of
+// only one of its projects can't read them.
+func describeBillingError(err error, org string) error {
+	apiErr, ok := err.(*usagereport.APIError)
+	if !ok {
+		return err
+	}
+	switch apiErr.Status {
+	case http.StatusUnauthorized:
+		return fmt.Errorf("your session has expired; run `datumctl login`")
+	case http.StatusForbidden:
+		return fmt.Errorf("you don't have access to billing in organization %s: billing accounts belong to the "+
+			"organization, so this needs an organization role (Viewer, Editor or Owner)", org)
+	case http.StatusServiceUnavailable:
+		return fmt.Errorf("the billing service is unavailable; try again shortly")
+	}
+	return err
 }
 
 // describeError turns the UsageQuery errors a user can act on into advice.

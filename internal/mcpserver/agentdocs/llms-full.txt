@@ -1,8 +1,10 @@
-# Billing: usage and spend on Datum Cloud
+# Billing: usage, spend, prices and billing accounts on Datum Cloud
 
-This describes how Datum Cloud meters usage and prices it, and how to read
-the billing tools' results. The tools read one project's usage, as the person
-asking, in the project the conversation is about.
+This describes how Datum Cloud meters usage and prices it, what a billing
+account's prices, discounts, contract and credits are, and how to read the
+billing tools' results. The tools read one project's usage and the billing
+account it is billed to, as the person asking, in the project the
+conversation is about.
 
 ## Usage
 
@@ -31,8 +33,20 @@ while it still has usage.
 
 Spend is what the usage costs, priced the way the invoice prices it: with the
 prices of the billing account's plan in effect at the time, with tiered prices
-continuing from usage earlier in the billing period. It is before taxes,
-credits and discounts, so the invoice total can differ.
+continuing from usage earlier in the billing period. It is after the plan's
+discounts, as the invoice charges it, and before taxes, credits and minimum
+commitments, so the invoice total can differ.
+
+- When the usage provider reports them, a spend also gives beforeDiscounts
+  (what the usage costs at the account's rates), discount (what the plan's
+  discounts take off) and, when something was taken off, discountPercent and
+  a summary such as "$0 after a $412.30 discount (100% off $412.30)". The
+  spend itself is always the amount after the discount.
+- A spend of $0 with a discount is not "no usage" or "free": say what the
+  usage would cost and that the discount covers it. Some accounts are
+  discounted 100% on purpose.
+- Without beforeDiscounts and discount, the spend is all that is known;
+  don't infer that there is no discount.
 
 - Spend is per meter and for the whole period. A breakdown or daily view
   shows usage only.
@@ -65,7 +79,9 @@ organization. Several projects can share an account.
   frequency) and how many days an invoice has to be paid (net days). Some
   accounts pay by invoice under an arrangement with its own net days and
   credit limit instead of by card.
-- The plan is the Offer whose prices the account's usage is charged at.
+- The plan is the set of prices the account is charged at. Its name isn't
+  shown to customers; what it contains is: list_prices gives every price,
+  and get_billing_account the discounts and any contract.
 - Payment methods are cards or US bank accounts. Only enough to recognise
   one is shown: brand or bank, last four digits, and a card's expiry. A
   payment method is Pending or AwaitingConfirmation while it is being set up,
@@ -85,10 +101,114 @@ appears once it has been issued, so the current cycle's charges show as spend
 - A problem on an invoice, such as a currency that doesn't match the
   account's, is reported with it.
 
+- An invoice's number is the one printed on it, such as "1042-0003". The
+  billing provider assigns it and its format can differ, so quote it exactly
+  as given and don't parse it or assume how it is built. Refer to an invoice
+  by its number and period, not by its name, which is internal.
+
 The assistant can't change any of this. Payment methods, the default payment
 method and invoices are managed on the organization's Billing page in the
 Datum Cloud portal, by someone with an organization role that can edit
 billing.
+
+## Prices
+
+list_prices gives what the account is charged: its own prices, which can
+differ from the public price list. Quote these, never list prices from
+memory.
+
+- A usage price bills one meter (its meter field is the meter name
+  usage_summary reports) at a rate: flat ("$0.05 per GB", "$1.00 per million
+  requests"), tiered (each tier has a range and a price; "Free" tiers are an
+  allowance, and tiers count the billing account's usage over the billing
+  period, across all its projects), or different per dimension value (rates,
+  each "for" one value such as a model, with "Everything else" last).
+- Per-second rates are also given per hour (perHour), which is the easier
+  figure to quote.
+- A fee is OneTime (charged once) or Recurring (its price says how often:
+  "/ month", "/ quarter", "/ year"). quantity shows how the amount is made
+  up, e.g. "4 × $300 / port". Fees marked inContract belong to the account's
+  contract.
+- Prices are before discounts and before taxes. discountPercent is what
+  comes off that price; a fee also gives priceAfterDiscount. For a usage
+  price, apply the percentage yourself only to explain it, and say so.
+- An empty price list means the account's prices aren't published yet (it
+  has no plan, or the plan isn't published). Don't fall back to public
+  prices as if they were the account's.
+- To estimate a cost, use usage_summary's spend for usage already metered:
+  it applies tiers and discounts exactly as the invoice will. Only multiply
+  a rate by a quantity for a "what would X cost" question, and call the
+  result an estimate.
+
+## Discounts
+
+get_billing_account's discounts says what is discounted: one percentage when
+every price has the same ("20% off every price on the account"), otherwise
+the discounted prices with their percentages. No discounts field means
+nothing is discounted. Discounts are set by Datum, not by the customer, and
+come off usage and fees before the invoice is totalled. Spend from
+usage_summary is already after them.
+
+## Contracts
+
+Most accounts have no contract: they pay for usage at their plan's prices.
+An account with a contract (get_billing_account's contract) is billed what
+was agreed with Datum:
+
+- fees: the contract's fixed fees, before discounts. A recurring fee is
+  billed "In advance" (at the start of each period) or "In arrears" (at its
+  end, with that period's usage); duration and endsAt say when a fee with an
+  end stops. A one-time fee is charged once, when the contract starts.
+- usageBilled: whether usage is billed on top of the fees, at the account's
+  rates.
+- billing: the day of the month the contract bills on. A started contract
+  sets the account's billing cycle, so cycles in usage_summary follow it.
+- started is false for a contract agreed but not yet in effect: until
+  startsAt the account is billed as before.
+- term: how long it runs. Its summary reads it out, e.g. "36-month term,
+  until 18 April 2029. Then it renews for 12 months at a time, at the same
+  prices." phase is InTerm, MonthToMonth (the term ended and the contract
+  carries on a month at a time at the same prices) or Stopped. atEnd is what
+  happens when the term ends: Renew (another term of renewMonths),
+  MonthToMonth, or Stop (the contract's charges end and the account goes
+  back to plan prices). endsAt is the current term's end; stopsAt is set
+  when the contract is set to stop.
+- renewalDue turns on 90 days before the term ends (renewalDueAt). Then
+  give the term's notice: what happens next is agreed with Datum through the
+  customer's account manager. Contracts can't be renewed, changed or
+  cancelled in the portal or by the assistant.
+- A contract without a term runs until it is changed. A stopped contract
+  lists no fees; the account is billed at its plan's prices since.
+
+## Credits and balance
+
+An account can hold credit: a dollar amount Datum grants (reason
+Promotional, Sponsorship or Goodwill) that pays for usage before anything is
+charged to the payment method. get_balance reports:
+
+- creditRemaining: credit left after the invoices issued so far.
+- amountOwed: what is unpaid on invoices already issued. list_invoices shows
+  which.
+- currentPeriod: the billing period in progress, not invoiced yet: spend so
+  far, how much of it credit is expected to cover (creditUsed), what would
+  be due if invoiced now (amountDue), and the credit expected to be left.
+  These are estimates until the invoice is issued, as of asOf.
+- credits: each grant with its amount, what is used and remaining, and when
+  it expires (no expiresAt: it doesn't expire). The grant expiring first is
+  used first, and credit left at expiry is forfeited. Pending grants haven't
+  been applied yet. Expired, voided and failed grants are only counted
+  unless includeEnded is set.
+
+When the live balance can't be read, get_balance says so in its notes and
+lists only the credit grants, without what is left of them. Don't work out a
+balance from the grants' amounts: say it isn't available right now.
+
+Credit is used automatically: each invoice deducts the available credit
+before anything is charged, so a $90 invoice on an account with $50 of
+credit charges $40. The customer can't choose when to use it, save it for
+later, or pay by card instead, and credit can't be bought. It applies to the
+whole billing account, not to one project. Credits are granted by Datum;
+the assistant can't grant, extend or restore one.
 
 ## Which tool to use
 
@@ -100,17 +220,37 @@ billing.
 - list_meters: what each meter measures, its unit, aggregation and
   dimensions.
 - get_billing_account: the project's billing account: status and why,
-  currency, plan, payment terms, current cycle and default payment method.
+  currency, payment terms, current cycle, default payment method, discounts,
+  and the contract with its term, renewal and fees.
+- list_prices: what the account is charged: usage rates and fixed fees with
+  their discounts. Filter with search (name, service or meter) or type
+  (usage or fees).
+- get_balance: credit remaining, amount owed, the current period so far, and
+  each credit grant with its expiry.
 - list_payment_methods: the account's payment methods and their status.
-- list_invoices: the account's invoices, newest first, with status, amounts,
-  due dates and links.
+- list_invoices: the account's invoices, newest first, with number, status,
+  amounts, due dates and links.
+
+What the next invoice will come to isn't a single figure anywhere. Put it
+together: the contract's recurring fees (after their discounts), plus
+usage_summary's spend for the cycle if usage is billed, less the credit
+get_balance expects to cover, before taxes. Say that it is an estimate.
 
 ## Scope and access
 
 The usage tools read only this project's usage, which needs the billing
 viewer role that an organization's Viewer, Editor and Owner roles include.
-The billing account, payment methods and invoices belong to the
-organization, so reading them needs an organization role even when the
-project's usage is readable.
+The billing account, with its prices, discounts, contract, credits and
+balance, and its payment methods and invoices belong to the organization, so
+reading them needs an organization role even when the project's usage is
+readable.
+
+The tools never return contact details, postal addresses, tax IDs, card or
+bank numbers, or product codes (SKUs). If someone asks for one of those,
+point them to the organization's Billing page.
 Organization-wide usage, across every project, is on the organization's Usage
 page in the Datum Cloud portal, or `datumctl billing usage --org <org>`.
+
+The same billing account information is in the portal on the organization's
+Billing page, and in a terminal with `datumctl billing account`, `prices`,
+`credits`, `invoices` and `payment-methods`.

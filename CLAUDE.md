@@ -27,11 +27,12 @@ billing/
 ├── cmd/billing/main.go          # Binary entrypoint
 ├── cmd/milo-billing/             # datumctl billing plugin (its own Go module)
 ├── api/v1alpha1/                 # CRD type definitions
+├── claude-plugin/                # milo-billing Claude Code plugin for customers (skills only; see its README)
 ├── internal/
 │   ├── config/                   # Operator configuration
 │   ├── controller/               # Reconcilers
-│   ├── mcpserver/                # `billing mcp`: usage tools for the assistant (Patch)
-│   ├── usagereport/              # Usage reports shared by the MCP server and the datumctl plugin
+│   ├── mcpserver/                # `billing mcp`: usage and billing account tools for the assistant (Patch)
+│   ├── usagereport/              # Usage reports and billing account summaries shared by the MCP server and the datumctl plugin
 │   ├── validation/               # Validation logic
 │   └── webhook/v1alpha1/         # Admission webhooks
 ├── config/                       # Kustomize manifests
@@ -39,6 +40,7 @@ billing/
 │   ├── components/               # Optional components
 │   └── overlays/                 # Environment-specific
 ├── hack/                         # Scripts and boilerplate
+├── test/claudeplugin/            # Guards for claude-plugin/ (manifest, skill frontmatter, command names)
 ├── test/e2e/                     # Chainsaw E2E tests
 └── ui/provider/                  # staff-portal plugin: fleet billing overview (Node 26 + pnpm; see its README)
 ```

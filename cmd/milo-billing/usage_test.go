@@ -29,6 +29,20 @@ type fakeAPI struct {
 	defs   []billingv1alpha1.MeterDefinition
 	terms  *billingv1alpha1.PaymentTerms
 	err    error
+
+	// Billing accounts by organization, and what belongs to them.
+	accounts map[string][]billingv1alpha1.BillingAccount
+	// projects maps a project to its organization and the account it is
+	// bound to ("" for none).
+	projects map[string][2]string
+	methods  []billingv1alpha1.PaymentMethod
+	invs     []billingv1alpha1.Invoice
+	grants   []billingv1alpha1.CreditGrant
+	bal      *usagev1alpha1.BillingAccountBalance
+	// balanceErr and grantsErr fail those reads.
+	balanceErr, grantsErr error
+	// read records the organization and account the last account read was for.
+	read [2]string
 }
 
 func (f *fakeAPI) queryUsage(_ context.Context, s usagereport.Scope, spec usagev1alpha1.UsageQuerySpec) (*usagev1alpha1.UsageQuery, error) {
@@ -153,6 +167,40 @@ func TestSummaryTable(t *testing.T) {
 	}
 	if strings.Contains(out, "DNS Queries") {
 		t.Errorf("a meter with no usage should be hidden:\n%s", out)
+	}
+}
+
+func TestSummaryTableShowsDiscounts(t *testing.T) {
+	client := sampleAPI()
+	// Staging's default offer discounts usage 100%: spend is $0 on purpose.
+	client.status.Spend = &usagev1alpha1.UsageSpend{Amount: "0", AmountBeforeDiscounts: "1.75", DiscountAmount: "1.75", Currency: "USD"}
+	client.status.Meters[0].Spend = &usagev1alpha1.UsageSpend{Amount: "0", AmountBeforeDiscounts: "1.70", DiscountAmount: "1.70", Currency: "USD"}
+	client.status.Meters[1].Spend = &usagev1alpha1.UsageSpend{Amount: "0.05", AmountBeforeDiscounts: "0.05", DiscountAmount: "0", Currency: "USD"}
+	out := run(t, client, usagereport.Scope{Org: "acme"}, "table", summaryOptions{})
+
+	for _, want := range []string{
+		"BEFORE DISCOUNT", "DISCOUNT", "SPEND",
+		"$1.70", "\u2212$1.70 (100% off)", "$0",
+		"Spend this period: $0 after a $1.75 discount (100% off $1.75)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output is missing %q:\n%s", want, out)
+		}
+	}
+	// Egress has no discount: its amount before discounts is its spend.
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "ALB Egress") && strings.Join(strings.Fields(line), " ") != "Networking ALB Egress 270 MB $0.05 — $0.05" {
+			t.Errorf("egress row = %q", line)
+		}
+	}
+}
+
+func TestSummaryTableWithoutDiscountsHasNoDiscountColumns(t *testing.T) {
+	client := sampleAPI()
+	client.status.Spend = &usagev1alpha1.UsageSpend{Amount: "1.75", AmountBeforeDiscounts: "1.75", DiscountAmount: "0", Currency: "USD"}
+	out := run(t, client, usagereport.Scope{Org: "acme"}, "table", summaryOptions{})
+	if strings.Contains(out, "DISCOUNT") || !strings.Contains(out, "Spend this period: $1.75\n") {
+		t.Errorf("a zero discount should not add columns:\n%s", out)
 	}
 }
 
@@ -325,10 +373,19 @@ func TestCommandTree(t *testing.T) {
 		t.Errorf("plugin name = %q, want billing", got)
 	}
 	root := newRootCommand(&bytes.Buffer{}, func() (api, error) { return sampleAPI(), nil })
-	for _, name := range []string{"usage", "meters"} {
+	for _, name := range []string{"usage", "meters", "account", "invoices", "payment-methods", "prices", "credits"} {
 		cmd, _, err := root.Find([]string{name})
 		if err != nil || cmd.Name() != name {
 			t.Errorf("datumctl billing %s: got %v, %v", name, cmd, err)
+		}
+	}
+	// The commands about one billing account all take --account.
+	for _, name := range []string{"account", "invoices", "payment-methods", "prices", "credits"} {
+		cmd, _, _ := root.Find([]string{name})
+		for _, flag := range []string{"account", "org", "project", "output"} {
+			if cmd.Flag(flag) == nil {
+				t.Errorf("datumctl billing %s has no --%s", name, flag)
+			}
 		}
 	}
 	// --org, --project and -o come from the root, for every subcommand.
