@@ -29,19 +29,22 @@ latest-milestone: "v0"
 
 ## Summary
 
-The pricing page on datum.net is written by hand. Nothing connects a price on
-it to the price we bill, and there's no way for a customer, a script or an
-agent to ask what something costs.
+The pricing page on datum.net is written by hand, and nothing connects a
+price on it to the price we bill. A customer can read their own prices, but
+the public ones are only on the page, and nothing prices a design before
+it's built.
 
 This enhancement adds a **price list**: one list of what we sell and what
 each thing costs, taken from the prices we bill. It's read three ways:
 
 - **The API.** The pricing page is built from it, and the cloud portal shows
   a customer the same page with their own rates.
-- **datumctl.** `datumctl billing prices` shows the price list, and
+- **datumctl.** `datumctl billing prices` already lists an account's own
+  prices. It gains the public price list, and a new
   `datumctl billing estimate` prices a month of usage.
-- **The assistant.** Patch can answer "what does this cost?" and "what would
-  this design cost me a month?".
+- **The assistant.** Patch already answers "what does this cost me?" from
+  the account's prices. It gains the public prices and "what would this
+  design cost a month?".
 
 The people who own the pricing page edit its wording and layout in the staff
 portal, without touching a price.
@@ -54,9 +57,13 @@ Tracked in [#173](https://github.com/milo-os/billing/issues/173).
   **default Offer**, the standard set of prices, and some customers have
   their own.
 - The pricing page is a file in the marketing site, with each price typed in.
-- A customer can see their own prices on the cloud portal's billing page.
-  They can't see them in datumctl or ask Patch about them.
-- Nobody can ask what a design would cost before building it.
+- A customer can see their own prices three ways: on the cloud portal's
+  billing page, with `datumctl billing prices`, and by asking Patch. None of
+  the three shows the public price list, or how the account's prices differ
+  from it.
+- Patch can work out what an amount of usage would cost, by doing the sums
+  itself from the account's prices. datumctl has no estimate, and nothing
+  prices a design at public prices before it's built.
 
 The page and what we bill have already drifted. Checked on staging on
 2026-12-01:
@@ -74,8 +81,8 @@ The page and what we bill have already drifted. Checked on staging on
 
 - A price is written once. The pricing page, the portal, datumctl and the
   assistant all show the same one.
-- A visitor sees what a new customer is billed. A customer sees what they
-  are billed.
+- Everything a new customer is billed is in the public price list, where
+  anyone can read it. A customer sees what they are billed.
 - The pricing page's owners can change its wording, order, tooltips and
   badges themselves, in minutes, without changing a price.
 - A price change reaches the pricing page without anyone editing the site.
@@ -121,7 +128,8 @@ billed for, including the parts they didn't mention, asks only for what
 moves the bill, and gives a monthly figure with its assumptions.
 
 **A customer asks Patch why a charge is what it is.** Patch can already show
-usage and spend. Now it can give the rate, and the tier the usage fell in.
+the usage, the spend and the rate. Now it can show the working: how much
+usage fell in each tier, and what each came to.
 
 **A coding agent** designing something to deploy on Datum reads the price
 list, sees what each kind of resource is billed for, and estimates the cost
@@ -142,7 +150,7 @@ VPC, Hosted Resources), and items in each. An item is one of four kinds:
 | **Priced** | Egress, ALB requests, vCPU, public IPv4 | What we bill for it |
 | **Announced** | Cross-region data, GSLB ("Soon") | Written in the list, because we don't bill it yet |
 | **Free** | Ingress, datumctl, audit logs | "Free" or "Always free" |
-| **Hidden** | A price we're trialling | In the default Offer, but left off the public list |
+| **Hidden** | A price we're trialling | What we bill for it. Left off the pricing page, and nowhere else. |
 
 - A priced item always shows the current price. When the price changes, the
   item follows without an edit.
@@ -152,11 +160,16 @@ VPC, Hosted Resources), and items in each. An item is one of four kinds:
   That's wording for the page. It doesn't change a price, a bill or an
   estimate (see
   [What's shown and what's billed](#whats-shown-and-whats-billed)).
+- Hiding an item takes it off the pricing page and does nothing else. It
+  stays in the public price list that datumctl, the API and the assistant
+  read, marked as not on the page, and estimates price it. Nothing a new
+  customer is billed is secret.
 - A new price that the list neither shows nor hides is flagged to staff, so
   nothing is billed without being on the page by accident.
 - Prices are written for people ("$1.00 per million requests", "$0.0504 per
-  hour", "200 GB – 10 TB") and also given as plain numbers and units, so
-  every reader shows a price the same way and programs can do sums with it.
+  hour", "200 GB – 10 TB") and also given as exact amounts with their
+  currency and unit, so every reader shows a price the same way and programs
+  can do sums with it (see [The API](#the-api)).
 
 Decided so far:
 
@@ -167,7 +180,8 @@ Decided so far:
   same item when we start measuring it, and until then the item's tooltip
   says what's billed.
 - **The assistant** won't be billed in production, so it stays on the page
-  as always free. Staging prices its tokens for testing, and hides them.
+  as always free. Staging prices its tokens for testing, and leaves them
+  off the page.
 
 ### Public prices and your prices
 
@@ -182,8 +196,8 @@ discount, or the price after it. The pricing page shows standard prices with
 a banner, as it does today.
 
 A **signed-in customer** sees the same list with their own prices. Where
-their rate differs from the standard one, they see both. Hidden items apply
-to the public list only: a customer always sees everything they're billed
+their rate differs from the standard one, they see both. Hiding applies to
+the pricing page only: a customer always sees everything they're billed
 for.
 
 Prices belong to a billing account, and most organizations have one. With
@@ -234,7 +248,7 @@ prices. There's no file to change and nothing to deploy.
 | Which price an item shows | Pick it from the default Offer's prices |
 | An item with no price | Add it as free, or as an announced price |
 | "Contact us" above an amount | Set the amount. It changes what the page says, not what's billed. |
-| Hiding a price | Tick it in the list of prices not shown |
+| Hiding a price | Tick it in the list of prices left off the page. It stays in the public price list. |
 
 Nothing in the editor changes a price, a bill or an estimate. Tier ranges
 and the way a rate is written come from the price, so they aren't typed.
@@ -264,24 +278,46 @@ discount, and which kinds of resource each price applies to.
 - **Anyone without an account** reads the same prices from a file the
   marketing site publishes beside the pricing page.
 
+Amounts are given the way usage and spend already are:
+
+- **Currency.** Every price and every estimate names its currency. Prices
+  are in US dollars today, and a customer's prices are in their billing
+  account's currency. An estimate is in the currency of the prices it used,
+  and never adds amounts in two currencies together.
+- **Exact amounts.** For programs, a rate or an amount is a decimal written
+  as text ("0.000014", "20060.40"), never a floating-point number, with the
+  display form ("$20,060.40") beside it.
+- **Rounding.** A rate is never rounded. An estimate works each line out
+  exactly, rounds it to the cent, half up, and adds up the rounded lines, so
+  the lines always come to the total.
+
 ### datumctl
 
-Two commands join `datumctl billing usage`.
+`datumctl billing prices` exists today. It lists a billing account's own
+prices, fees and discounts, picks the account with `--account` when an
+organization has several, and narrows the list with `--search` and `--type`.
+All of that stays. Two things are added:
+
+- **`--public`** shows the public price list in place of the account's, laid
+  out in the pricing page's sections and order.
+- **The standard price** appears beside any of the account's rates that
+  differ from it.
 
 ```sh
-datumctl billing prices             # your prices
+datumctl billing prices             # your prices, as today
 datumctl billing prices --public    # the public price list
 datumctl billing prices -o json     # for a script
 ```
 
 ```text
-Prices for organization acme
+$ datumctl billing prices --public
+Public prices in USD, before discounts and taxes
 
-SECTION            ITEM           PRICE                               YOURS
-Galactic VPC       Egress data    0 – 200 GB       Free
-                                  200 GB – 10 TB   $0.05 per GB       $0.04 per GB
-                                  10 – 150 TB      $0.04 per GB       $0.03 per GB
-                                  150 TB+          $0.03 per GB
+SECTION            ITEM           PRICE
+Galactic VPC       Egress data    0 – 200 GB: Free
+                                  200 GB – 10 TB: $0.05 per GB
+                                  10 – 150 TB: $0.04 per GB
+                                  150 TB+: $0.03 per GB
 Hosted Resources   ALB requests   $1.00 per million
                    vCPU           $0.0504 per hour
                    Memory         $0.0162 per GiB per hour
@@ -291,10 +327,11 @@ Egress above 500 TB a month: contact us for volume pricing.
 Free during the public beta: 100% off usage until 1 February 2027.
 ```
 
-`YOURS` is filled in only where the customer's rate differs. datumctl gives
-every tier its rate, as the Offer has it. Where the page says "Contact us",
-datumctl adds that as a note. An organization with several billing accounts
-gets one table per account, or one account's with `--billing-account`.
+datumctl gives every tier its rate, as the Offer has it. Where the page says
+"Contact us", datumctl adds that as a note. A price hidden from the page is
+listed too, marked as not on the page.
+
+One command is new:
 
 ```sh
 datumctl billing estimate --usage 'alb-requests=50M' --usage 'egress=800GB'
@@ -302,25 +339,31 @@ datumctl billing estimate --usage 'alb-requests=50M' --usage 'egress=800GB'
 
 `estimate` prints a line per item with the quantity, the rate, any free
 allowance and the amount, then the monthly total before and after discounts,
-and what it assumed. When the Offer has no price for part of the usage, it
-prints a subtotal and says so (see [Estimates](#estimates)).
+and what it assumed. It uses the account's prices, with `--account` as
+`prices` has it, or the public ones with `--public`. When the Offer has no
+price for part of the usage, it prints a subtotal and says so (see
+[Estimates](#estimates)).
 
 ### The assistant
 
-Patch can:
+Patch already lists an account's prices and discounts, and works out what
+an amount of usage would cost by doing the sums itself. What changes:
 
-- **Show prices**, the customer's own or the public ones. It asks which
-  billing account only when the organization has more than one.
+- **Public prices.** Patch can show the public price list, and how the
+  customer's own prices compare with it. It asks which billing account only
+  when the organization has more than one, as it does today.
 - **Estimate a design.** From a description of what the customer wants to
   run, it works out what's billed, asks only about what moves the bill
   (traffic, hours, size), states every assumption, and gives a low, expected
-  and high monthly figure.
-- **Explain a charge** with the rate and tier behind it.
+  and high monthly figure. The sums are done for it, by the calculation
+  datumctl uses, so the two always agree.
+- **Explain a charge** with the working: the usage in each tier and what
+  each came to.
 
 Patch only reads. It can't change a customer's prices.
 
-Coding agents outside Datum, such as Claude Code and Cursor, get the same
-through the Datum Cloud plugin.
+Coding agents outside Datum, such as Claude Code, get the same through the
+billing plugin, which already reads an account's prices.
 
 ### Estimates
 
@@ -349,7 +392,8 @@ Two things decide what a reader gets, and they're kept apart.
   is, comes only from the Offer that applies. Bills and estimates use
   nothing else.
 - **The price list decides what's shown**: the order, the wording, tooltips
-  and badges, which prices are hidden, and where the page says "Contact us".
+  and badges, which prices are left off the page, and where the page says
+  "Contact us".
 
 So editing the price list can't change a bill or an estimate, for anyone.
 The rule is the same for every item. Nothing is special to egress, DNS or
@@ -364,7 +408,7 @@ egress in a month, at public prices:
 ```text
 $ datumctl billing estimate --usage 'egress=600TB' --public
 
-Estimate for one month at public prices
+Estimate for one month at public prices in USD
 
 ITEM          USAGE         RATE            AMOUNT
 Egress data   200 GB        Free            $0.00
@@ -382,6 +426,11 @@ The total is complete, because the Offer prices all 600 TB. (A TB is
 Moving the "Contact us" amount, or removing it, changes that line and
 nothing above it.
 
+**A price hidden from the page** works the same way. It's in the default
+Offer, so a new customer is billed for it, the public price list has it, and
+a public estimate that includes it prices it. Hiding it changes the page and
+nothing else.
+
 **An agreed rate the page doesn't show.** Say Acme has agreed $0.04 per
 vCPU per hour, where the public price is $0.0504. The agreed rate is in
 Acme's own Offer. Acme runs three 2-vCPU instances all month, which is
@@ -390,7 +439,7 @@ Acme's own Offer. Acme runs three 2-vCPU instances all month, which is
 ```text
 $ datumctl billing estimate --usage 'vcpu=4380h'
 
-Estimate for one month at your prices (organization acme)
+Estimate for one month at your prices in USD (organization acme)
 
 ITEM   USAGE         RATE             STANDARD           AMOUNT
 vCPU   4,380 hours   $0.04 per hour   $0.0504 per hour   $175.20
@@ -401,7 +450,7 @@ Total before discounts:   $175.20
 ```text
 $ datumctl billing estimate --usage 'vcpu=4380h' --public
 
-Estimate for one month at public prices
+Estimate for one month at public prices in USD
 
 ITEM   USAGE         RATE               AMOUNT
 vCPU   4,380 hours   $0.0504 per hour   $220.75
@@ -426,11 +475,12 @@ Total before discounts:   $220.75
    today's page and billing disagree, the page changes and the charge
    doesn't: DNS shows as announced until it's billed. A change to a charge,
    such as adding DNS to the default Offer, is proposed separately.
-2. **Read it**: `datumctl billing prices`, and prices in the assistant.
+2. **Read it**: `--public` and the standard price in
+   `datumctl billing prices`, and public prices in the assistant.
 3. **The pricing page and the portal** read the API, and the staff portal's
    editor ships, so the page's owners can change it from the day it stops
    being a file.
-4. **Estimates**, in datumctl, the assistant and the Datum Cloud plugin.
+4. **Estimates**, in datumctl, the assistant and the billing plugin.
 
 Each step is useful without the next.
 
@@ -438,6 +488,8 @@ Each step is useful without the next.
 
 - **Nearing a "Contact us" amount.** Should staff be told when an account is
   on course to pass one, so we can talk to them about a rate?
+- **Rounding.** Does an invoice round each line the way an estimate does?
+  If not, say by how much the two can differ.
 - **How long are revisions kept?** Long enough to undo a mistake noticed
   late. 90 days is a starting point.
 - **Galactic VPC egress.** When it's measured, is it billed at the same
