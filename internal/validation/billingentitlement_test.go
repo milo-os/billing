@@ -4,12 +4,15 @@ package validation
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 )
@@ -207,4 +210,61 @@ func TestValidateBillingEntitlement_ContractBillingDayOfMonth(t *testing.T) {
 			t.Error("ValidateBillingEntitlementUpdate() allowed billingDayOfMonth to change")
 		}
 	})
+}
+
+// A backdated contract can't have a fee whose set number of periods would
+// already be over when it's set: a one-month fee from 31 January ends on 28
+// February, before 3 March.
+func TestValidateBillingEntitlementCreate_BackdatedFeeAlreadyOver(t *testing.T) {
+	now := time.Date(2027, time.March, 3, 15, 0, 0, 0, time.UTC)
+	offer := func(periods int32) *billingv1alpha1.Offer {
+		return &billingv1alpha1.Offer{
+			ObjectMeta: metav1.ObjectMeta{Name: "bare-metal-acme"},
+			Spec: billingv1alpha1.OfferSpec{
+				LaunchStage: billingv1alpha1.OfferLaunchStageGA,
+				ServicePricings: []billingv1alpha1.ServicePricingSnapshot{{Name: "onboarding", Periods: periods,
+					Spec: billingv1alpha1.ServicePricingSpec{ChargeType: billingv1alpha1.ChargeTypeRecurring, Interval: billingv1alpha1.ChargeIntervalMonthly}}},
+			},
+		}
+	}
+	jan31 := time.Date(2027, time.January, 31, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name    string
+		periods int32
+		wantErr bool
+	}{
+		{name: "one month, over on 28 February", periods: 1, wantErr: true},
+		{name: "two months, to 31 March", periods: 2},
+		{name: "no set number of periods", periods: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := fake.NewClientBuilder().WithScheme(newScheme()).WithObjects(offer(tc.periods)).Build()
+			errs := ValidateBillingEntitlementCreate(context.Background(), c, contractEntitlement(&jan31), now)
+			if (len(errs) > 0) != tc.wantErr {
+				t.Errorf("errors = %v, wantErr %v", errs, tc.wantErr)
+			}
+		})
+	}
+}
+
+// The account's current Offer can't be read: the contract is refused until
+// it can, rather than risk charging the days before today twice.
+func TestValidateBillingEntitlementUpdate_BackdatedOfferUnreadable(t *testing.T) {
+	now := time.Date(2026, time.March, 18, 15, 4, 5, 0, time.UTC)
+	march17 := time.Date(2026, time.March, 17, 0, 0, 0, 0, time.UTC)
+	base := entitlementTestClient(t).(client.WithWatch)
+	c := interceptor.NewClient(base, interceptor.Funcs{
+		Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if key.Name == "pro-monthly" {
+				return errors.New("etcd is down")
+			}
+			return cl.Get(ctx, key, obj, opts...)
+		},
+	})
+	oldBE := contractEntitlement(nil)
+	oldBE.Spec.OfferRef.Name = "pro-monthly"
+	errs := ValidateBillingEntitlementUpdate(context.Background(), c, oldBE, contractEntitlement(&march17), now)
+	if len(errs) == 0 || !strings.Contains(errs.ToAggregate().Error(), "reading the account's current offer") {
+		t.Errorf("errors = %v, want the contract refused while the offer can't be read", errs)
+	}
 }

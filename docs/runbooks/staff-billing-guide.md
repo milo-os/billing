@@ -570,6 +570,7 @@ your internal notes and reasons.
 | **Set up contract** is greyed out | The account has no Offer yet. It gets the default offer automatically, so try again in a minute. If it doesn't, ask the billing team |
 | "Must be no more than 31 days ago" | Pick a start date within the last 31 days. For anything older, add the missing days as a charge |
 | "The account's current offer charges recurring fees" | The account's plan already charged those days. Start the contract today |
+| "Fee … would have ended on …, before the contract is set" | A fee with renewals runs out before today. Start the contract later, or take its renewals off |
 | "The contract has started, so a one-time fee would be charged again" | You added a one-time fee to a started contract. Remove it |
 | The preview says "There's nothing to invoice yet" | Everything due has already been invoiced. Previews don't include usage |
 | "The first invoice hasn't come through yet" | It arrives a few minutes after the contract starts. If it hasn't after an hour, ask the billing team |

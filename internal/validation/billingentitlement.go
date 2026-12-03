@@ -38,6 +38,7 @@ func ValidateBillingEntitlementCreate(
 	allErrs = append(allErrs, validateSingleBillingEntitlementPerAccount(ctx, c, be)...)
 	allErrs = append(allErrs, validateBillingContract(be.Spec.Contract, now)...)
 	allErrs = append(allErrs, validateBillingContractDay(be.Spec.Contract, nil)...)
+	allErrs = append(allErrs, validateBackdatedContractFees(ctx, c, be, now)...)
 	allErrs = append(allErrs, validateContractTerm(ctx, c, nil, be, now)...)
 
 	return allErrs
@@ -66,6 +67,7 @@ func ValidateBillingEntitlementUpdate(
 	case oldContract == nil:
 		allErrs = append(allErrs, validateBillingContract(newContract, now)...)
 		allErrs = append(allErrs, validateBackdatedContractOffer(ctx, c, oldBE, newContract, now)...)
+		allErrs = append(allErrs, validateBackdatedContractFees(ctx, c, newBE, now)...)
 	case newContract == nil:
 		allErrs = append(allErrs, field.Forbidden(field.NewPath("spec", "contract"),
 			"a contract can't be removed"))
@@ -181,7 +183,9 @@ func validateBillingContractDay(contract, oldContract *billingv1alpha1.BillingCo
 // twice. The account stays on its previous Offer until the contract is
 // set, and the contract's recurring fees are charged from its start, so
 // the previous Offer can't have recurring fees of its own. A missing or
-// unreadable Offer is passed over: there's nothing to charge twice.
+// Offer that's gone is passed over: there's nothing left to charge twice.
+// One that can't be read refuses the contract until it can be, rather
+// than risk it.
 func validateBackdatedContractOffer(
 	ctx context.Context,
 	c client.Client,
@@ -192,9 +196,14 @@ func validateBackdatedContractOffer(
 	if contract == nil || !contract.StartsAt.UTC().Before(now.UTC().Truncate(24*time.Hour)) {
 		return nil
 	}
+	fldPath := field.NewPath("spec", "contract", "startsAt")
 	var offer billingv1alpha1.Offer
 	if err := c.Get(ctx, types.NamespacedName{Name: oldBE.Spec.OfferRef.Name}, &offer); err != nil {
-		return nil
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return field.ErrorList{field.InternalError(fldPath, fmt.Errorf(
+			"reading the account's current offer %q, to check the days before today aren't charged twice: %w", oldBE.Spec.OfferRef.Name, err))}
 	}
 	var recurring []string
 	for _, sp := range offer.Spec.ServicePricings {
@@ -205,9 +214,47 @@ func validateBackdatedContractOffer(
 	if len(recurring) == 0 {
 		return nil
 	}
-	return field.ErrorList{field.Forbidden(field.NewPath("spec", "contract", "startsAt"), fmt.Sprintf(
+	return field.ErrorList{field.Forbidden(fldPath, fmt.Sprintf(
 		"must be today or later: the account's current offer %q charges recurring fees (%s), which would charge the days before today twice",
 		offer.Name, strings.Join(recurring, ", ")))}
+}
+
+// validateBackdatedContractFees checks no fee of a contract starting before
+// today has a set number of periods that would already be over by now:
+// billing providers can only charge a fee from when the account moves onto
+// the contract, through to its first billing date after that, so a fee over
+// before then would be charged for periods it doesn't have. A missing or
+// unreadable Offer is reported by validateBillingEntitlementOfferRef.
+func validateBackdatedContractFees(
+	ctx context.Context,
+	c client.Client,
+	be *billingv1alpha1.BillingEntitlement,
+	now time.Time,
+) field.ErrorList {
+	contract := be.Spec.Contract
+	if contract == nil || !contract.StartsAt.UTC().Before(now.UTC().Truncate(24*time.Hour)) {
+		return nil
+	}
+	var offer billingv1alpha1.Offer
+	if err := c.Get(ctx, types.NamespacedName{Name: be.Spec.OfferRef.Name}, &offer); err != nil {
+		return nil
+	}
+	invoiceDay, err := entitlementInvoiceDay(ctx, c, be)
+	if err != nil {
+		return field.ErrorList{field.InternalError(field.NewPath("spec", "billingAccountRef"), err)}
+	}
+	var allErrs field.ErrorList
+	for _, sp := range offer.Spec.ServicePricings {
+		if sp.Spec.ChargeType != billingv1alpha1.ChargeTypeRecurring || sp.Periods <= 0 {
+			continue
+		}
+		if end := ContractFeeEndsAt(contract, invoiceDay, sp.Spec.Interval, sp.Periods); !end.After(now) {
+			allErrs = append(allErrs, field.Forbidden(field.NewPath("spec", "contract", "startsAt"), fmt.Sprintf(
+				"fee %q would have ended on %s, before the contract is set; start the contract later, or remove the fee's set number of periods",
+				sp.Name, formatDate(end))))
+		}
+	}
+	return allErrs
 }
 
 func validateBillingEntitlementOfferRef(

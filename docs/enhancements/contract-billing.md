@@ -230,8 +230,13 @@ not from when it's entered.
 
 The webhook refuses a start before today when the account's current Offer has
 recurring fees of its own, since the days before the contract would be charged
-twice. A new entitlement has no previous Offer, so it can always start in the
-past.
+twice, and while it can't read that Offer. A new entitlement has no previous
+Offer here, so the provider checks too: it doesn't catch up days that another of
+the account's subscriptions already charged fixed fees for.
+
+It also refuses a start before today when a fee with `periods` would already
+be over by the time the contract is set: a one-month fee on a contract starting
+31 January ends on 28 February, before the contract can be set on 3 March.
 
 `contract` is a struct so the term and what happens at its end can join it (see
 [End of Term](#end-of-term)).
