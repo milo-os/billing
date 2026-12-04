@@ -204,7 +204,8 @@ Prices belong to a billing account, and most organizations have one. With
 one, its prices are simply the organization's prices: nothing names the
 account or asks about it. With more than one, the portal, datumctl and the
 assistant show each account's prices under its name, and let the customer
-pick one.
+pick one. A reader sees only the accounts they have access to (see
+[The API](#the-api)).
 
 If the default Offer is ever unset, the public list keeps showing the last
 prices it had, and staff are warned. The pricing page never goes blank.
@@ -269,14 +270,32 @@ show.
 
 ### The API
 
-The price list is available from the Datum API like any other resource, to
-anyone signed in, in a form programs can read: every price, unit, tier and
-discount, and which kinds of resource each price applies to.
+The price list is available from the Datum API like any other resource, in
+a form programs can read: every price, unit, tier and discount, and which
+kinds of resource each price applies to.
 
 - **datum.net** builds the pricing page from the public list.
 - **The cloud portal** shows the list with the customer's own prices.
-- **Anyone without an account** reads the same prices from a file the
+- **Anyone without an account** reads the public prices from a file the
   marketing site publishes beside the pricing page.
+
+Who can read what:
+
+| What | Who can read it |
+|---|---|
+| The public price list, and estimates at public prices | Anyone signed in. Anyone at all, through the published file. |
+| A billing account's prices and discounts, the account's name, and estimates at its prices | People who can already read that billing account, and staff |
+
+- Being signed in isn't enough to read an account's prices. It takes the
+  access that already lets someone see the account's billing page.
+- Someone without that access learns nothing about the account: not its
+  rates, not its name, and not whether it exists.
+- The public list holds nothing from any account. It has no negotiated
+  rate, account name or organization in it.
+- In an organization with several billing accounts, a reader sees only the
+  ones they have access to. The rest aren't listed or counted.
+- The portal, datumctl and the assistant all read as the person using them,
+  so none of them can show more than that person could read directly.
 
 Amounts are given the way usage and spend already are:
 
@@ -360,7 +379,8 @@ an amount of usage would cost by doing the sums itself. What changes:
 - **Explain a charge** with the working: the usage in each tier and what
   each came to.
 
-Patch only reads. It can't change a customer's prices.
+Patch only reads, with the access of the person asking. It can't change a
+customer's prices, or show prices that person couldn't read themselves.
 
 Coding agents outside Datum, such as Claude Code, get the same through the
 billing plugin, which already reads an account's prices.
@@ -464,7 +484,8 @@ Total before discounts:   $220.75
   only from the default Offer. Acme's rate isn't in anything a public
   reader can get.
 - An account's prices can be read only by people with access to that
-  billing account, and by staff.
+  billing account, and by staff. Being signed in isn't enough (see
+  [The API](#the-api)).
 - It's the same when the agreed price is for something the public page
   doesn't list at all. Acme sees it and is estimated on it. Nobody else
   does.
