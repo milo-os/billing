@@ -136,3 +136,70 @@ func TestSchemeRoundTrip_BillingAccountBalance(t *testing.T) {
 		t.Errorf("round trip changed the object:\n in: %+v\nout: %+v", in, got)
 	}
 }
+
+func TestSchemeRoundTrip_BillingAccountLedger(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := AddToScheme(scheme); err != nil {
+		t.Fatalf("AddToScheme: %v", err)
+	}
+
+	gvk := SchemeGroupVersion.WithKind("BillingAccountLedger")
+	if _, err := scheme.New(gvk); err != nil {
+		t.Fatalf("%s is not registered: %v", gvk, err)
+	}
+
+	now := metav1.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	in := &BillingAccountLedger{
+		Status: BillingAccountLedgerStatus{
+			RetrievedAt:    now,
+			Currency:       "USD",
+			OpeningBalance: "0.00",
+			Balance:        "2027.57",
+			CustomerBalance: "-25.00",
+			Totals:         LedgerTotals{Invoiced: "7027.57", Paid: "5000.00", Credited: "0.00", Voided: "0.00", Adjusted: "-25.00"},
+			Aging:          LedgerAging{Current: "2027.57", Overdue1To30: "0.00"},
+			Entries: []LedgerEntry{
+				{
+					Time: now, Type: LedgerEntryInvoice, Amount: "7027.57", Balance: "7027.57",
+					InvoiceRef: &LedgerInvoiceRef{Name: "main-2026-09", Number: "1042-0002"},
+				},
+				{
+					Time: now, Type: LedgerEntryPayment, Amount: "-5000.00", Balance: "2027.57",
+					InvoiceRef: &LedgerInvoiceRef{Name: "main-2026-09", Number: "1042-0002"},
+					Payment:    &LedgerPayment{ID: "pay_1", MethodType: "BankTransfer", Reference: "ACME 1042-0002"},
+				},
+				{
+					Time: now, Type: LedgerEntryBalanceAdjustment, Amount: "-25.00", Balance: "2002.57",
+					Source: &LedgerSource{ID: "cbtxn_1", Description: "Goodwill credit"},
+				},
+			},
+			Truncated:       true,
+			BalanceMismatch: "-1.00",
+		},
+	}
+
+	codecs := serializer.NewCodecFactory(scheme)
+	info, ok := runtime.SerializerInfoForMediaType(codecs.SupportedMediaTypes(), runtime.ContentTypeJSON)
+	if !ok {
+		t.Fatal("no JSON serializer")
+	}
+	codec := codecs.CodecForVersions(info.Serializer, codecs.UniversalDeserializer(), SchemeGroupVersion, SchemeGroupVersion)
+
+	data, err := runtime.Encode(codec, in)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	out, err := runtime.Decode(codec, data)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	got, ok := out.(*BillingAccountLedger)
+	if !ok {
+		t.Fatalf("decoded %T, want *BillingAccountLedger", out)
+	}
+	got.TypeMeta = in.TypeMeta
+	if !equality.Semantic.DeepEqual(in, got) {
+		t.Errorf("round trip changed the object:\n in: %+v\nout: %+v", in, got)
+	}
+}

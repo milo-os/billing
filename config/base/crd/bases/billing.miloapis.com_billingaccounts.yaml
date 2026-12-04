@@ -479,6 +479,32 @@ spec:
                             Empty when it has none.
                           maxLength: 64
                           type: string
+                        tax:
+                          description: |-
+                            Tax is how the fee is taxed, from its pricing: the tax code for what
+                            it sells, and whether it's taxable at all. Empty when the pricing
+                            doesn't say, so the billing profile's default applies. What a
+                            customer is charged in tax is on each invoice.
+                          minProperties: 1
+                          properties:
+                            code:
+                              description: |-
+                                Code is the tax engine's code for what this price sells, which sets
+                                the rate it's taxed at. With Stripe Tax it's one of Stripe's tax
+                                codes (e.g. "txcd_10103001" for software as a service). Finance
+                                chooses it. Omitted, the billing profile's default code applies.
+                              maxLength: 64
+                              pattern: ^[A-Za-z0-9][A-Za-z0-9_.-]*$
+                              type: string
+                            taxable:
+                              description: |-
+                                Taxable is false for a charge that's never taxed, wherever the
+                                customer is. Omitted, the charge is taxable.
+                              type: boolean
+                          type: object
+                          x-kubernetes-validations:
+                          - message: code can't be set on a pricing that isn't taxable
+                            rule: '!has(self.taxable) || self.taxable || !has(self.code)'
                       required:
                       - amount
                       - chargeType

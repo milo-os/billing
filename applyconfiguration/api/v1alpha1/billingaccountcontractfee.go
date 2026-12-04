@@ -55,7 +55,13 @@ type BillingAccountContractFeeApplyConfiguration struct {
 	// Description is the pricing's description of what the fee is for.
 	Description *string `json:"description,omitempty"`
 	// ServicePeriod is a OneTime fee's supply date, from the contract.
+	// Empty when the fee's period is the day it's charged.
 	ServicePeriod *ServicePeriodApplyConfiguration `json:"servicePeriod,omitempty"`
+	// Tax is how the fee is taxed, from its pricing: the tax code for what
+	// it sells, and whether it's taxable at all. Empty when the pricing
+	// doesn't say, so the billing profile's default applies. What a
+	// customer is charged in tax is on each invoice.
+	Tax *PricingTaxApplyConfiguration `json:"tax,omitempty"`
 }
 
 // BillingAccountContractFeeApplyConfiguration constructs a declarative configuration of the BillingAccountContractFee type for use with
@@ -181,5 +187,13 @@ func (b *BillingAccountContractFeeApplyConfiguration) WithDescription(value stri
 // If called multiple times, the ServicePeriod field is set to the value of the last call.
 func (b *BillingAccountContractFeeApplyConfiguration) WithServicePeriod(value *ServicePeriodApplyConfiguration) *BillingAccountContractFeeApplyConfiguration {
 	b.ServicePeriod = value
+	return b
+}
+
+// WithTax sets the Tax field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Tax field is set to the value of the last call.
+func (b *BillingAccountContractFeeApplyConfiguration) WithTax(value *PricingTaxApplyConfiguration) *BillingAccountContractFeeApplyConfiguration {
+	b.Tax = value
 	return b
 }

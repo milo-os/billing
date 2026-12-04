@@ -40,6 +40,8 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&UsageQueryList{},
 		&BillingAccountBalance{},
 		&BillingAccountBalanceList{},
+		&BillingAccountLedger{},
+		&BillingAccountLedgerList{},
 	)
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)
 	return nil

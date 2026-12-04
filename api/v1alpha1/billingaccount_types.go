@@ -702,6 +702,14 @@ type BillingAccountContractFee struct {
 	//
 	// +kubebuilder:validation:Optional
 	ServicePeriod *ServicePeriod `json:"servicePeriod,omitempty"`
+
+	// Tax is how the fee is taxed, from its pricing: the tax code for what
+	// it sells, and whether it's taxable at all. Empty when the pricing
+	// doesn't say, so the billing profile's default applies. What a
+	// customer is charged in tax is on each invoice.
+	//
+	// +kubebuilder:validation:Optional
+	Tax *PricingTax `json:"tax,omitempty"`
 }
 
 // BillingAccountPrice is one service pricing in the account's Offer, as its
