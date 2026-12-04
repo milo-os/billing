@@ -134,14 +134,17 @@ thing from one whose customer is exempt.
 
 ### Payments
 
-`status.payments` lists each attempt to pay the invoice, oldest first, at
-most 50:
+`status.payments` lists the payments of the invoice, oldest first, at most
+50. A payment is one entry however many times it's tried: a charge that's
+declined and later succeeds is one payment that goes from `Failed` to
+`Succeeded`, and its `failureReason` clears. Each failed try is still on
+billing activity as an `InvoicePaymentFailed` event.
 
 | Field | Meaning |
 |---|---|
 | `id` | The provider's identifier for the payment. Opaque; it keys the list. |
 | `status` | `Succeeded`, `Failed`, `Pending` or `Canceled`. |
-| `amount` | What was paid, or what was attempted. |
+| `amount` | What was paid, or what the payment is for while it hasn't succeeded. |
 | `time` | When it reached that status. |
 | `method.type` | `Card`, `BankAccount`, `BankTransfer`, `OutOfBand` or `Other`. |
 | `method.brand`, `method.last4`, `method.bankName` | The instrument, in the form `PaymentMethod` already uses. |
@@ -262,8 +265,11 @@ a `BillingAccountLedger` lists the account's invoices and calls `Build`.
 
 stripe-provider reads an invoice's payments and tax lines from Stripe when
 it refreshes a `StripeInvoice`, which Stripe's `invoice.*` events already
-trigger. openmeter-provider stops reading the payment intent itself once
-`StripeInvoice` carries the payments.
+trigger. openmeter-provider takes a failed payment's reason from the
+`StripeInvoice` where it can, and still reads the payment intent itself
+for invoices without one and for a payment that's waiting on the customer,
+which `StripeInvoice` reports as `Pending` like any other unsettled
+payment.
 
 ## Alternatives considered
 

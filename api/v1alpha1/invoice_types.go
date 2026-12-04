@@ -204,9 +204,11 @@ type InvoiceStatus struct {
 	// +listType=atomic
 	Taxes []InvoiceTax `json:"taxes,omitempty"`
 
-	// Payments are the attempts to pay the invoice, oldest first: the ones
-	// that succeeded, failed, are pending or were canceled. AmountPaid is
-	// the provider's total of the ones that succeeded.
+	// Payments are the payments of the invoice, oldest first: the ones
+	// that succeeded, failed, are pending or were canceled. A payment is
+	// one entry however many times it's tried, so one that's declined and
+	// later succeeds goes from Failed to Succeeded. AmountPaid is the
+	// provider's total of the ones that succeeded.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxItems=50
@@ -412,8 +414,8 @@ type InvoicePaymentStatus string
 const (
 	// InvoicePaymentStatusSucceeded is a payment that was collected.
 	InvoicePaymentStatusSucceeded InvoicePaymentStatus = "Succeeded"
-	// InvoicePaymentStatusFailed is an attempt that was declined or
-	// errored.
+	// InvoicePaymentStatusFailed is a payment whose latest try was declined
+	// or errored. It may be tried again.
 	InvoicePaymentStatusFailed InvoicePaymentStatus = "Failed"
 	// InvoicePaymentStatusPending is a payment that's started and hasn't
 	// settled, such as a bank debit, or one waiting on the customer.
@@ -443,7 +445,9 @@ const (
 	InvoicePaymentMethodOther InvoicePaymentMethodType = "Other"
 )
 
-// InvoicePayment is one attempt to pay an invoice.
+// InvoicePayment is one payment of an invoice, as it stands now. It isn't a
+// history of tries: a payment that fails and is tried again stays one
+// entry.
 type InvoicePayment struct {
 	// ID is the provider's identifier for the payment. Treat it as opaque:
 	// it keys the list and is what support quotes to the provider.
@@ -458,8 +462,8 @@ type InvoicePayment struct {
 	// +kubebuilder:validation:Required
 	Status InvoicePaymentStatus `json:"status"`
 
-	// Amount is what was paid, or what the attempt was for, as a decimal
-	// string.
+	// Amount is what was paid, or what the payment is for while it hasn't
+	// succeeded, as a decimal string.
 	//
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?$`

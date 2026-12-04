@@ -77,9 +77,11 @@ type InvoiceStatusApplyConfiguration struct {
 	// Taxes break tax down by what was charged and where. An entry with a
 	// zero amount says why nothing was charged.
 	Taxes []InvoiceTaxApplyConfiguration `json:"taxes,omitempty"`
-	// Payments are the attempts to pay the invoice, oldest first: the ones
-	// that succeeded, failed, are pending or were canceled. AmountPaid is
-	// the provider's total of the ones that succeeded.
+	// Payments are the payments of the invoice, oldest first: the ones
+	// that succeeded, failed, are pending or were canceled. A payment is
+	// one entry however many times it's tried, so one that's declined and
+	// later succeeds goes from Failed to Succeeded. AmountPaid is the
+	// provider's total of the ones that succeeded.
 	Payments []InvoicePaymentApplyConfiguration `json:"payments,omitempty"`
 	// Conditions represent the latest available observations of the
 	// invoice's state. See InvoiceConditionReady.

@@ -12,15 +12,17 @@ import (
 // InvoicePaymentApplyConfiguration represents a declarative configuration of the InvoicePayment type for use
 // with apply.
 //
-// InvoicePayment is one attempt to pay an invoice.
+// InvoicePayment is one payment of an invoice, as it stands now. It isn't a
+// history of tries: a payment that fails and is tried again stays one
+// entry.
 type InvoicePaymentApplyConfiguration struct {
 	// ID is the provider's identifier for the payment. Treat it as opaque:
 	// it keys the list and is what support quotes to the provider.
 	ID *string `json:"id,omitempty"`
 	// Status is Succeeded, Failed, Pending or Canceled.
 	Status *apiv1alpha1.InvoicePaymentStatus `json:"status,omitempty"`
-	// Amount is what was paid, or what the attempt was for, as a decimal
-	// string.
+	// Amount is what was paid, or what the payment is for while it hasn't
+	// succeeded, as a decimal string.
 	Amount *string `json:"amount,omitempty"`
 	// Time is when the payment reached its status: when it was collected,
 	// when it failed, or when it started.
