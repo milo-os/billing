@@ -72,6 +72,48 @@ func voided(at *metav1.Time, reason billingv1alpha1.InvoiceVoidReason) invoiceOp
 	}
 }
 
+func dueOn(at *metav1.Time) invoiceOption {
+	return func(inv *billingv1alpha1.Invoice) { inv.Status.DueDate = at }
+}
+
+func creditNote(id string, at *metav1.Time, amount string, voidedAt *metav1.Time) invoiceOption {
+	return func(inv *billingv1alpha1.Invoice) {
+		cn := billingv1alpha1.InvoiceCreditNote{
+			ID: id, Number: "CN-" + id, Status: billingv1alpha1.InvoiceCreditNoteStatusIssued, Amount: amount, IssuedAt: *at,
+			Reason: billingv1alpha1.InvoiceCreditReasonOrderChange,
+		}
+		if voidedAt != nil {
+			cn.Status, cn.VoidedAt = billingv1alpha1.InvoiceCreditNoteStatusVoid, voidedAt
+		}
+		inv.Status.CreditNotes = append(inv.Status.CreditNotes, cn)
+	}
+}
+
+func refund(id string, status billingv1alpha1.InvoiceRefundStatus, at *metav1.Time, amount, payment, creditNote string) invoiceOption {
+	return func(inv *billingv1alpha1.Invoice) {
+		inv.Status.Refunds = append(inv.Status.Refunds, billingv1alpha1.InvoiceRefund{
+			ID: id, Status: status, Amount: amount, Time: *at, PaymentID: payment, CreditNoteID: creditNote,
+			Reason: billingv1alpha1.InvoiceCreditReasonRequestedByCustomer,
+		})
+	}
+}
+
+func dispute(id string, status billingv1alpha1.InvoiceDisputeStatus, opened, closed *metav1.Time, amount, payment string) invoiceOption {
+	return func(inv *billingv1alpha1.Invoice) {
+		inv.Status.Disputes = append(inv.Status.Disputes, billingv1alpha1.InvoiceDispute{
+			ID: id, Status: status, Amount: amount, OpenedAt: *opened, ClosedAt: closed, PaymentID: payment, Reason: "fraudulent",
+		})
+	}
+}
+
+// number is an entry's invoice number, or "-" for an entry with no invoice.
+func number(e usagev1alpha1.LedgerEntry) string {
+	if e.InvoiceRef == nil {
+		return "-"
+	}
+	return e.InvoiceRef.Number
+}
+
 // lines renders a ledger's entries one per line, for comparing whole
 // ledgers in a test.
 func lines(status usagev1alpha1.BillingAccountLedgerStatus) string {
@@ -81,7 +123,7 @@ func lines(status usagev1alpha1.BillingAccountLedgerStatus) string {
 		if e.Payment != nil && e.Payment.MethodType != "" {
 			how = " " + e.Payment.MethodType
 		}
-		fmt.Fprintf(&b, "%s %s %s %s -> %s%s\n", e.Time.UTC().Format("Jan 2"), e.Type, e.InvoiceRef.Number, e.Amount, e.Balance, how)
+		fmt.Fprintf(&b, "%s %s %s %s -> %s%s\n", e.Time.UTC().Format("Jan 2"), e.Type, number(e), e.Amount, e.Balance, how)
 	}
 	return b.String()
 }
@@ -106,7 +148,7 @@ func TestBuild(t *testing.T) {
 			voided(day(time.November, 21), billingv1alpha1.InvoiceVoidReasonVoided)),
 	}
 
-	got := Build(invoices, now)
+	got := Build(Account{Invoices: invoices}, now)
 
 	want := `Sep 1 Invoice 1042-0001 15700.00 -> 15700.00
 Sep 24 Payment 1042-0001 -15700.00 -> 0.00 BankTransfer
@@ -127,7 +169,7 @@ Dec 1 Invoice 1042-0006 8341.80 -> 15196.02
 	if got.Balance != "15196.02" || got.OpeningBalance != "0.00" {
 		t.Errorf("balance %s, opening %s; want 15196.02 and 0.00", got.Balance, got.OpeningBalance)
 	}
-	wantTotals := usagev1alpha1.LedgerTotals{Invoiced: "39173.59", Paid: "23177.57", Credited: "500.00", Voided: "300.00"}
+	wantTotals := usagev1alpha1.LedgerTotals{Invoiced: "39173.59", Paid: "23177.57", Credited: "500.00", CreditNotes: "0.00", Refunded: "0.00", Disputed: "0.00", Voided: "300.00", Adjusted: "0.00"}
 	if got.Totals != wantTotals {
 		t.Errorf("totals %+v, want %+v", got.Totals, wantTotals)
 	}
@@ -140,7 +182,7 @@ Dec 1 Invoice 1042-0006 8341.80 -> 15196.02
 }
 
 func TestBuild_Empty(t *testing.T) {
-	got := Build(nil, now)
+	got := Build(Account{}, now)
 	if got.Entries != nil || got.Balance != "0" || got.OpeningBalance != "0" || got.BalanceMismatch != "" {
 		t.Errorf("empty ledger: %+v", got)
 	}
@@ -167,7 +209,7 @@ func TestBuild_ThreeDecimalCurrency(t *testing.T) {
 			paidBy("pay_2", day(time.October, 8), "0.009", billingv1alpha1.InvoicePaymentMethodCard))),
 	}
 
-	got := Build(invoices, now)
+	got := Build(Account{Invoices: invoices}, now)
 
 	want := `Oct 1 Invoice 1-0001 0.004 -> 0.004
 Oct 2 Invoice 1-0002 0.004 -> 0.008
@@ -185,7 +227,7 @@ Oct 8 Payment 1-0005 -0.009 -> 0.009 Card
 	if got.OpeningBalance != "0.000" || got.Balance != "0.009" {
 		t.Errorf("opening %s, balance %s; want 0.000 and 0.009", got.OpeningBalance, got.Balance)
 	}
-	wantTotals := usagev1alpha1.LedgerTotals{Invoiced: "13.364", Paid: "12.349", Credited: "0.005", Voided: "1.001"}
+	wantTotals := usagev1alpha1.LedgerTotals{Invoiced: "13.364", Paid: "12.349", Credited: "0.005", CreditNotes: "0.000", Refunded: "0.000", Disputed: "0.000", Voided: "1.001", Adjusted: "0.000"}
 	if got.Totals != wantTotals {
 		t.Errorf("totals %+v, want %+v", got.Totals, wantTotals)
 	}
@@ -203,7 +245,7 @@ Oct 8 Payment 1-0005 -0.009 -> 0.009 Card
 		}
 		sum.Add(sum, amount)
 		if sum.FloatString(3) != e.Balance {
-			t.Errorf("entries add up to %s after %s %s, but its balance says %s", sum.FloatString(3), e.Type, e.InvoiceRef.Number, e.Balance)
+			t.Errorf("entries add up to %s after %s %s, but its balance says %s", sum.FloatString(3), e.Type, number(e), e.Balance)
 		}
 	}
 }
@@ -213,7 +255,7 @@ Oct 8 Payment 1-0005 -0.009 -> 0.009 Card
 func TestBuild_KeepsInvoicePrecision(t *testing.T) {
 	jpy := invoice("ba-a", "1-0001", billingv1alpha1.InvoicePhaseOpen, day(time.October, 1), "1500", "0", "1500")
 	jpy.Status.CurrencyCode = "JPY"
-	got := Build([]billingv1alpha1.Invoice{jpy}, now)
+	got := Build(Account{Invoices: []billingv1alpha1.Invoice{jpy}}, now)
 	if got.Entries[0].Amount != "1500" || got.Balance != "1500" || got.OpeningBalance != "0" || got.Totals.Paid != "0" {
 		t.Errorf("zero-decimal ledger: %+v", got)
 	}
@@ -221,7 +263,7 @@ func TestBuild_KeepsInvoicePrecision(t *testing.T) {
 	// The provider writes a paid invoice's amountDue as "0".
 	usd := invoice("ba-b", "1-0002", billingv1alpha1.InvoicePhasePaid, day(time.October, 1), "10.50", "10.50", "0",
 		paidBy("pay_1", day(time.October, 2), "10.5", billingv1alpha1.InvoicePaymentMethodCard))
-	got = Build([]billingv1alpha1.Invoice{usd}, now)
+	got = Build(Account{Invoices: []billingv1alpha1.Invoice{usd}}, now)
 	if got.Entries[1].Amount != "-10.50" || got.Balance != "0.00" {
 		t.Errorf("mixed precision: payment %s, balance %s; want -10.50 and 0.00", got.Entries[1].Amount, got.Balance)
 	}
@@ -232,7 +274,7 @@ func TestBuild_KeepsInvoicePrecision(t *testing.T) {
 func TestBuild_SkipsUnissued(t *testing.T) {
 	draft := billingv1alpha1.Invoice{ObjectMeta: metav1.ObjectMeta{Name: "ba-2026-12"}}
 	draft.Status.Total = "120.00"
-	got := Build([]billingv1alpha1.Invoice{draft}, now)
+	got := Build(Account{Invoices: []billingv1alpha1.Invoice{draft}}, now)
 	if len(got.Entries) != 0 || got.Balance != "0" {
 		t.Errorf("unissued invoice counted: %+v", got)
 	}
@@ -248,7 +290,7 @@ func TestBuild_LegacyInvoice(t *testing.T) {
 	open := invoice("ba-2026-07", "", billingv1alpha1.InvoicePhaseOpen, nil, "10.00", "", "")
 	open.CreationTimestamp = *day(time.August, 1)
 
-	got := Build([]billingv1alpha1.Invoice{open, inv}, now)
+	got := Build(Account{Invoices: []billingv1alpha1.Invoice{open, inv}}, now)
 
 	want := `Jul 1 Invoice  42.10 -> 42.10
 Jul 2 Payment  -42.10 -> 0.00
@@ -275,7 +317,7 @@ func TestBuild_VoidAfterPartPayment(t *testing.T) {
 	// Voided before providers reported when: it closes at its last entry.
 	legacy := invoice("ba-b", "1-0002", billingv1alpha1.InvoicePhaseVoid, day(time.October, 5), "80.00", "0", "0")
 
-	got := Build([]billingv1alpha1.Invoice{written, legacy}, now)
+	got := Build(Account{Invoices: []billingv1alpha1.Invoice{written, legacy}}, now)
 
 	want := `Oct 1 Invoice 1-0001 1000.00 -> 1000.00
 Oct 1 Credit 1-0001 -100.00 -> 900.00
@@ -299,7 +341,7 @@ func TestBuild_BalanceMismatch(t *testing.T) {
 	inv := invoice("ba-a", "1-0001", billingv1alpha1.InvoicePhasePaid, day(time.October, 1), "100.00", "60.00", "0",
 		paidBy("pay_1", day(time.October, 2), "60.00", billingv1alpha1.InvoicePaymentMethodCard))
 
-	got := Build([]billingv1alpha1.Invoice{inv}, now)
+	got := Build(Account{Invoices: []billingv1alpha1.Invoice{inv}}, now)
 
 	if got.Balance != "40.00" || got.BalanceMismatch != "40.00" {
 		t.Errorf("balance %s, mismatch %q; want 40.00 and 40.00", got.Balance, got.BalanceMismatch)
@@ -320,7 +362,7 @@ func TestBuild_Truncated(t *testing.T) {
 	last := metav1.NewTime(start.Add(MaxEntries * 24 * time.Hour))
 	invoices = append(invoices, invoice("ba-last", "1-last", billingv1alpha1.InvoicePhaseOpen, &last, "10.00", "0", "10.00"))
 
-	got := Build(invoices, now)
+	got := Build(Account{Invoices: invoices}, now)
 
 	if !got.Truncated || len(got.Entries) != MaxEntries {
 		t.Fatalf("truncated %v with %d entries, want true with %d", got.Truncated, len(got.Entries), MaxEntries)
@@ -332,5 +374,225 @@ func TestBuild_Truncated(t *testing.T) {
 	}
 	if first := got.Entries[0]; first.Type != usagev1alpha1.LedgerEntryPayment || first.Balance != "0.00" {
 		t.Errorf("first entry %+v, want the payment that clears the opening balance", first)
+	}
+}
+
+// Credit notes take their amount off what an invoice charged, whether it's
+// refunded, credited to the customer's balance, or taken off an invoice
+// before it's paid. A refund made without one is taken off the same way, so
+// the invoice still settles. A voided credit note puts its amount back.
+func TestBuild_CreditNotesAndRefunds(t *testing.T) {
+	invoices := []billingv1alpha1.Invoice{
+		// Paid, then credited and refunded with a credit note.
+		invoice("ba-a", "1-0001", billingv1alpha1.InvoicePhasePaid, day(time.October, 1), "100.00", "100.00", "0",
+			paidBy("pay_1", day(time.October, 2), "100.00", billingv1alpha1.InvoicePaymentMethodCard),
+			creditNote("cn_1", day(time.October, 5), "30.00", nil),
+			refund("re_1", billingv1alpha1.InvoiceRefundStatusSucceeded, day(time.October, 5), "30.00", "pay_1", "cn_1")),
+		// Paid, then refunded in part without a credit note. A pending
+		// refund hasn't returned anything yet.
+		invoice("ba-b", "1-0002", billingv1alpha1.InvoicePhasePaid, day(time.October, 8), "50.00", "50.00", "0",
+			paidBy("pay_2", day(time.October, 10), "50.00", billingv1alpha1.InvoicePaymentMethodCard),
+			refund("re_2", billingv1alpha1.InvoiceRefundStatusSucceeded, day(time.October, 12), "20.00", "pay_2", ""),
+			refund("re_3", billingv1alpha1.InvoiceRefundStatusPending, day(time.October, 13), "5.00", "pay_2", "")),
+		// Credited before it was paid: what's due is lower.
+		invoice("ba-c", "1-0003", billingv1alpha1.InvoicePhaseOpen, day(time.October, 14), "200.00", "0", "150.00",
+			creditNote("cn_2", day(time.October, 15), "50.00", nil)),
+		// Paid, then credited in full to the customer's balance.
+		invoice("ba-d", "1-0004", billingv1alpha1.InvoicePhasePaid, day(time.October, 16), "80.00", "80.00", "0",
+			paidBy("pay_3", day(time.October, 17), "80.00", billingv1alpha1.InvoicePaymentMethodCard),
+			creditNote("cn_3", day(time.October, 20), "80.00", nil)),
+		// Credited, then the credit note was voided.
+		invoice("ba-e", "1-0005", billingv1alpha1.InvoicePhaseOpen, day(time.October, 24), "40.00", "0", "40.00",
+			creditNote("cn_4", day(time.October, 25), "10.00", day(time.October, 26))),
+	}
+
+	got := Build(Account{Invoices: invoices, CustomerBalance: "-80.00"}, now)
+
+	want := `Oct 1 Invoice 1-0001 100.00 -> 100.00
+Oct 2 Payment 1-0001 -100.00 -> 0.00 Card
+Oct 5 CreditNote 1-0001 -30.00 -> -30.00
+Oct 5 Refund 1-0001 30.00 -> 0.00
+Oct 8 Invoice 1-0002 50.00 -> 50.00
+Oct 10 Payment 1-0002 -50.00 -> 0.00 Card
+Oct 12 Refund 1-0002 20.00 -> 20.00
+Oct 12 RefundCredit 1-0002 -20.00 -> 0.00
+Oct 14 Invoice 1-0003 200.00 -> 200.00
+Oct 15 CreditNote 1-0003 -50.00 -> 150.00
+Oct 16 Invoice 1-0004 80.00 -> 230.00
+Oct 17 Payment 1-0004 -80.00 -> 150.00 Card
+Oct 20 CreditNote 1-0004 -80.00 -> 70.00
+Oct 24 Invoice 1-0005 40.00 -> 110.00
+Oct 25 CreditNote 1-0005 -10.00 -> 100.00
+Oct 26 CreditNoteVoid 1-0005 10.00 -> 110.00
+`
+	if diff := lines(got); diff != want {
+		t.Errorf("entries:\n%s\nwant:\n%s", diff, want)
+	}
+	// 150.00 and 40.00 are due, and the customer has 80.00 of credit.
+	if got.Balance != "110.00" || got.BalanceMismatch != "" || got.CustomerBalance != "-80.00" {
+		t.Errorf("balance %s, mismatch %q, customer balance %s; want 110.00, none and -80.00", got.Balance, got.BalanceMismatch, got.CustomerBalance)
+	}
+	if got.Totals.CreditNotes != "180.00" || got.Totals.Refunded != "50.00" || got.Totals.Paid != "230.00" {
+		t.Errorf("totals %+v, want credit notes 180.00, refunded 50.00, paid 230.00", got.Totals)
+	}
+	if s := got.Entries[2].Source; s == nil || s.ID != "cn_1" || s.Number != "CN-cn_1" || s.Reason != "OrderChange" {
+		t.Errorf("credit note source %+v", s)
+	}
+	if s := got.Entries[7].Source; s == nil || s.ID != "re_2" || s.PaymentID != "pay_2" {
+		t.Errorf("refund credit source %+v, want the refund's", s)
+	}
+}
+
+// A chargeback takes the disputed amount back when it opens, and gives it
+// back when it's won or writes it off when it's lost. An inquiry moves no
+// money. While a chargeback is open its amount is owed.
+func TestBuild_Disputes(t *testing.T) {
+	invoices := []billingv1alpha1.Invoice{
+		invoice("ba-x", "1-0001", billingv1alpha1.InvoicePhasePaid, day(time.October, 20), "40.00", "40.00", "0",
+			paidBy("pay_x", day(time.October, 21), "40.00", billingv1alpha1.InvoicePaymentMethodCard),
+			dispute("dp_lost", billingv1alpha1.InvoiceDisputeStatusLost, day(time.November, 6), day(time.November, 25), "40.00", "pay_x")),
+		invoice("ba-y", "1-0002", billingv1alpha1.InvoicePhasePaid, day(time.November, 1), "100.00", "100.00", "0",
+			paidBy("pay_y", day(time.November, 2), "100.00", billingv1alpha1.InvoicePaymentMethodCard),
+			dispute("dp_inquiry", billingv1alpha1.InvoiceDisputeStatusInquiry, day(time.November, 3), nil, "100.00", "pay_y"),
+			dispute("dp_open", billingv1alpha1.InvoiceDisputeStatusOpen, day(time.November, 10), nil, "100.00", "pay_y")),
+		invoice("ba-z", "1-0003", billingv1alpha1.InvoicePhasePaid, day(time.November, 3), "60.00", "60.00", "0",
+			paidBy("pay_z", day(time.November, 4), "60.00", billingv1alpha1.InvoicePaymentMethodCard),
+			dispute("dp_won", billingv1alpha1.InvoiceDisputeStatusWon, day(time.November, 5), day(time.November, 20), "60.00", "pay_z")),
+	}
+
+	got := Build(Account{Invoices: invoices}, now)
+
+	want := `Oct 20 Invoice 1-0001 40.00 -> 40.00
+Oct 21 Payment 1-0001 -40.00 -> 0.00 Card
+Nov 1 Invoice 1-0002 100.00 -> 100.00
+Nov 2 Payment 1-0002 -100.00 -> 0.00 Card
+Nov 3 Invoice 1-0003 60.00 -> 60.00
+Nov 4 Payment 1-0003 -60.00 -> 0.00 Card
+Nov 5 Dispute 1-0003 60.00 -> 60.00
+Nov 6 Dispute 1-0001 40.00 -> 100.00
+Nov 10 Dispute 1-0002 100.00 -> 200.00
+Nov 20 DisputeWon 1-0003 -60.00 -> 140.00
+Nov 25 DisputeLost 1-0001 -40.00 -> 100.00
+`
+	if diff := lines(got); diff != want {
+		t.Errorf("entries:\n%s\nwant:\n%s", diff, want)
+	}
+	if got.Balance != "100.00" || got.BalanceMismatch != "" {
+		t.Errorf("balance %s, mismatch %q; want 100.00 under the open chargeback, and none", got.Balance, got.BalanceMismatch)
+	}
+	if got.Totals.Disputed != "140.00" || got.Totals.Voided != "40.00" {
+		t.Errorf("totals %+v, want disputed 140.00 and voided 40.00", got.Totals)
+	}
+}
+
+// Changes to the customer's balance that aren't tied to an invoice are
+// entries of their own, and credit on the balance is carried onto the next
+// invoice without an entry: its amountDue is already lower.
+func TestBuild_CustomerBalance(t *testing.T) {
+	invoices := []billingv1alpha1.Invoice{
+		invoice("ba-p", "1-0001", billingv1alpha1.InvoicePhasePaid, day(time.November, 1), "100.00", "100.00", "0",
+			paidBy("pay_1", day(time.November, 2), "100.00", billingv1alpha1.InvoicePaymentMethodBankTransfer)),
+		// 65.00 of credit was applied when it was issued.
+		invoice("ba-q", "1-0002", billingv1alpha1.InvoicePhaseOpen, day(time.December, 1), "200.00", "0", "135.00"),
+	}
+	changes := []BalanceChange{
+		{ID: "cbtxn_1", Kind: BalanceChangeOverpayment, Time: day(time.November, 2).Time, Amount: "-25.00", InvoiceName: "ba-p"},
+		{ID: "cbtxn_2", Kind: BalanceChangeAdjustment, Time: day(time.November, 15).Time, Amount: "-50.00", Description: "Goodwill credit for the outage"},
+		{ID: "cbtxn_3", Kind: BalanceChangeAdjustment, Time: day(time.November, 16).Time, Amount: "10.00", Description: "Wire fee"},
+	}
+
+	got := Build(Account{Invoices: invoices, CustomerBalance: "0", BalanceChanges: changes}, now)
+
+	want := `Nov 1 Invoice 1-0001 100.00 -> 100.00
+Nov 2 Payment 1-0001 -100.00 -> 0.00 BankTransfer
+Nov 2 Overpayment 1-0001 -25.00 -> -25.00
+Nov 15 BalanceAdjustment - -50.00 -> -75.00
+Nov 16 BalanceAdjustment - 10.00 -> -65.00
+Dec 1 Invoice 1-0002 200.00 -> 135.00
+`
+	if diff := lines(got); diff != want {
+		t.Errorf("entries:\n%s\nwant:\n%s", diff, want)
+	}
+	if got.Balance != "135.00" || got.BalanceMismatch != "" || got.CustomerBalance != "0.00" {
+		t.Errorf("balance %s, mismatch %q, customer balance %s; want 135.00, none and 0.00", got.Balance, got.BalanceMismatch, got.CustomerBalance)
+	}
+	if got.Totals.Paid != "125.00" || got.Totals.Adjusted != "-40.00" {
+		t.Errorf("totals %+v, want paid 125.00 and adjusted -40.00", got.Totals)
+	}
+	if s := got.Entries[3].Source; s == nil || s.ID != "cbtxn_2" || s.Description != "Goodwill credit for the outage" {
+		t.Errorf("adjustment source %+v", s)
+	}
+}
+
+// An invoice too small to charge is marked paid and carried onto the
+// customer's balance. The ledger still owes it, and the customer balance
+// accounts for it.
+func TestBuild_TooSmallToCharge(t *testing.T) {
+	inv := invoice("ba-a", "1-0001", billingv1alpha1.InvoicePhasePaid, day(time.November, 1), "0.30", "0", "0")
+
+	got := Build(Account{Invoices: []billingv1alpha1.Invoice{inv}, CustomerBalance: "0.30"}, now)
+
+	if got.Balance != "0.30" || got.BalanceMismatch != "" {
+		t.Errorf("balance %s, mismatch %q; want 0.30 and none", got.Balance, got.BalanceMismatch)
+	}
+
+	// Without the customer balance the ledger can't account for it.
+	got = Build(Account{Invoices: []billingv1alpha1.Invoice{inv}}, now)
+	if got.BalanceMismatch != "0.30" || got.CustomerBalance != "" {
+		t.Errorf("mismatch %q, customer balance %q; want 0.30 and unset", got.BalanceMismatch, got.CustomerBalance)
+	}
+}
+
+// Aging splits what's due on open invoices by how many whole days past their
+// due date they are. Invoice entries carry their due date.
+func TestBuild_Aging(t *testing.T) {
+	invoices := []billingv1alpha1.Invoice{
+		invoice("ba-a", "1-0001", billingv1alpha1.InvoicePhaseOpen, day(time.December, 1), "10.00", "0", "10.00"),
+		invoice("ba-b", "1-0002", billingv1alpha1.InvoicePhaseOpen, day(time.December, 1), "20.00", "0", "20.00", dueOn(day(time.December, 10))),
+		invoice("ba-c", "1-0003", billingv1alpha1.InvoicePhasePastDue, day(time.November, 1), "30.00", "0", "30.00", dueOn(day(time.December, 3))),
+		// 30 days and 9 hours overdue.
+		invoice("ba-d", "1-0004", billingv1alpha1.InvoicePhasePastDue, day(time.October, 1), "40.00", "0", "40.00", dueOn(day(time.November, 4))),
+		invoice("ba-e", "1-0005", billingv1alpha1.InvoicePhasePastDue, day(time.October, 1), "50.00", "0", "50.00", dueOn(day(time.November, 3))),
+		// 90 days and 9 hours overdue.
+		invoice("ba-f", "1-0006", billingv1alpha1.InvoicePhasePastDue, day(time.August, 1), "60.00", "0", "60.00", dueOn(day(time.September, 5))),
+		invoice("ba-g", "1-0007", billingv1alpha1.InvoicePhasePastDue, day(time.July, 1), "75.00", "5.00", "70.00", dueOn(day(time.August, 1)),
+			paidBy("pay_1", day(time.August, 2), "5.00", billingv1alpha1.InvoicePaymentMethodCard)),
+		// Paid, so not aged.
+		invoice("ba-h", "1-0008", billingv1alpha1.InvoicePhasePaid, day(time.July, 1), "99.00", "99.00", "0", dueOn(day(time.August, 1)),
+			paidBy("pay_2", day(time.December, 2), "99.00", billingv1alpha1.InvoicePaymentMethodCard)),
+	}
+
+	got := Build(Account{Invoices: invoices}, now)
+
+	want := usagev1alpha1.LedgerAging{Current: "30.00", Overdue1To30: "70.00", Overdue31To60: "50.00", Overdue61To90: "60.00", OverdueOver90: "70.00"}
+	if got.Aging != want {
+		t.Errorf("aging %+v, want %+v", got.Aging, want)
+	}
+	found := false
+	for _, e := range got.Entries {
+		if e.Type != usagev1alpha1.LedgerEntryInvoice || e.InvoiceRef.Name != "ba-b" {
+			continue
+		}
+		found = true
+		if e.DueDate == nil || !e.DueDate.Equal(day(time.December, 10)) {
+			t.Errorf("invoice entry due date %v, want Dec 10", e.DueDate)
+		}
+	}
+	if !found {
+		t.Error("no Invoice entry for ba-b")
+	}
+}
+
+// A payment's reference reaches its ledger entry, so a bank transfer can be
+// matched to the bank statement.
+func TestBuild_PaymentReference(t *testing.T) {
+	inv := invoice("ba-a", "1-0001", billingv1alpha1.InvoicePhasePaid, day(time.November, 1), "500.00", "500.00", "0",
+		paidBy("pay_1", day(time.November, 9), "500.00", billingv1alpha1.InvoicePaymentMethodBankTransfer))
+	inv.Status.Payments[0].Reference = "ACME REMIT 1-0001"
+
+	got := Build(Account{Invoices: []billingv1alpha1.Invoice{inv}}, now)
+
+	if p := got.Entries[1].Payment; p == nil || p.Reference != "ACME REMIT 1-0001" || p.MethodType != "BankTransfer" {
+		t.Errorf("payment %+v, want the bank transfer's reference", p)
 	}
 }

@@ -216,6 +216,36 @@ type InvoiceStatus struct {
 	// +listMapKey=id
 	Payments []InvoicePayment `json:"payments,omitempty"`
 
+	// CreditNotes are the credit notes issued against the invoice, oldest
+	// first. A credit note reduces what the invoice charged: before it's
+	// paid, by lowering amountDue; after, by refunding the customer or
+	// crediting their balance.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=50
+	// +listType=map
+	// +listMapKey=id
+	CreditNotes []InvoiceCreditNote `json:"creditNotes,omitempty"`
+
+	// Refunds are the money returned to the customer from the invoice's
+	// payments, oldest first, whether or not a credit note was issued with
+	// them.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=50
+	// +listType=map
+	// +listMapKey=id
+	Refunds []InvoiceRefund `json:"refunds,omitempty"`
+
+	// Disputes are the chargebacks and inquiries the customer's bank opened
+	// against the invoice's payments, oldest first.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=20
+	// +listType=map
+	// +listMapKey=id
+	Disputes []InvoiceDispute `json:"disputes,omitempty"`
+
 	// Conditions represent the latest available observations of the
 	// invoice's state. See InvoiceConditionReady.
 	//
@@ -486,6 +516,231 @@ type InvoicePayment struct {
 	//
 	// +kubebuilder:validation:Optional
 	FailureReason DeclineReason `json:"failureReason,omitempty"`
+
+	// Reference is what the payer quoted with the payment, so it can be
+	// matched to a bank statement: a bank transfer's remittance reference,
+	// or the reference given when a payment made outside the provider was
+	// recorded. Unset for a card or debit, or when none was given.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=253
+	Reference string `json:"reference,omitempty"`
+}
+
+// InvoiceCreditNoteStatus is where a credit note stands.
+//
+// +kubebuilder:validation:Enum=Issued;Void
+type InvoiceCreditNoteStatus string
+
+const (
+	// InvoiceCreditNoteStatusIssued is a credit note in effect.
+	InvoiceCreditNoteStatusIssued InvoiceCreditNoteStatus = "Issued"
+	// InvoiceCreditNoteStatusVoid is a credit note that was cancelled: what
+	// it credited is owed again.
+	InvoiceCreditNoteStatusVoid InvoiceCreditNoteStatus = "Void"
+)
+
+// InvoiceCreditReason is why a credit note was issued or a refund made.
+//
+// +kubebuilder:validation:Enum=Duplicate;Fraudulent;OrderChange;ProductUnsatisfactory;RequestedByCustomer;Other
+type InvoiceCreditReason string
+
+const (
+	// InvoiceCreditReasonDuplicate is a charge made twice.
+	InvoiceCreditReasonDuplicate InvoiceCreditReason = "Duplicate"
+	// InvoiceCreditReasonFraudulent is a charge the customer didn't make.
+	InvoiceCreditReasonFraudulent InvoiceCreditReason = "Fraudulent"
+	// InvoiceCreditReasonOrderChange is a change to what was ordered.
+	InvoiceCreditReasonOrderChange InvoiceCreditReason = "OrderChange"
+	// InvoiceCreditReasonProductUnsatisfactory is a service that fell short.
+	InvoiceCreditReasonProductUnsatisfactory InvoiceCreditReason = "ProductUnsatisfactory"
+	// InvoiceCreditReasonRequestedByCustomer is a refund the customer
+	// asked for.
+	InvoiceCreditReasonRequestedByCustomer InvoiceCreditReason = "RequestedByCustomer"
+	// InvoiceCreditReasonOther is any other reason, or none given.
+	InvoiceCreditReasonOther InvoiceCreditReason = "Other"
+)
+
+// InvoiceCreditNote is a credit note against an invoice: a document that
+// reduces what the invoice charged.
+type InvoiceCreditNote struct {
+	// ID is the provider's identifier for the credit note.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	ID string `json:"id"`
+
+	// Number is the credit note's number as the customer sees it.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=64
+	Number string `json:"number,omitempty"`
+
+	// Status is Issued or Void.
+	//
+	// +kubebuilder:validation:Required
+	Status InvoiceCreditNoteStatus `json:"status"`
+
+	// Amount is what the credit note takes off the invoice, tax included,
+	// as a decimal string.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?$`
+	Amount string `json:"amount"`
+
+	// IssuedAt is when it was issued.
+	//
+	// +kubebuilder:validation:Required
+	IssuedAt metav1.Time `json:"issuedAt"`
+
+	// VoidedAt is when a Void credit note was voided.
+	//
+	// +kubebuilder:validation:Optional
+	VoidedAt *metav1.Time `json:"voidedAt,omitempty"`
+
+	// Reason is why it was issued.
+	//
+	// +kubebuilder:validation:Optional
+	Reason InvoiceCreditReason `json:"reason,omitempty"`
+
+	// Memo is the note shown to the customer on the credit note.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=500
+	Memo string `json:"memo,omitempty"`
+}
+
+// InvoiceRefundStatus is where a refund stands.
+//
+// +kubebuilder:validation:Enum=Succeeded;Pending;Failed;Canceled
+type InvoiceRefundStatus string
+
+const (
+	// InvoiceRefundStatusSucceeded is money that reached the customer.
+	InvoiceRefundStatusSucceeded InvoiceRefundStatus = "Succeeded"
+	// InvoiceRefundStatusPending is a refund on its way.
+	InvoiceRefundStatusPending InvoiceRefundStatus = "Pending"
+	// InvoiceRefundStatusFailed is a refund the customer's bank or card
+	// turned back.
+	InvoiceRefundStatusFailed InvoiceRefundStatus = "Failed"
+	// InvoiceRefundStatusCanceled is a refund called off before it was
+	// sent.
+	InvoiceRefundStatusCanceled InvoiceRefundStatus = "Canceled"
+)
+
+// InvoiceRefund is money returned to the customer from one of the
+// invoice's payments.
+type InvoiceRefund struct {
+	// ID is the provider's identifier for the refund.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	ID string `json:"id"`
+
+	// Status is Succeeded, Pending, Failed or Canceled.
+	//
+	// +kubebuilder:validation:Required
+	Status InvoiceRefundStatus `json:"status"`
+
+	// Amount is what was returned, as a decimal string.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?$`
+	Amount string `json:"amount"`
+
+	// Time is when the refund reached its status.
+	//
+	// +kubebuilder:validation:Required
+	Time metav1.Time `json:"time"`
+
+	// PaymentID is the id, in payments, of the payment it returns money
+	// from. Unset for a refund made outside the provider.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=253
+	PaymentID string `json:"paymentId,omitempty"`
+
+	// CreditNoteID is the id, in creditNotes, of the credit note the refund
+	// was issued with. Unset for a refund made on its own, which leaves the
+	// invoice as charged: the ledger then takes the refund off what the
+	// invoice charged, as a credit note would have.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=253
+	CreditNoteID string `json:"creditNoteId,omitempty"`
+
+	// Reason is why the money was returned.
+	//
+	// +kubebuilder:validation:Optional
+	Reason InvoiceCreditReason `json:"reason,omitempty"`
+}
+
+// InvoiceDisputeStatus is where a dispute stands.
+//
+// +kubebuilder:validation:Enum=Inquiry;Open;Won;Lost
+type InvoiceDisputeStatus string
+
+const (
+	// InvoiceDisputeStatusInquiry is a question from the customer's bank
+	// before a chargeback. No money has moved.
+	InvoiceDisputeStatusInquiry InvoiceDisputeStatus = "Inquiry"
+	// InvoiceDisputeStatusOpen is a chargeback being decided. The disputed
+	// amount was taken back from the payment when it opened.
+	InvoiceDisputeStatusOpen InvoiceDisputeStatus = "Open"
+	// InvoiceDisputeStatusWon is a chargeback decided for us: the disputed
+	// amount was returned.
+	InvoiceDisputeStatusWon InvoiceDisputeStatus = "Won"
+	// InvoiceDisputeStatusLost is a chargeback decided for the customer:
+	// the disputed amount is gone.
+	InvoiceDisputeStatusLost InvoiceDisputeStatus = "Lost"
+)
+
+// InvoiceDispute is a chargeback, or an inquiry that may become one,
+// against one of the invoice's payments.
+type InvoiceDispute struct {
+	// ID is the provider's identifier for the dispute.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	ID string `json:"id"`
+
+	// Status is Inquiry, Open, Won or Lost. An inquiry that's closed
+	// without a chargeback stays Inquiry with closedAt set.
+	//
+	// +kubebuilder:validation:Required
+	Status InvoiceDisputeStatus `json:"status"`
+
+	// Amount is what's disputed, as a decimal string.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?$`
+	Amount string `json:"amount"`
+
+	// OpenedAt is when the customer's bank opened it.
+	//
+	// +kubebuilder:validation:Required
+	OpenedAt metav1.Time `json:"openedAt"`
+
+	// ClosedAt is when it was decided or closed.
+	//
+	// +kubebuilder:validation:Optional
+	ClosedAt *metav1.Time `json:"closedAt,omitempty"`
+
+	// PaymentID is the id, in payments, of the disputed payment.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=253
+	PaymentID string `json:"paymentId,omitempty"`
+
+	// Reason is the bank's reason, as the provider gives it (e.g.
+	// "fraudulent", "product_not_received"). Treat it as a display string.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=64
+	Reason string `json:"reason,omitempty"`
 }
 
 // InvoicePaymentMethod is how one payment was made. Like a PaymentMethod's

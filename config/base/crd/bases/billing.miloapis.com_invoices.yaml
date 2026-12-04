@@ -192,6 +192,74 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              creditNotes:
+                description: |-
+                  CreditNotes are the credit notes issued against the invoice, oldest
+                  first. A credit note reduces what the invoice charged: before it's
+                  paid, by lowering amountDue; after, by refunding the customer or
+                  crediting their balance.
+                items:
+                  description: |-
+                    InvoiceCreditNote is a credit note against an invoice: a document that
+                    reduces what the invoice charged.
+                  properties:
+                    amount:
+                      description: |-
+                        Amount is what the credit note takes off the invoice, tax included,
+                        as a decimal string.
+                      pattern: ^[0-9]+(\.[0-9]+)?$
+                      type: string
+                    id:
+                      description: ID is the provider's identifier for the credit
+                        note.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    issuedAt:
+                      description: IssuedAt is when it was issued.
+                      format: date-time
+                      type: string
+                    memo:
+                      description: Memo is the note shown to the customer on the credit
+                        note.
+                      maxLength: 500
+                      type: string
+                    number:
+                      description: Number is the credit note's number as the customer
+                        sees it.
+                      maxLength: 64
+                      type: string
+                    reason:
+                      description: Reason is why it was issued.
+                      enum:
+                      - Duplicate
+                      - Fraudulent
+                      - OrderChange
+                      - ProductUnsatisfactory
+                      - RequestedByCustomer
+                      - Other
+                      type: string
+                    status:
+                      description: Status is Issued or Void.
+                      enum:
+                      - Issued
+                      - Void
+                      type: string
+                    voidedAt:
+                      description: VoidedAt is when a Void credit note was voided.
+                      format: date-time
+                      type: string
+                  required:
+                  - amount
+                  - id
+                  - issuedAt
+                  - status
+                  type: object
+                maxItems: 50
+                type: array
+                x-kubernetes-list-map-keys:
+                - id
+                x-kubernetes-list-type: map
               creditsApplied:
                 description: |-
                   CreditsApplied is the total amount of credits applied to this invoice,
@@ -211,6 +279,64 @@ spec:
                   string.
                 pattern: ^-?[0-9]+(\.[0-9]+)?$
                 type: string
+              disputes:
+                description: |-
+                  Disputes are the chargebacks and inquiries the customer's bank opened
+                  against the invoice's payments, oldest first.
+                items:
+                  description: |-
+                    InvoiceDispute is a chargeback, or an inquiry that may become one,
+                    against one of the invoice's payments.
+                  properties:
+                    amount:
+                      description: Amount is what's disputed, as a decimal string.
+                      pattern: ^[0-9]+(\.[0-9]+)?$
+                      type: string
+                    closedAt:
+                      description: ClosedAt is when it was decided or closed.
+                      format: date-time
+                      type: string
+                    id:
+                      description: ID is the provider's identifier for the dispute.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    openedAt:
+                      description: OpenedAt is when the customer's bank opened it.
+                      format: date-time
+                      type: string
+                    paymentId:
+                      description: PaymentID is the id, in payments, of the disputed
+                        payment.
+                      maxLength: 253
+                      type: string
+                    reason:
+                      description: |-
+                        Reason is the bank's reason, as the provider gives it (e.g.
+                        "fraudulent", "product_not_received"). Treat it as a display string.
+                      maxLength: 64
+                      type: string
+                    status:
+                      description: |-
+                        Status is Inquiry, Open, Won or Lost. An inquiry that's closed
+                        without a chargeback stays Inquiry with closedAt set.
+                      enum:
+                      - Inquiry
+                      - Open
+                      - Won
+                      - Lost
+                      type: string
+                  required:
+                  - amount
+                  - id
+                  - openedAt
+                  - status
+                  type: object
+                maxItems: 20
+                type: array
+                x-kubernetes-list-map-keys:
+                - id
+                x-kubernetes-list-type: map
               documentUri:
                 description: |-
                   DocumentUri is a provider-hosted link to the human-readable
@@ -458,6 +584,14 @@ spec:
                       required:
                       - type
                       type: object
+                    reference:
+                      description: |-
+                        Reference is what the payer quoted with the payment, so it can be
+                        matched to a bank statement: a bank transfer's remittance reference,
+                        or the reference given when a payment made outside the provider was
+                        recorded. Unset for a card or debit, or when none was given.
+                      maxLength: 253
+                      type: string
                     status:
                       description: Status is Succeeded, Failed, Pending or Canceled.
                       enum:
@@ -491,6 +625,72 @@ spec:
                 - PastDue
                 - Void
                 type: string
+              refunds:
+                description: |-
+                  Refunds are the money returned to the customer from the invoice's
+                  payments, oldest first, whether or not a credit note was issued with
+                  them.
+                items:
+                  description: |-
+                    InvoiceRefund is money returned to the customer from one of the
+                    invoice's payments.
+                  properties:
+                    amount:
+                      description: Amount is what was returned, as a decimal string.
+                      pattern: ^[0-9]+(\.[0-9]+)?$
+                      type: string
+                    creditNoteId:
+                      description: |-
+                        CreditNoteID is the id, in creditNotes, of the credit note the refund
+                        was issued with. Unset for a refund made on its own, which leaves the
+                        invoice as charged: the ledger then takes the refund off what the
+                        invoice charged, as a credit note would have.
+                      maxLength: 253
+                      type: string
+                    id:
+                      description: ID is the provider's identifier for the refund.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    paymentId:
+                      description: |-
+                        PaymentID is the id, in payments, of the payment it returns money
+                        from. Unset for a refund made outside the provider.
+                      maxLength: 253
+                      type: string
+                    reason:
+                      description: Reason is why the money was returned.
+                      enum:
+                      - Duplicate
+                      - Fraudulent
+                      - OrderChange
+                      - ProductUnsatisfactory
+                      - RequestedByCustomer
+                      - Other
+                      type: string
+                    status:
+                      description: Status is Succeeded, Pending, Failed or Canceled.
+                      enum:
+                      - Succeeded
+                      - Pending
+                      - Failed
+                      - Canceled
+                      type: string
+                    time:
+                      description: Time is when the refund reached its status.
+                      format: date-time
+                      type: string
+                  required:
+                  - amount
+                  - id
+                  - status
+                  - time
+                  type: object
+                maxItems: 50
+                type: array
+                x-kubernetes-list-map-keys:
+                - id
+                x-kubernetes-list-type: map
               startingBalance:
                 description: |-
                   StartingBalance is the account's balance the provider carried onto

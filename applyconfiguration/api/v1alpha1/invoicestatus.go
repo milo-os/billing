@@ -83,6 +83,18 @@ type InvoiceStatusApplyConfiguration struct {
 	// later succeeds goes from Failed to Succeeded. AmountPaid is the
 	// provider's total of the ones that succeeded.
 	Payments []InvoicePaymentApplyConfiguration `json:"payments,omitempty"`
+	// CreditNotes are the credit notes issued against the invoice, oldest
+	// first. A credit note reduces what the invoice charged: before it's
+	// paid, by lowering amountDue; after, by refunding the customer or
+	// crediting their balance.
+	CreditNotes []InvoiceCreditNoteApplyConfiguration `json:"creditNotes,omitempty"`
+	// Refunds are the money returned to the customer from the invoice's
+	// payments, oldest first, whether or not a credit note was issued with
+	// them.
+	Refunds []InvoiceRefundApplyConfiguration `json:"refunds,omitempty"`
+	// Disputes are the chargebacks and inquiries the customer's bank opened
+	// against the invoice's payments, oldest first.
+	Disputes []InvoiceDisputeApplyConfiguration `json:"disputes,omitempty"`
 	// Conditions represent the latest available observations of the
 	// invoice's state. See InvoiceConditionReady.
 	Conditions []metav1.ConditionApplyConfiguration `json:"conditions,omitempty"`
@@ -268,6 +280,45 @@ func (b *InvoiceStatusApplyConfiguration) WithPayments(values ...*InvoicePayment
 			panic("nil value passed to WithPayments")
 		}
 		b.Payments = append(b.Payments, *values[i])
+	}
+	return b
+}
+
+// WithCreditNotes adds the given value to the CreditNotes field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the CreditNotes field.
+func (b *InvoiceStatusApplyConfiguration) WithCreditNotes(values ...*InvoiceCreditNoteApplyConfiguration) *InvoiceStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithCreditNotes")
+		}
+		b.CreditNotes = append(b.CreditNotes, *values[i])
+	}
+	return b
+}
+
+// WithRefunds adds the given value to the Refunds field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Refunds field.
+func (b *InvoiceStatusApplyConfiguration) WithRefunds(values ...*InvoiceRefundApplyConfiguration) *InvoiceStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithRefunds")
+		}
+		b.Refunds = append(b.Refunds, *values[i])
+	}
+	return b
+}
+
+// WithDisputes adds the given value to the Disputes field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Disputes field.
+func (b *InvoiceStatusApplyConfiguration) WithDisputes(values ...*InvoiceDisputeApplyConfiguration) *InvoiceStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithDisputes")
+		}
+		b.Disputes = append(b.Disputes, *values[i])
 	}
 	return b
 }

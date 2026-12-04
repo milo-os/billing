@@ -155,16 +155,22 @@ func TestSchemeRoundTrip_BillingAccountLedger(t *testing.T) {
 			Currency:       "USD",
 			OpeningBalance: "0.00",
 			Balance:        "2027.57",
-			Totals:         LedgerTotals{Invoiced: "7027.57", Paid: "5000.00", Credited: "0.00", Voided: "0.00"},
+			CustomerBalance: "-25.00",
+			Totals:         LedgerTotals{Invoiced: "7027.57", Paid: "5000.00", Credited: "0.00", Voided: "0.00", Adjusted: "-25.00"},
+			Aging:          LedgerAging{Current: "2027.57", Overdue1To30: "0.00"},
 			Entries: []LedgerEntry{
 				{
 					Time: now, Type: LedgerEntryInvoice, Amount: "7027.57", Balance: "7027.57",
-					InvoiceRef: LedgerInvoiceRef{Name: "main-2026-09", Number: "1042-0002"},
+					InvoiceRef: &LedgerInvoiceRef{Name: "main-2026-09", Number: "1042-0002"},
 				},
 				{
 					Time: now, Type: LedgerEntryPayment, Amount: "-5000.00", Balance: "2027.57",
-					InvoiceRef: LedgerInvoiceRef{Name: "main-2026-09", Number: "1042-0002"},
-					Payment:    &LedgerPayment{ID: "pay_1", MethodType: "Card", Brand: "visa", Last4: "4242"},
+					InvoiceRef: &LedgerInvoiceRef{Name: "main-2026-09", Number: "1042-0002"},
+					Payment:    &LedgerPayment{ID: "pay_1", MethodType: "BankTransfer", Reference: "ACME 1042-0002"},
+				},
+				{
+					Time: now, Type: LedgerEntryBalanceAdjustment, Amount: "-25.00", Balance: "2002.57",
+					Source: &LedgerSource{ID: "cbtxn_1", Description: "Goodwill credit"},
 				},
 			},
 			Truncated:       true,

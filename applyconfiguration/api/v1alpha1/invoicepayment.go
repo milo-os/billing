@@ -33,6 +33,11 @@ type InvoicePaymentApplyConfiguration struct {
 	// FailureReason is why a Failed payment failed, as a DeclineReason
 	// (e.g. "InsufficientFunds").
 	FailureReason *apiv1alpha1.DeclineReason `json:"failureReason,omitempty"`
+	// Reference is what the payer quoted with the payment, so it can be
+	// matched to a bank statement: a bank transfer's remittance reference,
+	// or the reference given when a payment made outside the provider was
+	// recorded. Unset for a card or debit, or when none was given.
+	Reference *string `json:"reference,omitempty"`
 }
 
 // InvoicePaymentApplyConfiguration constructs a declarative configuration of the InvoicePayment type for use with
@@ -86,5 +91,13 @@ func (b *InvoicePaymentApplyConfiguration) WithMethod(value *InvoicePaymentMetho
 // If called multiple times, the FailureReason field is set to the value of the last call.
 func (b *InvoicePaymentApplyConfiguration) WithFailureReason(value apiv1alpha1.DeclineReason) *InvoicePaymentApplyConfiguration {
 	b.FailureReason = &value
+	return b
+}
+
+// WithReference sets the Reference field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Reference field is set to the value of the last call.
+func (b *InvoicePaymentApplyConfiguration) WithReference(value string) *InvoicePaymentApplyConfiguration {
+	b.Reference = &value
 	return b
 }

@@ -27,9 +27,11 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountLedgerList":    schema_billing_api_usage_v1alpha1_BillingAccountLedgerList(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountLedgerStatus":  schema_billing_api_usage_v1alpha1_BillingAccountLedgerStatus(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountReference":     schema_billing_api_usage_v1alpha1_BillingAccountReference(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.LedgerAging":                 schema_billing_api_usage_v1alpha1_LedgerAging(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.LedgerEntry":                 schema_billing_api_usage_v1alpha1_LedgerEntry(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.LedgerInvoiceRef":            schema_billing_api_usage_v1alpha1_LedgerInvoiceRef(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.LedgerPayment":               schema_billing_api_usage_v1alpha1_LedgerPayment(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.LedgerSource":                schema_billing_api_usage_v1alpha1_LedgerSource(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.LedgerTotals":                schema_billing_api_usage_v1alpha1_LedgerTotals(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.MeterUsage":                  schema_billing_api_usage_v1alpha1_MeterUsage(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.UsageGrouping":               schema_billing_api_usage_v1alpha1_UsageGrouping(ref),
@@ -395,7 +397,7 @@ func schema_billing_api_usage_v1alpha1_BillingAccountLedger(ref common.Reference
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "BillingAccountLedger lists what changed a BillingAccount's balance, in date order, with the balance after each change: invoices issued, payments collected, credit applied, and invoices voided or written off.\n\nA BillingAccountLedger is a read-only, non-persisted virtual resource served live by the usage aggregated API server (usage.billing.miloapis.com/v1alpha1). It is read via GET or LIST in the billing account's namespace, using the billing account name as the resource name.\n\nIt's worked out from the account's Invoices and nothing else, so it can't say something they don't. Events that move no money, such as a failed payment or a reminder, aren't entries.",
+				Description: "BillingAccountLedger lists what changed a BillingAccount's balance, in date order, with the balance after each change: invoices issued, payments collected, credit applied, credit notes, refunds, chargebacks, changes to the customer's balance, and invoices voided or written off.\n\nA BillingAccountLedger is a read-only, non-persisted virtual resource served live by the usage aggregated API server (usage.billing.miloapis.com/v1alpha1). It is read via GET or LIST in the billing account's namespace, using the billing account name as the resource name.\n\nIt's worked out from the account's Invoices and the changes the provider made to the customer's balance, so it can't say something they don't. Events that move no money, such as a failed payment or a reminder, aren't entries.",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"kind": {
@@ -485,7 +487,7 @@ func schema_billing_api_usage_v1alpha1_BillingAccountLedgerStatus(ref common.Ref
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "BillingAccountLedgerStatus carries an account's ledger. Amounts are decimal strings in Currency, all written with the same number of decimal places: as many as the most precise amount on the account's invoices (two for USD, three for KWD, none for JPY). Nothing is rounded, so the entries' amounts add up to the balances exactly as written.",
+				Description: "BillingAccountLedgerStatus carries an account's ledger. Amounts are decimal strings in Currency, all written with the same number of decimal places: as many as the most precise amount the ledger is worked out from (two for USD, three for KWD, none for JPY). Nothing is rounded, so the entries' amounts add up to the balances exactly as written.",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"retrievedAt": {
@@ -511,8 +513,15 @@ func schema_billing_api_usage_v1alpha1_BillingAccountLedgerStatus(ref common.Ref
 					},
 					"balance": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Balance is what the account owes now: OpeningBalance plus every entry's amount.",
+							Description: "Balance is what the account owes now: OpeningBalance plus every entry's amount. Negative when the account is in credit.",
 							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"customerBalance": {
+						SchemaProps: spec.SchemaProps{
+							Description: "CustomerBalance is the balance the provider holds for the customer outside any invoice, which it carries onto their next invoice: positive for what they owe, negative for credit. Unset when the provider didn't report it.",
 							Type:        []string{"string"},
 							Format:      "",
 						},
@@ -522,6 +531,13 @@ func schema_billing_api_usage_v1alpha1_BillingAccountLedgerStatus(ref common.Ref
 							Description: "Totals add up the entries in Entries by kind.",
 							Default:     map[string]interface{}{},
 							Ref:         ref("go.miloapis.com/billing/api/usage/v1alpha1.LedgerTotals"),
+						},
+					},
+					"aging": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Aging splits what's owed on the account's Open and PastDue invoices by how long it's been overdue.",
+							Default:     map[string]interface{}{},
+							Ref:         ref("go.miloapis.com/billing/api/usage/v1alpha1.LedgerAging"),
 						},
 					},
 					"entries": {
@@ -552,17 +568,17 @@ func schema_billing_api_usage_v1alpha1_BillingAccountLedgerStatus(ref common.Ref
 					},
 					"balanceMismatch": {
 						SchemaProps: spec.SchemaProps{
-							Description: "BalanceMismatch is how far Balance is from the sum of amountDue over the account's Open and PastDue invoices, as a signed decimal string: Balance less that sum. Unset when they agree, which they should. A value here means an invoice's amounts don't add up to its amountDue, such as a refund or a credit note the ledger doesn't know about.",
+							Description: "BalanceMismatch is how far Balance is from what the account should owe, as a signed decimal string: Balance less the sum of amountDue over the account's Open and PastDue invoices, the customer balance, and the amounts under open chargebacks. Unset when they agree, which they should. A value here means the provider reported something the ledger can't account for.",
 							Type:        []string{"string"},
 							Format:      "",
 						},
 					},
 				},
-				Required: []string{"retrievedAt", "openingBalance", "balance", "totals"},
+				Required: []string{"retrievedAt", "openingBalance", "balance", "totals", "aging"},
 			},
 		},
 		Dependencies: []string{
-			"go.miloapis.com/billing/api/usage/v1alpha1.LedgerEntry", "go.miloapis.com/billing/api/usage/v1alpha1.LedgerTotals", v1.Time{}.OpenAPIModelName()},
+			"go.miloapis.com/billing/api/usage/v1alpha1.LedgerAging", "go.miloapis.com/billing/api/usage/v1alpha1.LedgerEntry", "go.miloapis.com/billing/api/usage/v1alpha1.LedgerTotals", v1.Time{}.OpenAPIModelName()},
 	}
 }
 
@@ -595,6 +611,60 @@ func schema_billing_api_usage_v1alpha1_BillingAccountReference(ref common.Refere
 	}
 }
 
+func schema_billing_api_usage_v1alpha1_LedgerAging(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "LedgerAging splits what's owed on open invoices by how many whole days past their due date they are, as of RetrievedAt: an invoice due a few hours ago is in Overdue1To30, and one due exactly 30 days and some hours ago is too. Each is a decimal string. An invoice with no due date counts as Current.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"current": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Current is owed on invoices that aren't due yet.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"overdue1To30": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Overdue1To30 is owed on invoices 1 to 30 days overdue.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"overdue31To60": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Overdue31To60 is owed on invoices 31 to 60 days overdue.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"overdue61To90": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Overdue61To90 is owed on invoices 61 to 90 days overdue.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"overdueOver90": {
+						SchemaProps: spec.SchemaProps{
+							Description: "OverdueOver90 is owed on invoices more than 90 days overdue.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"current", "overdue1To30", "overdue31To60", "overdue61To90", "overdueOver90"},
+			},
+		},
+	}
+}
+
 func schema_billing_api_usage_v1alpha1_LedgerEntry(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -610,7 +680,7 @@ func schema_billing_api_usage_v1alpha1_LedgerEntry(ref common.ReferenceCallback)
 					},
 					"type": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Type is Invoice, Payment, Credit, Void or WriteOff.",
+							Description: "Type is what it records: see LedgerEntryType.",
 							Default:     "",
 							Type:        []string{"string"},
 							Format:      "",
@@ -634,9 +704,14 @@ func schema_billing_api_usage_v1alpha1_LedgerEntry(ref common.ReferenceCallback)
 					},
 					"invoiceRef": {
 						SchemaProps: spec.SchemaProps{
-							Description: "InvoiceRef names the invoice the entry belongs to.",
-							Default:     map[string]interface{}{},
+							Description: "InvoiceRef names the invoice the entry belongs to. Unset for a change to the customer's balance that isn't tied to one.",
 							Ref:         ref("go.miloapis.com/billing/api/usage/v1alpha1.LedgerInvoiceRef"),
+						},
+					},
+					"dueDate": {
+						SchemaProps: spec.SchemaProps{
+							Description: "DueDate is when an Invoice entry's invoice is due.",
+							Ref:         ref(v1.Time{}.OpenAPIModelName()),
 						},
 					},
 					"payment": {
@@ -645,12 +720,18 @@ func schema_billing_api_usage_v1alpha1_LedgerEntry(ref common.ReferenceCallback)
 							Ref:         ref("go.miloapis.com/billing/api/usage/v1alpha1.LedgerPayment"),
 						},
 					},
+					"source": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Source names the credit note, refund, chargeback or balance change behind the entry.",
+							Ref:         ref("go.miloapis.com/billing/api/usage/v1alpha1.LedgerSource"),
+						},
+					},
 				},
-				Required: []string{"time", "type", "amount", "balance", "invoiceRef"},
+				Required: []string{"time", "type", "amount", "balance"},
 			},
 		},
 		Dependencies: []string{
-			"go.miloapis.com/billing/api/usage/v1alpha1.LedgerInvoiceRef", "go.miloapis.com/billing/api/usage/v1alpha1.LedgerPayment", v1.Time{}.OpenAPIModelName()},
+			"go.miloapis.com/billing/api/usage/v1alpha1.LedgerInvoiceRef", "go.miloapis.com/billing/api/usage/v1alpha1.LedgerPayment", "go.miloapis.com/billing/api/usage/v1alpha1.LedgerSource", v1.Time{}.OpenAPIModelName()},
 	}
 }
 
@@ -725,6 +806,61 @@ func schema_billing_api_usage_v1alpha1_LedgerPayment(ref common.ReferenceCallbac
 							Format:      "",
 						},
 					},
+					"reference": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Reference is what the payer quoted with the payment, such as a bank transfer's remittance reference.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func schema_billing_api_usage_v1alpha1_LedgerSource(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "LedgerSource is the provider's record behind an entry that isn't an invoice or a payment.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"id": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ID is the provider's identifier for it: the credit note, refund, dispute or balance change.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"number": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Number is a credit note's number as the customer sees it.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"reason": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Reason is why it happened, such as a credit note's or refund's reason, or a chargeback's reason as the provider gives it.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"description": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Description is the note given with it: a credit note's memo, or the description staff gave a balance change.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"paymentId": {
+						SchemaProps: spec.SchemaProps{
+							Description: "PaymentID is the payment a refund or chargeback is against.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
 				},
 			},
 		},
@@ -735,7 +871,7 @@ func schema_billing_api_usage_v1alpha1_LedgerTotals(ref common.ReferenceCallback
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "LedgerTotals add up a ledger's entries by kind. Each is positive.",
+				Description: "LedgerTotals add up a ledger's entries by kind. Each is positive except Adjusted.",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"invoiced": {
@@ -748,7 +884,7 @@ func schema_billing_api_usage_v1alpha1_LedgerTotals(ref common.ReferenceCallback
 					},
 					"paid": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Paid is the sum of the Payment entries.",
+							Description: "Paid is the sum of the Payment and Overpayment entries: all the money collected.",
 							Default:     "",
 							Type:        []string{"string"},
 							Format:      "",
@@ -762,16 +898,48 @@ func schema_billing_api_usage_v1alpha1_LedgerTotals(ref common.ReferenceCallback
 							Format:      "",
 						},
 					},
+					"creditNotes": {
+						SchemaProps: spec.SchemaProps{
+							Description: "CreditNotes is what credit notes took off invoices: the CreditNote and RefundCredit entries, less the CreditNoteVoid entries.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"refunded": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Refunded is the sum of the Refund entries.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"disputed": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Disputed is what chargebacks took back and didn't return: the Dispute entries less the DisputeWon entries. A lost chargeback stays in it, and is also in Voided.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
 					"voided": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Voided is the sum of the Void and WriteOff entries.",
+							Description: "Voided is the sum of the Void, WriteOff and DisputeLost entries.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"adjusted": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Adjusted is the sum of the BalanceAdjustment entries, signed: positive when staff added more than they credited.",
 							Default:     "",
 							Type:        []string{"string"},
 							Format:      "",
 						},
 					},
 				},
-				Required: []string{"invoiced", "paid", "credited", "voided"},
+				Required: []string{"invoiced", "paid", "credited", "creditNotes", "refunded", "disputed", "voided", "adjusted"},
 			},
 		},
 	}
