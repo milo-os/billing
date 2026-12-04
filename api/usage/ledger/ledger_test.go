@@ -4,6 +4,7 @@ package ledger
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -140,8 +141,89 @@ Dec 1 Invoice 1042-0006 8341.80 -> 15196.02
 
 func TestBuild_Empty(t *testing.T) {
 	got := Build(nil, now)
-	if got.Entries != nil || got.Balance != "0.00" || got.OpeningBalance != "0.00" || got.BalanceMismatch != "" {
+	if got.Entries != nil || got.Balance != "0" || got.OpeningBalance != "0" || got.BalanceMismatch != "" {
 		t.Errorf("empty ledger: %+v", got)
+	}
+}
+
+// Amounts keep the precision the invoices are written in, so a currency
+// with three decimal places isn't rounded to two: the entries a reader adds
+// up come to the balance, and a small mismatch isn't reported as zero.
+func TestBuild_ThreeDecimalCurrency(t *testing.T) {
+	kwd := func(inv billingv1alpha1.Invoice) billingv1alpha1.Invoice {
+		inv.Status.CurrencyCode = "KWD"
+		return inv
+	}
+	invoices := []billingv1alpha1.Invoice{
+		kwd(invoice("ba-a", "1-0001", billingv1alpha1.InvoicePhaseOpen, day(time.October, 1), "0.004", "0", "0.004")),
+		kwd(invoice("ba-b", "1-0002", billingv1alpha1.InvoicePhaseOpen, day(time.October, 2), "0.004", "0", "0.004")),
+		kwd(invoice("ba-c", "1-0003", billingv1alpha1.InvoicePhasePaid, day(time.October, 3), "12.345", "12.340", "0",
+			credited("0.005"),
+			paidBy("pay_1", day(time.October, 4), "12.340", billingv1alpha1.InvoicePaymentMethodBankTransfer))),
+		kwd(invoice("ba-d", "1-0004", billingv1alpha1.InvoicePhaseVoid, day(time.October, 5), "1.001", "0", "0",
+			voided(day(time.October, 6), billingv1alpha1.InvoiceVoidReasonVoided))),
+		// Paid, but only part of it is accounted for: 0.001 is missing.
+		kwd(invoice("ba-e", "1-0005", billingv1alpha1.InvoicePhasePaid, day(time.October, 7), "0.010", "0.009", "0",
+			paidBy("pay_2", day(time.October, 8), "0.009", billingv1alpha1.InvoicePaymentMethodCard))),
+	}
+
+	got := Build(invoices, now)
+
+	want := `Oct 1 Invoice 1-0001 0.004 -> 0.004
+Oct 2 Invoice 1-0002 0.004 -> 0.008
+Oct 3 Invoice 1-0003 12.345 -> 12.353
+Oct 3 Credit 1-0003 -0.005 -> 12.348
+Oct 4 Payment 1-0003 -12.340 -> 0.008 BankTransfer
+Oct 5 Invoice 1-0004 1.001 -> 1.009
+Oct 6 Void 1-0004 -1.001 -> 0.008
+Oct 7 Invoice 1-0005 0.010 -> 0.018
+Oct 8 Payment 1-0005 -0.009 -> 0.009 Card
+`
+	if diff := lines(got); diff != want {
+		t.Errorf("entries:\n%s\nwant:\n%s", diff, want)
+	}
+	if got.OpeningBalance != "0.000" || got.Balance != "0.009" {
+		t.Errorf("opening %s, balance %s; want 0.000 and 0.009", got.OpeningBalance, got.Balance)
+	}
+	wantTotals := usagev1alpha1.LedgerTotals{Invoiced: "13.364", Paid: "12.349", Credited: "0.005", Voided: "1.001"}
+	if got.Totals != wantTotals {
+		t.Errorf("totals %+v, want %+v", got.Totals, wantTotals)
+	}
+	// 0.008 is due on the two open invoices, so the balance is 0.001 over.
+	if got.BalanceMismatch != "0.001" {
+		t.Errorf("balance mismatch %q, want 0.001", got.BalanceMismatch)
+	}
+
+	// The entries add up to the balance as written, with no rounding.
+	sum := new(big.Rat)
+	for _, e := range got.Entries {
+		amount, ok := new(big.Rat).SetString(e.Amount)
+		if !ok {
+			t.Fatalf("entry amount %q isn't a decimal", e.Amount)
+		}
+		sum.Add(sum, amount)
+		if sum.FloatString(3) != e.Balance {
+			t.Errorf("entries add up to %s after %s %s, but its balance says %s", sum.FloatString(3), e.Type, e.InvoiceRef.Number, e.Balance)
+		}
+	}
+}
+
+// A currency without decimal places is written without any, and an amount
+// written with fewer places than the others is padded to match them.
+func TestBuild_KeepsInvoicePrecision(t *testing.T) {
+	jpy := invoice("ba-a", "1-0001", billingv1alpha1.InvoicePhaseOpen, day(time.October, 1), "1500", "0", "1500")
+	jpy.Status.CurrencyCode = "JPY"
+	got := Build([]billingv1alpha1.Invoice{jpy}, now)
+	if got.Entries[0].Amount != "1500" || got.Balance != "1500" || got.OpeningBalance != "0" || got.Totals.Paid != "0" {
+		t.Errorf("zero-decimal ledger: %+v", got)
+	}
+
+	// The provider writes a paid invoice's amountDue as "0".
+	usd := invoice("ba-b", "1-0002", billingv1alpha1.InvoicePhasePaid, day(time.October, 1), "10.50", "10.50", "0",
+		paidBy("pay_1", day(time.October, 2), "10.5", billingv1alpha1.InvoicePaymentMethodCard))
+	got = Build([]billingv1alpha1.Invoice{usd}, now)
+	if got.Entries[1].Amount != "-10.50" || got.Balance != "0.00" {
+		t.Errorf("mixed precision: payment %s, balance %s; want -10.50 and 0.00", got.Entries[1].Amount, got.Balance)
 	}
 }
 
@@ -151,7 +233,7 @@ func TestBuild_SkipsUnissued(t *testing.T) {
 	draft := billingv1alpha1.Invoice{ObjectMeta: metav1.ObjectMeta{Name: "ba-2026-12"}}
 	draft.Status.Total = "120.00"
 	got := Build([]billingv1alpha1.Invoice{draft}, now)
-	if len(got.Entries) != 0 || got.Balance != "0.00" {
+	if len(got.Entries) != 0 || got.Balance != "0" {
 		t.Errorf("unissued invoice counted: %+v", got)
 	}
 }

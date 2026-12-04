@@ -485,7 +485,7 @@ func schema_billing_api_usage_v1alpha1_BillingAccountLedgerStatus(ref common.Ref
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "BillingAccountLedgerStatus carries an account's ledger. Amounts are decimal strings in Currency.",
+				Description: "BillingAccountLedgerStatus carries an account's ledger. Amounts are decimal strings in Currency, all written with the same number of decimal places: as many as the most precise amount on the account's invoices (two for USD, three for KWD, none for JPY). Nothing is rounded, so the entries' amounts add up to the balances exactly as written.",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"retrievedAt": {
@@ -503,7 +503,7 @@ func schema_billing_api_usage_v1alpha1_BillingAccountLedgerStatus(ref common.Ref
 					},
 					"openingBalance": {
 						SchemaProps: spec.SchemaProps{
-							Description: "OpeningBalance is what the account owed before the first entry in Entries: \"0.00\" unless Truncated, when it's the sum of the entries left out.",
+							Description: "OpeningBalance is what the account owed before the first entry in Entries: zero unless Truncated, when it's the sum of the entries left out.",
 							Default:     "",
 							Type:        []string{"string"},
 							Format:      "",

@@ -8,6 +8,7 @@ package ledger
 import (
 	"math/big"
 	"sort"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -19,9 +20,6 @@ import (
 // MaxEntries is the most entries a ledger returns. An account with more
 // gets its newest, and an opening balance that carries the rest.
 const MaxEntries = 1000
-
-// decimals is how many decimal places amounts are written with.
-const decimals = 2
 
 // Build works out the ledger of the billing account the invoices belong to,
 // as of now. The invoices must all be the account's; Build doesn't filter
@@ -35,7 +33,12 @@ const decimals = 2
 //
 // Invoices from before providers reported payments have none listed: for
 // those, amountPaid is taken as one payment at paidAt.
+//
+// Amounts keep the invoices' precision and are never rounded: see places.
 func Build(invoices []billingv1alpha1.Invoice, now time.Time) usagev1alpha1.BillingAccountLedgerStatus {
+	decimals := places(invoices)
+	write := func(r *big.Rat) string { return r.FloatString(decimals) }
+
 	var entries []entry
 	owed := new(big.Rat)
 	currency := ""
@@ -98,8 +101,8 @@ func Build(invoices []billingv1alpha1.Invoice, now time.Time) usagev1alpha1.Bill
 		status.Entries = append(status.Entries, usagev1alpha1.LedgerEntry{
 			Time:       metav1.NewTime(e.time),
 			Type:       e.kind,
-			Amount:     format(e.amount),
-			Balance:    format(balance),
+			Amount:     write(e.amount),
+			Balance:    write(balance),
 			InvoiceRef: e.ref,
 			Payment:    e.payment,
 		})
@@ -108,16 +111,16 @@ func Build(invoices []billingv1alpha1.Invoice, now time.Time) usagev1alpha1.Bill
 		status.Entries = nil
 	}
 
-	status.OpeningBalance = format(opening)
-	status.Balance = format(balance)
+	status.OpeningBalance = write(opening)
+	status.Balance = write(balance)
 	status.Totals = usagev1alpha1.LedgerTotals{
-		Invoiced: format(invoiced),
-		Paid:     format(paid),
-		Credited: format(credited),
-		Voided:   format(voided),
+		Invoiced: write(invoiced),
+		Paid:     write(paid),
+		Credited: write(credited),
+		Voided:   write(voided),
 	}
 	if diff := new(big.Rat).Sub(balance, owed); diff.Sign() != 0 {
-		status.BalanceMismatch = format(diff)
+		status.BalanceMismatch = write(diff)
 	}
 	return status
 }
@@ -274,6 +277,33 @@ func parse(amount string) *big.Rat {
 	return r
 }
 
-func format(r *big.Rat) string {
-	return r.FloatString(decimals)
+// places is how many decimal places the ledger's amounts are written with:
+// as many as the most precise amount on the account's issued invoices. A
+// provider writes an invoice's amounts in its currency's precision (two
+// places for USD, three for KWD, none for JPY), so the ledger keeps that
+// precision instead of assuming one. Every amount in the ledger is a sum or
+// difference of those amounts, so none of them is rounded, and what a
+// reader adds up from the entries is the balance.
+func places(invoices []billingv1alpha1.Invoice) int {
+	n := 0
+	for i := range invoices {
+		inv := &invoices[i]
+		if !issued(inv) {
+			continue
+		}
+		s := &inv.Status
+		n = max(n, scale(s.Total), scale(s.AmountPaid), scale(s.AmountDue), scale(s.CreditsApplied))
+		for _, p := range s.Payments {
+			n = max(n, scale(p.Amount))
+		}
+	}
+	return n
+}
+
+// scale is how many decimal places a decimal string is written with.
+func scale(amount string) int {
+	if i := strings.IndexByte(amount, '.'); i >= 0 {
+		return len(amount) - i - 1
+	}
+	return 0
 }

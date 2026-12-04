@@ -65,7 +65,10 @@ type BillingAccountLedgerList struct {
 }
 
 // BillingAccountLedgerStatus carries an account's ledger. Amounts are
-// decimal strings in Currency.
+// decimal strings in Currency, all written with the same number of decimal
+// places: as many as the most precise amount on the account's invoices
+// (two for USD, three for KWD, none for JPY). Nothing is rounded, so the
+// entries' amounts add up to the balances exactly as written.
 type BillingAccountLedgerStatus struct {
 	// RetrievedAt is when the ledger was worked out.
 	//
@@ -79,8 +82,8 @@ type BillingAccountLedgerStatus struct {
 	Currency string `json:"currency,omitempty"`
 
 	// OpeningBalance is what the account owed before the first entry in
-	// Entries: "0.00" unless Truncated, when it's the sum of the entries
-	// left out.
+	// Entries: zero unless Truncated, when it's the sum of the entries left
+	// out.
 	//
 	// +required
 	OpeningBalance string `json:"openingBalance"`

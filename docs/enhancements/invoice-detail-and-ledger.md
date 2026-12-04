@@ -213,6 +213,13 @@ Entries are oldest first. `amount` is signed: positive adds to what the
 account owes, negative takes from it. `balance` is what the account owed
 after the entry.
 
+Amounts keep the invoices' precision. A provider writes an invoice's
+amounts in its currency's precision, so the ledger writes every amount with
+as many decimal places as the most precise amount on the account's
+invoices: two for USD, three for KWD, none for JPY. Nothing is rounded, so
+the entries add up to the balance exactly as written, and a mismatch is
+never shown as zero.
+
 The entries come from the account's `Invoice` objects and nothing else:
 
 | Entry | From | Time | Amount |
@@ -291,14 +298,16 @@ line sources.
 ## Testing
 
 - billing: round-trip tests for the new types; the contract status test
-  covers fee tax.
+  covers fee tax. Table tests for the ledger, including a void after a
+  part payment, credit applied, legacy invoices without payments,
+  truncation, the balance check, and currencies with three decimal places
+  and with none.
 - stripe-provider: `StripeInvoice` status from recorded Stripe invoices
   with one payment, a failed then a succeeded payment, a part payment, an
   out-of-band payment, and tax that is charged, reverse-charged and not
   collected.
-- openmeter-provider: table tests for the ledger, including a void after a
-  part payment, an invoice covered by credit, legacy invoices without
-  payments, truncation, and the balance check.
+- openmeter-provider: the projection into `Invoice`, and that the served
+  ledger is `Build` over the account's invoices and no one else's.
 - Staging: issue a staff charge to a card account and to an account on
   terms, pay one in two parts, void one, and compare the ledger with the
   Stripe dashboard.
