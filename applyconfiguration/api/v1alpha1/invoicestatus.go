@@ -46,6 +46,41 @@ type InvoiceStatusApplyConfiguration struct {
 	// DocumentUri is a provider-hosted link to the human-readable
 	// invoice document (PDF or HTML).
 	DocumentURI *string `json:"documentUri,omitempty"`
+	// IssuedAt is when the provider issued the invoice: finalized it, gave
+	// it its number, and charged or sent it. Unset on an invoice projected
+	// before the provider reported it.
+	IssuedAt *v1.Time `json:"issuedAt,omitempty"`
+	// VoidedAt is when the invoice was voided or written off. Set with
+	// voidReason, on an invoice whose phase is Void.
+	VoidedAt *v1.Time `json:"voidedAt,omitempty"`
+	// VoidReason says why a Void invoice is no longer collectible: Voided
+	// for one that was cancelled, Uncollectible for one written off as bad
+	// debt.
+	VoidReason *apiv1alpha1.InvoiceVoidReason `json:"voidReason,omitempty"`
+	// Subtotal is the sum of the lines before discounts and tax, as a
+	// decimal string.
+	Subtotal *string `json:"subtotal,omitempty"`
+	// Discount is the sum of the discounts on the lines, as a decimal
+	// string.
+	Discount *string `json:"discount,omitempty"`
+	// Tax is the tax charged on the invoice, as a decimal string: total is
+	// subtotal, less discount, plus tax. Unset when the provider didn't
+	// work out tax. Taxes breaks it down.
+	Tax *string `json:"tax,omitempty"`
+	// StartingBalance is the account's balance the provider carried onto
+	// the invoice, as a decimal string: positive for what the customer
+	// already owed, negative for credit. Unset when there was none.
+	StartingBalance *string `json:"startingBalance,omitempty"`
+	// Lines are the charges on the invoice, in the invoice's order. Empty
+	// when the provider didn't report them.
+	Lines []InvoiceLineApplyConfiguration `json:"lines,omitempty"`
+	// Taxes break tax down by what was charged and where. An entry with a
+	// zero amount says why nothing was charged.
+	Taxes []InvoiceTaxApplyConfiguration `json:"taxes,omitempty"`
+	// Payments are the attempts to pay the invoice, oldest first: the ones
+	// that succeeded, failed, are pending or were canceled. AmountPaid is
+	// the provider's total of the ones that succeeded.
+	Payments []InvoicePaymentApplyConfiguration `json:"payments,omitempty"`
 	// Conditions represent the latest available observations of the
 	// invoice's state. See InvoiceConditionReady.
 	Conditions []metav1.ConditionApplyConfiguration `json:"conditions,omitempty"`
@@ -137,6 +172,101 @@ func (b *InvoiceStatusApplyConfiguration) WithNumber(value string) *InvoiceStatu
 // If called multiple times, the DocumentURI field is set to the value of the last call.
 func (b *InvoiceStatusApplyConfiguration) WithDocumentURI(value string) *InvoiceStatusApplyConfiguration {
 	b.DocumentURI = &value
+	return b
+}
+
+// WithIssuedAt sets the IssuedAt field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the IssuedAt field is set to the value of the last call.
+func (b *InvoiceStatusApplyConfiguration) WithIssuedAt(value v1.Time) *InvoiceStatusApplyConfiguration {
+	b.IssuedAt = &value
+	return b
+}
+
+// WithVoidedAt sets the VoidedAt field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the VoidedAt field is set to the value of the last call.
+func (b *InvoiceStatusApplyConfiguration) WithVoidedAt(value v1.Time) *InvoiceStatusApplyConfiguration {
+	b.VoidedAt = &value
+	return b
+}
+
+// WithVoidReason sets the VoidReason field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the VoidReason field is set to the value of the last call.
+func (b *InvoiceStatusApplyConfiguration) WithVoidReason(value apiv1alpha1.InvoiceVoidReason) *InvoiceStatusApplyConfiguration {
+	b.VoidReason = &value
+	return b
+}
+
+// WithSubtotal sets the Subtotal field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Subtotal field is set to the value of the last call.
+func (b *InvoiceStatusApplyConfiguration) WithSubtotal(value string) *InvoiceStatusApplyConfiguration {
+	b.Subtotal = &value
+	return b
+}
+
+// WithDiscount sets the Discount field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Discount field is set to the value of the last call.
+func (b *InvoiceStatusApplyConfiguration) WithDiscount(value string) *InvoiceStatusApplyConfiguration {
+	b.Discount = &value
+	return b
+}
+
+// WithTax sets the Tax field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Tax field is set to the value of the last call.
+func (b *InvoiceStatusApplyConfiguration) WithTax(value string) *InvoiceStatusApplyConfiguration {
+	b.Tax = &value
+	return b
+}
+
+// WithStartingBalance sets the StartingBalance field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the StartingBalance field is set to the value of the last call.
+func (b *InvoiceStatusApplyConfiguration) WithStartingBalance(value string) *InvoiceStatusApplyConfiguration {
+	b.StartingBalance = &value
+	return b
+}
+
+// WithLines adds the given value to the Lines field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Lines field.
+func (b *InvoiceStatusApplyConfiguration) WithLines(values ...*InvoiceLineApplyConfiguration) *InvoiceStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithLines")
+		}
+		b.Lines = append(b.Lines, *values[i])
+	}
+	return b
+}
+
+// WithTaxes adds the given value to the Taxes field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Taxes field.
+func (b *InvoiceStatusApplyConfiguration) WithTaxes(values ...*InvoiceTaxApplyConfiguration) *InvoiceStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithTaxes")
+		}
+		b.Taxes = append(b.Taxes, *values[i])
+	}
+	return b
+}
+
+// WithPayments adds the given value to the Payments field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Payments field.
+func (b *InvoiceStatusApplyConfiguration) WithPayments(values ...*InvoicePaymentApplyConfiguration) *InvoiceStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithPayments")
+		}
+		b.Payments = append(b.Payments, *values[i])
+	}
 	return b
 }
 

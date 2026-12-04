@@ -23,7 +23,14 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountBalanceGrant":  schema_billing_api_usage_v1alpha1_BillingAccountBalanceGrant(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountBalanceList":   schema_billing_api_usage_v1alpha1_BillingAccountBalanceList(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountBalanceStatus": schema_billing_api_usage_v1alpha1_BillingAccountBalanceStatus(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountLedger":        schema_billing_api_usage_v1alpha1_BillingAccountLedger(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountLedgerList":    schema_billing_api_usage_v1alpha1_BillingAccountLedgerList(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountLedgerStatus":  schema_billing_api_usage_v1alpha1_BillingAccountLedgerStatus(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountReference":     schema_billing_api_usage_v1alpha1_BillingAccountReference(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.LedgerEntry":                 schema_billing_api_usage_v1alpha1_LedgerEntry(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.LedgerInvoiceRef":            schema_billing_api_usage_v1alpha1_LedgerInvoiceRef(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.LedgerPayment":               schema_billing_api_usage_v1alpha1_LedgerPayment(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.LedgerTotals":                schema_billing_api_usage_v1alpha1_LedgerTotals(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.MeterUsage":                  schema_billing_api_usage_v1alpha1_MeterUsage(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.UsageGrouping":               schema_billing_api_usage_v1alpha1_UsageGrouping(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.UsageGroupingResult":         schema_billing_api_usage_v1alpha1_UsageGroupingResult(ref),
@@ -384,6 +391,181 @@ func schema_billing_api_usage_v1alpha1_BillingAccountBalanceStatus(ref common.Re
 	}
 }
 
+func schema_billing_api_usage_v1alpha1_BillingAccountLedger(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "BillingAccountLedger lists what changed a BillingAccount's balance, in date order, with the balance after each change: invoices issued, payments collected, credit applied, and invoices voided or written off.\n\nA BillingAccountLedger is a read-only, non-persisted virtual resource served live by the usage aggregated API server (usage.billing.miloapis.com/v1alpha1). It is read via GET or LIST in the billing account's namespace, using the billing account name as the resource name.\n\nIt's worked out from the account's Invoices and nothing else, so it can't say something they don't. Events that move no money, such as a failed payment or a reminder, aren't entries.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(v1.ObjectMeta{}.OpenAPIModelName()),
+						},
+					},
+					"status": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref("go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountLedgerStatus"),
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountLedgerStatus", v1.ObjectMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_billing_api_usage_v1alpha1_BillingAccountLedgerList(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "BillingAccountLedgerList contains a list of BillingAccountLedger.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(v1.ListMeta{}.OpenAPIModelName()),
+						},
+					},
+					"items": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: map[string]interface{}{},
+										Ref:     ref("go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountLedger"),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"items"},
+			},
+		},
+		Dependencies: []string{
+			"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountLedger", v1.ListMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_billing_api_usage_v1alpha1_BillingAccountLedgerStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "BillingAccountLedgerStatus carries an account's ledger. Amounts are decimal strings in Currency.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"retrievedAt": {
+						SchemaProps: spec.SchemaProps{
+							Description: "RetrievedAt is when the ledger was worked out.",
+							Ref:         ref(v1.Time{}.OpenAPIModelName()),
+						},
+					},
+					"currency": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Currency is the ISO 4217 currency code for all amounts. Empty for an account with no invoices.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"openingBalance": {
+						SchemaProps: spec.SchemaProps{
+							Description: "OpeningBalance is what the account owed before the first entry in Entries: \"0.00\" unless Truncated, when it's the sum of the entries left out.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"balance": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Balance is what the account owes now: OpeningBalance plus every entry's amount.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"totals": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Totals add up the entries in Entries by kind.",
+							Default:     map[string]interface{}{},
+							Ref:         ref("go.miloapis.com/billing/api/usage/v1alpha1.LedgerTotals"),
+						},
+					},
+					"entries": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Entries are the changes to the balance, oldest first.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: map[string]interface{}{},
+										Ref:     ref("go.miloapis.com/billing/api/usage/v1alpha1.LedgerEntry"),
+									},
+								},
+							},
+						},
+					},
+					"truncated": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Truncated is true when the account has more entries than a ledger returns. Entries then holds the newest, and OpeningBalance carries the rest.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"balanceMismatch": {
+						SchemaProps: spec.SchemaProps{
+							Description: "BalanceMismatch is how far Balance is from the sum of amountDue over the account's Open and PastDue invoices, as a signed decimal string: Balance less that sum. Unset when they agree, which they should. A value here means an invoice's amounts don't add up to its amountDue, such as a refund or a credit note the ledger doesn't know about.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"retrievedAt", "openingBalance", "balance", "totals"},
+			},
+		},
+		Dependencies: []string{
+			"go.miloapis.com/billing/api/usage/v1alpha1.LedgerEntry", "go.miloapis.com/billing/api/usage/v1alpha1.LedgerTotals", v1.Time{}.OpenAPIModelName()},
+	}
+}
+
 func schema_billing_api_usage_v1alpha1_BillingAccountReference(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -408,6 +590,188 @@ func schema_billing_api_usage_v1alpha1_BillingAccountReference(ref common.Refere
 					},
 				},
 				Required: []string{"name"},
+			},
+		},
+	}
+}
+
+func schema_billing_api_usage_v1alpha1_LedgerEntry(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "LedgerEntry is one change to what a billing account owes.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"time": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Time is when it happened.",
+							Ref:         ref(v1.Time{}.OpenAPIModelName()),
+						},
+					},
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Type is Invoice, Payment, Credit, Void or WriteOff.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"amount": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Amount is the change, as a signed decimal string: positive adds to what the account owes, negative takes from it.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"balance": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Balance is what the account owed after this entry.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"invoiceRef": {
+						SchemaProps: spec.SchemaProps{
+							Description: "InvoiceRef names the invoice the entry belongs to.",
+							Default:     map[string]interface{}{},
+							Ref:         ref("go.miloapis.com/billing/api/usage/v1alpha1.LedgerInvoiceRef"),
+						},
+					},
+					"payment": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Payment says how a Payment entry was paid.",
+							Ref:         ref("go.miloapis.com/billing/api/usage/v1alpha1.LedgerPayment"),
+						},
+					},
+				},
+				Required: []string{"time", "type", "amount", "balance", "invoiceRef"},
+			},
+		},
+		Dependencies: []string{
+			"go.miloapis.com/billing/api/usage/v1alpha1.LedgerInvoiceRef", "go.miloapis.com/billing/api/usage/v1alpha1.LedgerPayment", v1.Time{}.OpenAPIModelName()},
+	}
+}
+
+func schema_billing_api_usage_v1alpha1_LedgerInvoiceRef(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "LedgerInvoiceRef names an Invoice in the ledger's namespace.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Name is the Invoice's name.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"number": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Number is the invoice's number as the customer sees it. Empty when the invoice has none.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"name"},
+			},
+		},
+	}
+}
+
+func schema_billing_api_usage_v1alpha1_LedgerPayment(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "LedgerPayment is the payment behind a Payment entry, from the Invoice's status.payments.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"id": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ID is the provider's identifier for the payment. Empty for a payment worked out from an invoice that doesn't list its payments.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"methodType": {
+						SchemaProps: spec.SchemaProps{
+							Description: "MethodType is how it was paid: Card, BankAccount, BankTransfer, OutOfBand or Other. Empty when the provider doesn't know.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"brand": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Brand is a card's network (e.g. \"visa\").",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"last4": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Last4 is the last four digits of the card or bank account.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"bankName": {
+						SchemaProps: spec.SchemaProps{
+							Description: "BankName is the bank a bank account is with.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func schema_billing_api_usage_v1alpha1_LedgerTotals(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "LedgerTotals add up a ledger's entries by kind. Each is positive.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"invoiced": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Invoiced is the sum of the Invoice entries.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"paid": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Paid is the sum of the Payment entries.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"credited": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Credited is the sum of the Credit entries.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"voided": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Voided is the sum of the Void and WriteOff entries.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"invoiced", "paid", "credited", "voided"},
 			},
 		},
 	}

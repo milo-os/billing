@@ -137,6 +137,83 @@ type InvoiceStatus struct {
 	// +kubebuilder:validation:Optional
 	DocumentURI string `json:"documentUri,omitempty"`
 
+	// IssuedAt is when the provider issued the invoice: finalized it, gave
+	// it its number, and charged or sent it. Unset on an invoice projected
+	// before the provider reported it.
+	//
+	// +kubebuilder:validation:Optional
+	IssuedAt *metav1.Time `json:"issuedAt,omitempty"`
+
+	// VoidedAt is when the invoice was voided or written off. Set with
+	// voidReason, on an invoice whose phase is Void.
+	//
+	// +kubebuilder:validation:Optional
+	VoidedAt *metav1.Time `json:"voidedAt,omitempty"`
+
+	// VoidReason says why a Void invoice is no longer collectible: Voided
+	// for one that was cancelled, Uncollectible for one written off as bad
+	// debt.
+	//
+	// +kubebuilder:validation:Optional
+	VoidReason InvoiceVoidReason `json:"voidReason,omitempty"`
+
+	// Subtotal is the sum of the lines before discounts and tax, as a
+	// decimal string.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	Subtotal string `json:"subtotal,omitempty"`
+
+	// Discount is the sum of the discounts on the lines, as a decimal
+	// string.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	Discount string `json:"discount,omitempty"`
+
+	// Tax is the tax charged on the invoice, as a decimal string: total is
+	// subtotal, less discount, plus tax. Unset when the provider didn't
+	// work out tax. Taxes breaks it down.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	Tax string `json:"tax,omitempty"`
+
+	// StartingBalance is the account's balance the provider carried onto
+	// the invoice, as a decimal string: positive for what the customer
+	// already owed, negative for credit. Unset when there was none.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	StartingBalance string `json:"startingBalance,omitempty"`
+
+	// Lines are the charges on the invoice, in the invoice's order. Empty
+	// when the provider didn't report them.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=500
+	// +listType=map
+	// +listMapKey=key
+	Lines []InvoiceLine `json:"lines,omitempty"`
+
+	// Taxes break tax down by what was charged and where. An entry with a
+	// zero amount says why nothing was charged.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=50
+	// +listType=atomic
+	Taxes []InvoiceTax `json:"taxes,omitempty"`
+
+	// Payments are the attempts to pay the invoice, oldest first: the ones
+	// that succeeded, failed, are pending or were canceled. AmountPaid is
+	// the provider's total of the ones that succeeded.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=50
+	// +listType=map
+	// +listMapKey=id
+	Payments []InvoicePayment `json:"payments,omitempty"`
+
 	// Conditions represent the latest available observations of the
 	// invoice's state. See InvoiceConditionReady.
 	//
@@ -150,6 +227,306 @@ type InvoiceStatus struct {
 	//
 	// +kubebuilder:validation:Optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+}
+
+// InvoiceVoidReason is why a Void invoice is no longer collectible.
+//
+// +kubebuilder:validation:Enum=Voided;Uncollectible
+type InvoiceVoidReason string
+
+const (
+	// InvoiceVoidReasonVoided is an invoice that was cancelled: it's no
+	// longer owed.
+	InvoiceVoidReasonVoided InvoiceVoidReason = "Voided"
+	// InvoiceVoidReasonUncollectible is an invoice written off as bad debt:
+	// it was owed and won't be collected.
+	InvoiceVoidReasonUncollectible InvoiceVoidReason = "Uncollectible"
+)
+
+// InvoiceLineSourceType is what an invoice line bills.
+//
+// +kubebuilder:validation:Enum=Usage;Fee;Charge
+type InvoiceLineSourceType string
+
+const (
+	// InvoiceLineSourceUsage is metered usage, at a Usage pricing's rates.
+	InvoiceLineSourceUsage InvoiceLineSourceType = "Usage"
+	// InvoiceLineSourceFee is a fixed fee from the account's Offer or
+	// contract: one-time or recurring.
+	InvoiceLineSourceFee InvoiceLineSourceType = "Fee"
+	// InvoiceLineSourceCharge is a Charge that staff added.
+	InvoiceLineSourceCharge InvoiceLineSourceType = "Charge"
+)
+
+// InvoiceLine is one charge on an issued invoice: what a previewed line
+// has, plus what it bills and how it was taxed.
+type InvoiceLine struct {
+	// Key identifies the line within the invoice. It's the provider's, and
+	// stays the same for as long as the line is on the invoice.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Key string `json:"key"`
+
+	InvoiceRequestLine `json:",inline"`
+
+	// Source is what the line bills. Unset when the provider can't say,
+	// such as on an invoice it didn't write.
+	//
+	// +kubebuilder:validation:Optional
+	Source *InvoiceLineSource `json:"source,omitempty"`
+
+	// TaxCode is the tax engine's code the line was taxed under: its
+	// pricing's, the charge's own, or the billing profile's default.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=64
+	TaxCode string `json:"taxCode,omitempty"`
+}
+
+// InvoiceLineSource is what an invoice line bills.
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.chargeRef) || self.type == 'Charge'",message="chargeRef can only be set on a Charge line"
+type InvoiceLineSource struct {
+	// Type is Usage, Fee or Charge.
+	//
+	// +kubebuilder:validation:Required
+	Type InvoiceLineSourceType `json:"type"`
+
+	// ServicePricingRef names the pricing the line was billed at. Unset for
+	// a custom charge, which has no pricing of its own.
+	//
+	// +kubebuilder:validation:Optional
+	ServicePricingRef *ChargeServicePricingRef `json:"servicePricingRef,omitempty"`
+
+	// ChargeRef names the Charge behind a Charge line, in the invoice's
+	// namespace.
+	//
+	// +kubebuilder:validation:Optional
+	ChargeRef *InvoiceChargeRef `json:"chargeRef,omitempty"`
+}
+
+// InvoiceChargeRef names a Charge in the invoice's namespace.
+type InvoiceChargeRef struct {
+	// Name of the Charge.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+}
+
+// InvoiceTaxReason is why an invoice's tax entry has the amount it has.
+// Providers map their tax engine's reasons to these; one they can't map is
+// Unknown.
+//
+// +kubebuilder:validation:Enum=Taxed;ReducedRate;ZeroRated;ReverseCharge;CustomerExempt;ProductExempt;NotCollecting;NotSubjectToTax;Unknown
+type InvoiceTaxReason string
+
+const (
+	// InvoiceTaxReasonTaxed is tax charged at the standard rate.
+	InvoiceTaxReasonTaxed InvoiceTaxReason = "Taxed"
+	// InvoiceTaxReasonReducedRate is tax charged at a reduced rate, or on
+	// part of the amount.
+	InvoiceTaxReasonReducedRate InvoiceTaxReason = "ReducedRate"
+	// InvoiceTaxReasonZeroRated is a sale that's taxable at a rate of zero.
+	InvoiceTaxReasonZeroRated InvoiceTaxReason = "ZeroRated"
+	// InvoiceTaxReasonReverseCharge is tax the customer accounts for
+	// themselves, such as a business customer in another country.
+	InvoiceTaxReasonReverseCharge InvoiceTaxReason = "ReverseCharge"
+	// InvoiceTaxReasonCustomerExempt is a customer that's exempt from tax.
+	InvoiceTaxReasonCustomerExempt InvoiceTaxReason = "CustomerExempt"
+	// InvoiceTaxReasonProductExempt is a product that isn't taxed where
+	// the customer is.
+	InvoiceTaxReasonProductExempt InvoiceTaxReason = "ProductExempt"
+	// InvoiceTaxReasonNotCollecting is a place where we aren't registered
+	// to collect tax.
+	InvoiceTaxReasonNotCollecting InvoiceTaxReason = "NotCollecting"
+	// InvoiceTaxReasonNotSubjectToTax is a sale outside the scope of tax
+	// where the customer is.
+	InvoiceTaxReasonNotSubjectToTax InvoiceTaxReason = "NotSubjectToTax"
+	// InvoiceTaxReasonUnknown is a reason the provider couldn't map.
+	InvoiceTaxReasonUnknown InvoiceTaxReason = "Unknown"
+)
+
+// InvoiceTax is one tax on an invoice: what was charged, where, and why.
+type InvoiceTax struct {
+	// Name is what the invoice calls the tax, such as "Sales Tax" or
+	// "VAT".
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=128
+	Name string `json:"name,omitempty"`
+
+	// Jurisdiction is where the tax is charged, as the invoice shows it,
+	// such as "California" or "United Kingdom".
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=128
+	Jurisdiction string `json:"jurisdiction,omitempty"`
+
+	// Country is the jurisdiction's ISO 3166-1 alpha-2 country code.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^[A-Z]{2}$`
+	Country string `json:"country,omitempty"`
+
+	// State is the jurisdiction's ISO 3166-2 subdivision code, without the
+	// country, such as "CA".
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=8
+	State string `json:"state,omitempty"`
+
+	// Rate is the percentage charged, as a decimal string (e.g. "8.25").
+	// Unset when no rate applied.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?$`
+	Rate string `json:"rate,omitempty"`
+
+	// TaxableAmount is what the rate was applied to, as a decimal string.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	TaxableAmount string `json:"taxableAmount,omitempty"`
+
+	// Amount is the tax, as a decimal string.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	Amount string `json:"amount"`
+
+	// Reason is why the amount is what it is.
+	//
+	// +kubebuilder:validation:Optional
+	Reason InvoiceTaxReason `json:"reason,omitempty"`
+}
+
+// InvoicePaymentStatus is where one payment of an invoice stands.
+//
+// +kubebuilder:validation:Enum=Succeeded;Failed;Pending;Canceled
+type InvoicePaymentStatus string
+
+const (
+	// InvoicePaymentStatusSucceeded is a payment that was collected.
+	InvoicePaymentStatusSucceeded InvoicePaymentStatus = "Succeeded"
+	// InvoicePaymentStatusFailed is an attempt that was declined or
+	// errored.
+	InvoicePaymentStatusFailed InvoicePaymentStatus = "Failed"
+	// InvoicePaymentStatusPending is a payment that's started and hasn't
+	// settled, such as a bank debit, or one waiting on the customer.
+	InvoicePaymentStatusPending InvoicePaymentStatus = "Pending"
+	// InvoicePaymentStatusCanceled is a payment that was abandoned before
+	// it was collected.
+	InvoicePaymentStatusCanceled InvoicePaymentStatus = "Canceled"
+)
+
+// InvoicePaymentMethodType is the means of one payment.
+//
+// +kubebuilder:validation:Enum=Card;BankAccount;BankTransfer;OutOfBand;Other
+type InvoicePaymentMethodType string
+
+const (
+	// InvoicePaymentMethodCard is a card.
+	InvoicePaymentMethodCard InvoicePaymentMethodType = "Card"
+	// InvoicePaymentMethodBankAccount is a debit from a bank account.
+	InvoicePaymentMethodBankAccount InvoicePaymentMethodType = "BankAccount"
+	// InvoicePaymentMethodBankTransfer is money the customer sent, such as
+	// a wire.
+	InvoicePaymentMethodBankTransfer InvoicePaymentMethodType = "BankTransfer"
+	// InvoicePaymentMethodOutOfBand is a payment made outside the provider
+	// and recorded by hand.
+	InvoicePaymentMethodOutOfBand InvoicePaymentMethodType = "OutOfBand"
+	// InvoicePaymentMethodOther is any other means.
+	InvoicePaymentMethodOther InvoicePaymentMethodType = "Other"
+)
+
+// InvoicePayment is one attempt to pay an invoice.
+type InvoicePayment struct {
+	// ID is the provider's identifier for the payment. Treat it as opaque:
+	// it keys the list and is what support quotes to the provider.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	ID string `json:"id"`
+
+	// Status is Succeeded, Failed, Pending or Canceled.
+	//
+	// +kubebuilder:validation:Required
+	Status InvoicePaymentStatus `json:"status"`
+
+	// Amount is what was paid, or what the attempt was for, as a decimal
+	// string.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?$`
+	Amount string `json:"amount"`
+
+	// Time is when the payment reached its status: when it was collected,
+	// when it failed, or when it started.
+	//
+	// +kubebuilder:validation:Required
+	Time metav1.Time `json:"time"`
+
+	// Method is how the customer paid. Unset when the provider doesn't
+	// know.
+	//
+	// +kubebuilder:validation:Optional
+	Method *InvoicePaymentMethod `json:"method,omitempty"`
+
+	// FailureReason is why a Failed payment failed, as a DeclineReason
+	// (e.g. "InsufficientFunds").
+	//
+	// +kubebuilder:validation:Optional
+	FailureReason DeclineReason `json:"failureReason,omitempty"`
+}
+
+// InvoicePaymentMethod is how one payment was made. Like a PaymentMethod's
+// details, it holds only what's safe to show.
+type InvoicePaymentMethod struct {
+	// Type is Card, BankAccount, BankTransfer, OutOfBand or Other.
+	//
+	// +kubebuilder:validation:Required
+	Type InvoicePaymentMethodType `json:"type"`
+
+	// PaymentMethodRef names the account's PaymentMethod that was charged,
+	// in the invoice's namespace. Unset when the payment wasn't made with
+	// one, such as a bank transfer.
+	//
+	// +kubebuilder:validation:Optional
+	PaymentMethodRef *InvoicePaymentMethodRef `json:"paymentMethodRef,omitempty"`
+
+	// Brand is a card's network (e.g. "visa").
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=64
+	Brand string `json:"brand,omitempty"`
+
+	// Last4 is the last four digits of the card or bank account.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=4
+	Last4 string `json:"last4,omitempty"`
+
+	// BankName is the bank a bank account is with.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=128
+	BankName string `json:"bankName,omitempty"`
+}
+
+// InvoicePaymentMethodRef names a PaymentMethod in the invoice's
+// namespace.
+type InvoicePaymentMethodRef struct {
+	// Name of the PaymentMethod.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
 }
 
 // Invoice is the Schema for the invoices API.

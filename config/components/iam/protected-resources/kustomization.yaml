@@ -22,6 +22,7 @@ resources:
   - servicepricing.yaml
   - usagequery.yaml
   - billingaccountbalance.yaml
+  - billingaccountledger.yaml
   - creditgrant.yaml
   - charge.yaml
   - chargedraft.yaml
