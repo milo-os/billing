@@ -443,6 +443,52 @@ Oct 26 CreditNoteVoid 1-0005 10.00 -> 110.00
 	}
 }
 
+// A credit note on a paid invoice that was settled outside the provider,
+// such as a refund by bank transfer, comes with a refund for the
+// out-of-band part. That refund has the credit note's ID and no payment, and
+// it puts back what the credit note took off, so the account doesn't show
+// credit it doesn't hold.
+func TestBuild_OutOfBandCreditNote(t *testing.T) {
+	paid := func(opts ...invoiceOption) []billingv1alpha1.Invoice {
+		opts = append([]invoiceOption{
+			paidBy("pay_1", day(time.October, 2), "120.00", billingv1alpha1.InvoicePaymentMethodCard),
+			creditNote("cn_1", day(time.October, 5), "40.00", nil),
+		}, opts...)
+		return []billingv1alpha1.Invoice{
+			invoice("ba-a", "1-0001", billingv1alpha1.InvoicePhasePaid, day(time.October, 1), "120.00", "120.00", "0", opts...),
+		}
+	}
+
+	got := Build(Account{Invoices: paid(
+		refund("cn_1-out-of-band", billingv1alpha1.InvoiceRefundStatusSucceeded, day(time.October, 5), "40.00", "", "cn_1"),
+	), CustomerBalance: "0"}, now)
+
+	want := `Oct 1 Invoice 1-0001 120.00 -> 120.00
+Oct 2 Payment 1-0001 -120.00 -> 0.00 Card
+Oct 5 CreditNote 1-0001 -40.00 -> -40.00
+Oct 5 Refund 1-0001 40.00 -> 0.00
+`
+	if diff := lines(got); diff != want {
+		t.Errorf("entries:\n%s\nwant:\n%s", diff, want)
+	}
+	if got.Balance != "0.00" || got.BalanceMismatch != "" {
+		t.Errorf("balance %s, mismatch %q; want 0.00 and none", got.Balance, got.BalanceMismatch)
+	}
+	if got.Totals.CreditNotes != "40.00" || got.Totals.Refunded != "40.00" {
+		t.Errorf("totals %+v, want credit notes 40.00 and refunded 40.00", got.Totals)
+	}
+	if s := got.Entries[3].Source; s == nil || s.ID != "cn_1-out-of-band" || s.PaymentID != "" {
+		t.Errorf("refund source %+v, want the out-of-band refund with no payment", s)
+	}
+
+	// Had the provider left the refund out, the account would show 40.00 of
+	// credit it doesn't hold, and the check would catch it.
+	got = Build(Account{Invoices: paid(), CustomerBalance: "0"}, now)
+	if got.Balance != "-40.00" || got.BalanceMismatch != "-40.00" {
+		t.Errorf("without the refund: balance %s, mismatch %q; want -40.00 and -40.00", got.Balance, got.BalanceMismatch)
+	}
+}
+
 // A chargeback takes the disputed amount back when it opens, and gives it
 // back when it's won or writes it off when it's lost. An inquiry moves no
 // money. While a chargeback is open its amount is owed.

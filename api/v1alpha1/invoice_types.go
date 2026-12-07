@@ -585,6 +585,13 @@ type InvoiceCreditNote struct {
 	// Amount is what the credit note takes off the invoice, tax included,
 	// as a decimal string.
 	//
+	// Where the money went is reported separately: as a refund in refunds,
+	// as credit on the customer's balance, or as less due on an unpaid
+	// invoice. A part settled outside the provider, such as a refund made
+	// by bank transfer, is reported as a Succeeded refund with this credit
+	// note's ID as its CreditNoteID and no PaymentID. Without that refund
+	// the account would show credit it doesn't hold.
+	//
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?$`
 	Amount string `json:"amount"`
