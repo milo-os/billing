@@ -172,6 +172,37 @@ func TestValidateBillingEntitlementUpdate_Contract(t *testing.T) {
 
 func ptrTime(t time.Time) *time.Time { return &t }
 
+// A contract's invoice memo can change after it starts, unlike the rest of
+// it, but can't be blank.
+func TestValidateBillingEntitlementUpdate_ContractInvoiceMemo(t *testing.T) {
+	now := time.Date(2026, time.March, 18, 15, 4, 5, 0, time.UTC)
+	started := time.Date(2026, time.March, 2, 0, 0, 0, 0, time.UTC)
+
+	for _, tt := range []struct {
+		name     string
+		old, new string
+		wantErr  string
+	}{
+		{name: "memo added to a started contract", new: "Year 1 of 3"},
+		{name: "memo changed", old: "Year 1 of 3", new: "Year 2 of 3"},
+		{name: "memo removed", old: "Year 1 of 3"},
+		{name: "memo blank", new: "   ", wantErr: "spec.contract.invoiceMemo"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := entitlementTestClient(t)
+			oldBE, newBE := contractEntitlement(&started), contractEntitlement(&started)
+			oldBE.Spec.Contract.InvoiceMemo, newBE.Spec.Contract.InvoiceMemo = tt.old, tt.new
+			errs := ValidateBillingEntitlementUpdate(context.Background(), c, oldBE, newBE, now)
+			if tt.wantErr == "" && len(errs) > 0 {
+				t.Errorf("ValidateBillingEntitlementUpdate() = %v, want no errors", errs)
+			}
+			if tt.wantErr != "" && !strings.Contains(errs.ToAggregate().Error(), tt.wantErr) {
+				t.Errorf("ValidateBillingEntitlementUpdate() = %v, want an error at %s", errs, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestValidateBillingEntitlement_ContractBillingDayOfMonth(t *testing.T) {
 	now := time.Date(2026, time.March, 18, 15, 4, 5, 0, time.UTC)
 	march18 := time.Date(2026, time.March, 18, 0, 0, 0, 0, time.UTC)

@@ -41,6 +41,17 @@ const (
 	// owner: @datum-cloud/platform
 	// alpha: v0.14.0
 	ContractStop featuregate.Feature = "ContractStop"
+
+	// InvoiceMemos lets staff give a contract an invoice memo
+	// (spec.contract.invoiceMemo on a BillingEntitlement), printed in the
+	// memo of the contract's Stripe invoices. It stays off until
+	// openmeter-provider and stripe-provider releases that carry the memo
+	// to Stripe are running: before then, the customer's invoice wouldn't
+	// show it.
+	//
+	// owner: @datum-cloud/platform
+	// alpha: v0.17.0
+	InvoiceMemos featuregate.Feature = "InvoiceMemos"
 )
 
 func init() {
@@ -55,6 +66,10 @@ var defaultFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 		PreRelease: featuregate.Alpha,
 	},
 	ContractStop: {
+		Default:    false,
+		PreRelease: featuregate.Alpha,
+	},
+	InvoiceMemos: {
 		Default:    false,
 		PreRelease: featuregate.Alpha,
 	},

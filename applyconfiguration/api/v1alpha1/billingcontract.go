@@ -61,6 +61,12 @@ type BillingContractApplyConfiguration struct {
 	// Term is how long the contract runs and what happens when it ends.
 	// Without one, the contract runs until it's changed.
 	Term *ContractTermApplyConfiguration `json:"term,omitempty"`
+	// InvoiceMemo is printed in the memo of every invoice the contract is
+	// in force for, for the customer to read (for example "Year 1 of 3,
+	// per order form 2026-118"). It's apart from the PO number and
+	// agreement on the account's payment terms. It can be changed at any
+	// time: invoices not yet sent take the new memo.
+	InvoiceMemo *string `json:"invoiceMemo,omitempty"`
 }
 
 // BillingContractApplyConfiguration constructs a declarative configuration of the BillingContract type for use with
@@ -98,5 +104,13 @@ func (b *BillingContractApplyConfiguration) WithBillingDayOfMonth(value int32) *
 // If called multiple times, the Term field is set to the value of the last call.
 func (b *BillingContractApplyConfiguration) WithTerm(value *ContractTermApplyConfiguration) *BillingContractApplyConfiguration {
 	b.Term = value
+	return b
+}
+
+// WithInvoiceMemo sets the InvoiceMemo field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the InvoiceMemo field is set to the value of the last call.
+func (b *BillingContractApplyConfiguration) WithInvoiceMemo(value string) *BillingContractApplyConfiguration {
+	b.InvoiceMemo = &value
 	return b
 }

@@ -48,6 +48,11 @@ type BillingAccountContractApplyConfiguration struct {
 	// where it is now. Empty for a contract without a term.
 	//
 	Term *BillingAccountContractTermApplyConfiguration `json:"term,omitempty"`
+	// InvoiceMemo is the contract's invoice memo, from its
+	// contract.invoiceMemo: printed in the memo of every invoice the
+	// contract is in force for.
+	//
+	InvoiceMemo *string `json:"invoiceMemo,omitempty"`
 }
 
 // BillingAccountContractApplyConfiguration constructs a declarative configuration of the BillingAccountContract type for use with
@@ -106,5 +111,13 @@ func (b *BillingAccountContractApplyConfiguration) WithUsageBilled(value bool) *
 // If called multiple times, the Term field is set to the value of the last call.
 func (b *BillingAccountContractApplyConfiguration) WithTerm(value *BillingAccountContractTermApplyConfiguration) *BillingAccountContractApplyConfiguration {
 	b.Term = value
+	return b
+}
+
+// WithInvoiceMemo sets the InvoiceMemo field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the InvoiceMemo field is set to the value of the last call.
+func (b *BillingAccountContractApplyConfiguration) WithInvoiceMemo(value string) *BillingAccountContractApplyConfiguration {
+	b.InvoiceMemo = &value
 	return b
 }

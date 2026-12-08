@@ -140,6 +140,17 @@ type BillingContract struct {
 	//
 	// +kubebuilder:validation:Optional
 	Term *ContractTerm `json:"term,omitempty"`
+
+	// InvoiceMemo is printed in the memo of every invoice the contract is
+	// in force for, for the customer to read (for example "Year 1 of 3,
+	// per order form 2026-118"). It's apart from the PO number and
+	// agreement on the account's payment terms. It can be changed at any
+	// time: invoices not yet sent take the new memo.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=500
+	InvoiceMemo string `json:"invoiceMemo,omitempty"`
 }
 
 // ContractTermAtEnd is what happens when a contract's term ends.

@@ -161,6 +161,26 @@ func TestAccountContract(t *testing.T) {
 			},
 		},
 		{
+			name: "invoice memo",
+			entitlement: func() *billingv1alpha1.BillingEntitlement {
+				be := contractEntitlement("acme-fixed", startsAt)
+				be.Spec.Contract.InvoiceMemo = "Year 1 of 3, per order form 2026-118"
+				return be
+			}(),
+			offer: publishedOffer("acme-fixed", billingv1alpha1.OfferLaunchStageGA,
+				fee("acme-monthly", "Monthly fee", billingv1alpha1.ChargeTypeRecurring, "900"),
+			),
+			want: &billingv1alpha1.BillingAccountContract{
+				StartsAt:          metav1.NewTime(startsAt),
+				BillingDayOfMonth: 18,
+				BillingDay:        billingv1alpha1.ContractBillingDayStartDate,
+				InvoiceMemo:       "Year 1 of 3, per order form 2026-118",
+				Fees: []billingv1alpha1.BillingAccountContractFee{
+					{Name: "acme-monthly", DisplayName: "Monthly fee", ServiceRef: "compute.datumapis.com", ChargeType: billingv1alpha1.ChargeTypeRecurring, Amount: "900", Quantity: 1, Currency: "USD", Interval: billingv1alpha1.ChargeIntervalMonthly, BillingTiming: billingv1alpha1.BillingTimingInAdvance},
+				},
+			},
+		},
+		{
 			name:        "one-time fee with a supply date",
 			entitlement: contractEntitlement("acme-install", startsAt),
 			offer:       publishedOffer("acme-install", billingv1alpha1.OfferLaunchStageGA, cageSetup),
