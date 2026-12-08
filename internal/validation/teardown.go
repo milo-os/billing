@@ -43,6 +43,10 @@ func accountGone(ctx context.Context, c client.Reader, obj client.Object, accoun
 		return true, nil
 	}
 	for _, ref := range obj.GetOwnerReferences() {
+		gv, err := schema.ParseGroupVersion(ref.APIVersion)
+		if err != nil || gv.Group != billingv1alpha1.GroupVersion.Group {
+			continue
+		}
 		if ref.Kind == "BillingAccount" && ref.Name == accountName && ref.UID != "" && ref.UID != account.UID {
 			return true, nil
 		}

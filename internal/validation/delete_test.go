@@ -110,6 +110,13 @@ func TestValidateBillingEntitlementDelete(t *testing.T) {
 			be.OwnerReferences = append(accountOwner("acme-uid"), metav1.OwnerReference{APIVersion: "v1", Kind: "Namespace", Name: "org-gone", UID: "org-gone-uid"})
 			return be
 		}(), objs: []client.Object{ns, account}},
+		{name: "a contract in force owned by a same-named account from another group", entitlement: func() *billingv1alpha1.BillingEntitlement {
+			be := running()
+			be.OwnerReferences = []metav1.OwnerReference{{
+				APIVersion: "other.example.com/v1", Kind: "BillingAccount", Name: "acme", UID: "foreign-uid",
+			}}
+			return be
+		}(), objs: []client.Object{ns, account}},
 		{name: "a contract in force owned by another account that's gone", entitlement: func() *billingv1alpha1.BillingEntitlement {
 			be := running()
 			be.OwnerReferences = []metav1.OwnerReference{{
@@ -234,6 +241,11 @@ func TestValidateBillingArrangementDelete(t *testing.T) {
 		}(), objs: []client.Object{ns, account}, allowed: true},
 		{name: "terms in force in a terminating namespace", arrangement: active(),
 			objs: []client.Object{deleteTestNamespace(true), account}, allowed: true},
+		{name: "terms in force owned by a same-named account from another group", arrangement: func() *billingv1alpha1.BillingArrangement {
+			arr := active()
+			arr.OwnerReferences = append(arr.OwnerReferences, metav1.OwnerReference{APIVersion: "other.example.com/v1", Kind: "BillingAccount", Name: "acme", UID: "foreign-uid"})
+			return arr
+		}(), objs: []client.Object{ns, account}},
 		{name: "terms in force with a second owner gone and their account live", arrangement: func() *billingv1alpha1.BillingArrangement {
 			arr := active()
 			arr.OwnerReferences = append(arr.OwnerReferences, metav1.OwnerReference{APIVersion: "v1", Kind: "Namespace", Name: "org-gone", UID: "org-gone-uid"})
