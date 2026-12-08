@@ -242,6 +242,7 @@ webhooks:
     operations:
     - CREATE
     - UPDATE
+    - DELETE
     resources:
     - billingarrangements
   sideEffects: None
@@ -302,6 +303,7 @@ webhooks:
     operations:
     - CREATE
     - UPDATE
+    - DELETE
     resources:
     - billingentitlements
   sideEffects: None
@@ -466,6 +468,7 @@ webhooks:
     operations:
     - CREATE
     - UPDATE
+    - DELETE
     resources:
     - offers
   sideEffects: None

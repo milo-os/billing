@@ -666,3 +666,35 @@ func validateTiedTermsStillFit(ctx context.Context, c client.Reader, be *billing
 	}
 	return nil
 }
+
+func ValidateBillingEntitlementDelete(
+	ctx context.Context,
+	c client.Reader,
+	be *billingv1alpha1.BillingEntitlement,
+	now time.Time,
+) field.ErrorList {
+	contract := be.Spec.Contract
+	if contract == nil || contract.StartsAt.After(now) {
+		return nil
+	}
+	var account *billingv1alpha1.BillingAccount
+	var existing billingv1alpha1.BillingAccount
+	key := types.NamespacedName{Namespace: be.Namespace, Name: be.Spec.BillingAccountRef.Name}
+	if err := c.Get(ctx, key, &existing); err == nil {
+		account = &existing
+	}
+	if ContractStopped(contract, AccountInvoiceDay(account), now) {
+		return nil
+	}
+	torn, err := DeletedWithParent(ctx, c, be, be.Spec.BillingAccountRef.Name)
+	if err != nil {
+		return field.ErrorList{field.InternalError(field.NewPath("metadata"), err)}
+	}
+	if torn {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(field.NewPath("spec", "contract"), fmt.Sprintf(
+		"the contract started on %s and is in force, so it can't be deleted: it's the record of what the account agreed to. "+
+			"Amend it by moving offerRef to a new offer, or end it by setting its term to stop",
+		formatDate(contract.StartsAt.Time)))}
+}

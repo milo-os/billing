@@ -448,13 +448,13 @@ func TestValidateChargeDelete(t *testing.T) {
 	invoiced := func() *billingv1alpha1.Charge {
 		c := customCharge()
 		c.Status.Phase = billingv1alpha1.ChargePhaseInvoiced
-		c.OwnerReferences = []metav1.OwnerReference{{Kind: "BillingAccount", Name: "acme", UID: "acme-uid"}}
+		c.OwnerReferences = []metav1.OwnerReference{{APIVersion: billingv1alpha1.GroupVersion.String(), Kind: "BillingAccount", Name: "acme", UID: "acme-uid"}}
 		return c
 	}
 	onInvoice := func(status metav1.ConditionStatus) *billingv1alpha1.Charge {
 		c := customCharge()
 		c.Status.Phase = billingv1alpha1.ChargePhaseScheduled
-		c.OwnerReferences = []metav1.OwnerReference{{Kind: "BillingAccount", Name: "acme", UID: "acme-uid"}}
+		c.OwnerReferences = []metav1.OwnerReference{{APIVersion: billingv1alpha1.GroupVersion.String(), Kind: "BillingAccount", Name: "acme", UID: "acme-uid"}}
 		c.Status.Conditions = []metav1.Condition{{Type: billingv1alpha1.ChargeConditionOnInvoice, Status: status, Reason: "Added"}}
 		return c
 	}

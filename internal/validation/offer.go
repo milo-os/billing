@@ -721,3 +721,45 @@ func validateOfferSignupCredit(offer *billingv1alpha1.Offer) field.ErrorList {
 
 	return allErrs
 }
+
+func ValidateOfferDelete(ctx context.Context, c client.Reader, offer *billingv1alpha1.Offer) field.ErrorList {
+	if offer.Spec.LaunchStage != billingv1alpha1.OfferLaunchStageGA {
+		return nil
+	}
+	fldPath := field.NewPath("spec", "launchStage")
+	var list billingv1alpha1.BillingEntitlementList
+	if err := c.List(ctx, &list); err != nil {
+		return field.ErrorList{field.InternalError(fldPath, fmt.Errorf("listing billing entitlements: %w", err))}
+	}
+	user, use := offerUser(list.Items, offer.Name)
+	if user == nil {
+		return nil
+	}
+	torn, err := DeletedWithParent(ctx, c, offer, "")
+	if err != nil {
+		return field.ErrorList{field.InternalError(field.NewPath("metadata"), err)}
+	}
+	if torn {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(fldPath, fmt.Sprintf(
+		"offer %q is published and billing entitlement %s/%s %s, so it can't be deleted: "+
+			"move the entitlement onto another offer first",
+		offer.Name, user.Namespace, user.Name, use))}
+}
+
+func offerUser(entitlements []billingv1alpha1.BillingEntitlement, offerName string) (*billingv1alpha1.BillingEntitlement, string) {
+	for i := range entitlements {
+		be := &entitlements[i]
+		if !be.DeletionTimestamp.IsZero() {
+			continue
+		}
+		if be.Spec.OfferRef.Name == offerName {
+			return be, "bills its account on it"
+		}
+		if c := be.Spec.Contract; c != nil && c.Term != nil && c.Term.OfferAfterRef != nil && c.Term.OfferAfterRef.Name == offerName {
+			return be, "moves its account onto it when the contract stops"
+		}
+	}
+	return nil, ""
+}

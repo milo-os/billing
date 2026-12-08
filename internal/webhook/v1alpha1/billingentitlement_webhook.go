@@ -26,6 +26,7 @@ var billingEntitlementLog = logf.Log.WithName("billingentitlement-webhook")
 func SetupBillingEntitlementWebhookWithManager(mgr ctrl.Manager) error {
 	webhook := &billingEntitlementWebhook{
 		client: mgr.GetClient(),
+		reader: mgr.GetAPIReader(),
 	}
 
 	return ctrl.NewWebhookManagedBy(mgr, &billingv1alpha1.BillingEntitlement{}).
@@ -33,10 +34,11 @@ func SetupBillingEntitlementWebhookWithManager(mgr ctrl.Manager) error {
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-billing-miloapis-com-v1alpha1-billingentitlement,mutating=false,failurePolicy=fail,sideEffects=None,groups=billing.miloapis.com,resources=billingentitlements,verbs=create;update,versions=v1alpha1,name=vbillingentitlement.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-billing-miloapis-com-v1alpha1-billingentitlement,mutating=false,failurePolicy=fail,sideEffects=None,groups=billing.miloapis.com,resources=billingentitlements,verbs=create;update;delete,versions=v1alpha1,name=vbillingentitlement.kb.io,admissionReviewVersions=v1
 
 type billingEntitlementWebhook struct {
 	client client.Client
+	reader client.Reader
 	now    func() time.Time
 }
 
@@ -77,7 +79,12 @@ func (r *billingEntitlementWebhook) ValidateUpdate(ctx context.Context, oldObj, 
 }
 
 // ValidateDelete implements admission.Validator.
-func (r *billingEntitlementWebhook) ValidateDelete(_ context.Context, _ *billingv1alpha1.BillingEntitlement) (admission.Warnings, error) {
+func (r *billingEntitlementWebhook) ValidateDelete(ctx context.Context, obj *billingv1alpha1.BillingEntitlement) (admission.Warnings, error) {
+	billingEntitlementLog.Info("validating delete", "name", obj.GetName(), "namespace", obj.GetNamespace())
+
+	if errs := validation.ValidateBillingEntitlementDelete(ctx, r.reader, obj, r.clock()); len(errs) > 0 {
+		return nil, errors.NewInvalid(billingv1alpha1.GroupVersion.WithKind("BillingEntitlement").GroupKind(), obj.Name, errs)
+	}
 	return nil, nil
 }
 
