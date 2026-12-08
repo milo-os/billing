@@ -1148,6 +1148,51 @@ subscription that has `unit_config`), so the provider records on the
 entitlement what it last scheduled, and sends the pair again only when that
 changes. An amendment made while changes are waiting replaces them.
 
+**If the second call fails.** Between the two calls nothing is waiting, and the
+subscription would carry on as it is. So before the first call the provider
+records the set it's about to send, for which billing date, as not yet sent,
+and marks it sent only once the second call succeeds. While it's unsent, every
+reconcile sends both calls again. That's harmless: in staging the pair gave the
+same result when repeated. It's also how a lost "sent" mark recovers. Meanwhile
+the entitlement's `OpenMeterSubscriptionSynced` condition is `False`, with
+reason `AmendmentNotScheduled`, so it alerts well before the billing date.
+Changes are scheduled as soon as they're known (an amendment's when it's made,
+a held fee's at the start of its last month), so there's normally most of a
+month to recover.
+
+If the billing date passes with the set unsent, the new period starts on the
+old terms:
+
+- Monthly fees in advance are invoiced for the new month at their old price and
+  quantity. A fee the amendment removed is charged for another month, and one
+  it added isn't charged.
+- A quarterly or annual fee whose change was due that day is invoiced for its
+  next period at the old price.
+- A fee whose `periods` ended that day is charged for another period.
+- Usage and fees in arrears aren't affected, as their changes were made at the
+  amendment.
+
+The provider can't see a scheduled addition before the billing date, but it can
+after: the changes due then would be the subscription's current items, which
+the read does show. So just after each billing date with a set scheduled, it
+compares the items active with the set it meant to apply. That catches a set
+never sent, and also one OpenMeter accepted but didn't apply. A missed change
+is then made without charging any period twice:
+
+- A monthly fee's change is scheduled for the next billing date, and the month
+  billed on the old terms is reported for staff to correct: a credit for a
+  removed fee or a lower price, a charge for an added fee or a higher one.
+- A quarterly or annual fee's change waits for the end of the period just
+  invoiced, as a missed boundary does today. With `amendmentTiming:
+  Immediately` it applies at once instead, with that period's paid part
+  reported for credit.
+- A fee past its `periods` is removed at once and the extra period reported
+  for credit, as today.
+
+Each is reported as a warning event on the entitlement, `AmendmentMissed`,
+naming the fees and the period billed on the old terms. The condition says so
+until the change has been made.
+
 #### Replacing a Quarterly or Annual Fee
 
 A customer's new price for a fee is usually a new pricing, with a new rate
@@ -1231,10 +1276,23 @@ test customer billed through the custom invoicing app:
 - An edited subscription can still be changed onto another plan, and the
   subscription it changes to canceled.
 
-Still to be checked: what OpenMeter does on the billing date itself, when the
-changes waiting take effect, which needs a test subscription left running
-across a billing date. Migrating an edited subscription wasn't tried: the
-provider wouldn't migrate one, and compares it with the Offer's plan instead.
+Still to be checked: what OpenMeter does on the billing date itself. That
+needs test subscriptions in staging left running across a billing date, and
+checked just after it:
+
+1. **Changes waiting** (a monthly fee replaced, one removed, one added, and a
+   fee's end): the new period's invoice carries the new terms, and the read
+   shows the new items.
+2. **The empty item** left by editing an item that already had a change
+   waiting: whether its full-price fee is really invoiced. The design never
+   leaves one, but this shows what a mistake would cost.
+3. **`unschedule_edit` succeeded but the resend was never sent**: the new
+   period is invoiced on the old terms, as listed above, and the read after
+   the date shows the old items, so the provider can tell the change was
+   missed.
+
+Migrating an edited subscription wasn't tried: the provider wouldn't migrate
+one, and compares it with the Offer's plan instead.
 
 ### End of Term
 
