@@ -26,6 +26,7 @@ latest-milestone: "v0"
   - [RBAC](#rbac)
   - [Activity](#activity)
 - [Next Steps](#next-steps)
+  - [Amendments That Apply When Made](#amendments-that-apply-when-made)
   - [End of Term](#end-of-term)
   - [Contract Rates for Customers](#contract-rates-for-customers)
   - [Minimum Spend Commitments](#minimum-spend-commitments)
@@ -274,29 +275,49 @@ such as the account's discounts in its status, shows the contract's Offer early.
 
 Changing a contract's charges, such as adding a fee, changing a fee's quantity
 or a usage rate, means a new Offer and pointing `offerRef` at it. A contract can
-be changed at any time, whatever its billing day or payment terms, and once it
-has started the change applies when it's made:
+be changed at any time, whatever its billing day or payment terms. Once it has
+started, openmeter-provider makes the whole change at the next billing date:
 
-- **Usage** is rated at the old rates up to the change and the new ones after
-  it. Both appear on the invoice at the end of the month, as usual.
-- **Fees billed in arrears** that are added, removed or changed are charged
-  for the part of the month each applied to, by time. A fourth cross connect
-  added on 2 May to a contract billed on the 18th is charged from 2 May, on the
-  invoice of 18 May, beside the three charged for the whole month.
+- **The billing period under way stays on the old Offer.** Its usage is rated
+  at the old rates and its fees are charged as before. From the billing date,
+  usage is rated at the new rates and fees are charged as the new Offer says.
+  So each invoice carries one price for each charge. A fourth cross connect
+  added on 2 May to a contract billed on the 18th is charged from 18 May.
+- **A quarterly or annual fee billed in advance holds back the whole
+  amendment.** When the Offer the account is on has one, the change waits for
+  the end of that fee's period instead: a billing date every three or twelve
+  months from the contract's billing day, whichever is the longest such fee.
+  OpenMeter doesn't credit an issued invoice, so a change in the middle of the
+  fee's period would charge the rest of it again. The wait covers every part
+  of the amendment, usage rates and monthly fees included, and can last up to
+  a year. Until then, anything that can't wait is a [staff
+  charge](staff-charges.md).
+- **A missed billing date** (the provider was down, say) doesn't push a
+  monthly change back by a month: it's made as soon as the provider can make
+  it. A missed quarterly or annual boundary is never made late. The change
+  waits for the next one, since the fee's next period is already invoiced at
+  the old price.
 - **One-time fees** can't be part of an amendment once the contract has
   started: billing's webhook refuses an Offer that charges one, because
   providers charge an Offer's one-time fees whenever an account moves onto it,
   so the setup fee would be charged again. An amendment that leaves the setup
-  fee out doesn't refund it. A one-off charge mid-contract isn't supported yet.
-- **Fees billed in advance** change from the next billing date, since the
-  current month is already invoiced. That covers adding one, removing one,
-  changing its quantity or amount, and moving a fee between in advance and in
-  arrears. A customer's new rack price, for example, is a new pricing replacing
-  the old one, and changing both at the boundary means the current month isn't
-  charged twice.
+  fee out doesn't refund it. A one-off charge mid-contract is a [staff
+  charge](staff-charges.md).
+- **Changing `offerRef` again** while an amendment waits replaces it. The
+  change at the boundary is onto whichever Offer `offerRef` names then, and the
+  wait is worked out from the Offer the account is on, not the new one.
+
+While an amendment waits, the entitlement's `OpenMeterSubscriptionSynced`
+condition has reason `OfferChangeScheduled` and says when it takes effect, and
+the `openmeter.miloapis.com/offerChangeAt` annotation holds the date. The staff
+portal shows it on the account's contract.
+
+Making amendments apply when they're made, with only a quarterly or annual
+fee's own change held to its period, is the planned next step: see
+[Amendments That Apply When Made](#amendments-that-apply-when-made).
 
 Before a contract starts, its Offer can change freely, and the contract starts
-on whichever Offer it names then. Entitlements without a contract also change
+on whichever Offer it names then. Entitlements without a contract change
 immediately, as an account switching Offers in the portal expects.
 
 ### Contract Fees
@@ -802,7 +823,8 @@ status:
   the contract's start, billing day and the fee's interval. The portal can show
   "36 months, until 18 April 2029" without doing the date arithmetic itself.
 - An amended contract shows the new Offer's fees as soon as `offerRef`
-  changes, although fees billed in advance change from the next billing date.
+  changes, although they're billed from the next billing date, or later when
+  the contract has a quarterly or annual fee billed in advance.
 - Once the contract has started, billing cycles follow `billingDayOfMonth`
   instead of the payment terms' `invoiceDayOfMonth`: in the portal's usage
   cycles, and in the usage tools of Patch and `datumctl billing`.
@@ -905,10 +927,9 @@ An invoicing provider:
 - When a contract is added to an entitlement it already bills, keeps billing
   the account as before until `contract.startsAt`, then moves it onto
   `offerRef` and the contract's billing day.
-- Once a contract has started, applies a change of `offerRef` when it's
-  made: usage, fees billed in arrears and new one-time fees at once, prorated
-  by time, and fees billed in advance from the next billing date. It never
-  charges a one-time fee twice.
+- Once a contract has started, applies a change of `offerRef` from the next
+  billing date, so the period under way is billed entirely on the old Offer.
+  It never charges a one-time fee twice.
 - Bills each `Recurring` fee by its snapshot's `billingTiming`, and one
   without it in advance.
 - Fulfils `InvoiceRequest`s for accounts it invoices, writing status only:
@@ -931,9 +952,9 @@ An invoicing provider:
 - Doesn't need `serviceRef` on a fee.
 - Charges a `Recurring` fee once per its `interval`, with periods counted from
   the account's billing day.
-- Holds a change to a quarterly or annual fee billed in advance until the end
-  of the fee's own period, and never sends it late: a missed boundary waits for
-  the next one.
+- Holds an amendment to a contract whose Offer has a quarterly or annual fee
+  billed in advance until the end of that fee's period, and never makes it
+  late: a missed boundary waits for the next one.
 - Stops charging a fee with `periods` after its last period, so its last charge
   is for the period ending on the fee's `endsAt`.
 
@@ -943,55 +964,34 @@ each fee's rate card the cadence of its interval: `P1M`, `P3M` or `P1Y`. A card'
 periods follow its cadence from the subscription's billing anchor, and OpenMeter
 invoices each charge with whatever else is due then.
 
-A quarterly or annual fee billed in advance needs care when a contract is
-amended. It should change at the end of its own period, but OpenMeter's
-`next_billing_cycle` edit timing is the end of the subscription's monthly
-billing period, not the rate card's, and an edit to a running subscription
-can't take a custom time. Edited at the next monthly billing date, an annual
-fee charged on 18 April would end on, say, 18 July, and the new version would
-be charged pro rata from 18 July to the next 18 April. OpenMeter wouldn't credit
-the year already invoiced: an issued invoice can't change, and its subscription
-sync only records a validation issue against it. The customer would pay twice
-for July to April.
+A quarterly or annual fee billed in advance is why an amendment can wait so
+long. openmeter-provider amends a contract by changing the subscription's plan
+(see below), and a plan change in the middle of the fee's period would leave
+its invoice standing: OpenMeter doesn't credit an issued invoice, and the new
+subscription charges the fee again from the change. An annual fee charged on
+18 April and changed on 18 July would be paid twice for July to April. So when
+the plan the subscription is on bills such a fee, the provider times the change
+at the end of the fee's own period: a billing date every three or twelve months
+from the subscription's billing anchor, for the longest such fee. It waits for
+that boundary and changes plan then, timed at the boundary itself. A missed
+boundary waits for the next one, since by then the fee's next period has been
+invoiced at the old price. The rest of the amendment waits with it.
 
-Changing plan, as amendments did before, doesn't avoid this. Ending the old
-subscription in July leaves the year's invoice standing in the same way, and
-the new subscription charges every one-time fee again. A plan change timed for
-18 April would be safe, but it would hold back the whole amendment, usage
-prices and monthly fees included, for up to a year.
-
-What made the old plan changes safe was their timing: they waited for a
-billing date when nothing had been paid in advance. With monthly fees that's
-every billing date; with an annual fee it's only the anniversary. So
-openmeter-provider keeps that timing for just the fees that need it, and uses
-the hold it already has for deferred plan changes (`periodChangeTime` and
-`ChangeDue`):
-
-- The rest of the amendment is sent as an edit straight away.
-- A change to a quarterly or annual in-advance fee is held, with the end of the
-  fee's own period as its boundary instead of the subscription's month.
-- It's sent as an edit to that fee alone, not a plan change, so one-time fees
-  aren't charged again. Since an edit can't take a custom time, the provider
-  sends it during the last monthly billing period before the boundary with
-  `next_billing_cycle` timing, which lands on the boundary.
-- If the provider misses that month, because it was down, say, the change waits
-  for the fee's next period. That's unlike a deferred plan change, which
-  `ChangeDue` then makes straight away: once the boundary has passed, the next
-  period has been invoiced at the old price, and a late change would charge
-  that period twice.
-
-Fees billed in arrears don't need any of this: the old version is charged pro
-rata up to the change and the new one from it.
-
-Ending a fee after its `periods` uses the same hold. OpenMeter can end one item
+Ending a fee after its `periods` is the one change the provider makes by
+editing the subscription rather than changing plan. OpenMeter can end one item
 of a subscription early, by removing it, but only when the edit takes effect:
-an item can't be given an end date in advance. So openmeter-provider holds the
-removal and sends it during the last monthly billing period before the fee's
-`endsAt`, timed `next_billing_cycle`, so it lands on that date. Sent any later,
-the fee's next period would already be charged in advance, and OpenMeter won't
-credit it. Unlike an amendment, a missed end can't wait for the next boundary,
-which would charge more periods: the provider removes the fee straight away
-and reports the period that was charged after the end, for staff to credit.
+an item can't be given an end date in advance, and an edit can't take a custom
+time, only `immediate` or `next_billing_cycle` (the end of the subscription's
+monthly billing period). So openmeter-provider holds the removal and sends it
+during the last monthly billing period before the fee's `endsAt`, timed
+`next_billing_cycle`, so it lands on that date. Sent any later, the fee's next
+period would already be charged in advance, and OpenMeter won't credit it. A
+missed end can't wait for the next boundary, which would charge more periods:
+the provider removes the fee straight away and reports the period that was
+charged after the end, for staff to credit. An amendment's plan has every fee
+of the contract, ended ones included, so when an amendment brings back a fee
+whose last period is already over, the provider removes it as soon as the new
+subscription starts.
 
 OpenMeter's flat-price rate cards have no quantity, so openmeter-provider sets
 the rate card's amount to the fee's amount times its quantity and adds the
@@ -1027,46 +1027,24 @@ entitlement that the contract has started, so a change made after that is
 treated as an amendment rather than the move onto the contract.
 ([openmeter-provider#93](https://github.com/milo-os/openmeter-provider/pull/93))
 
-An amendment doesn't change plan. A plan change in OpenMeter ends the
-subscription and starts another, which would:
+An amendment is a change of plan, onto the new Offer's plan, timed at the end
+of the subscription's billing period and keeping its billing anchor. A plan
+change in OpenMeter ends the subscription and starts another. In the middle of
+a period, that would invoice the old subscription's usage on an invoice of its
+own and charge each in-advance fee again for the rest of the period, since
+OpenMeter doesn't credit the part of an issued invoice the old subscription no
+longer covers. On a billing date none of that happens: the period's usage is
+invoiced as usual and nothing paid in advance is left over. So the provider
+waits for the billing date (longer for a quarterly or annual fee, as above),
+times the change at it, and records the date in the entitlement's
+`openmeter.miloapis.com/offerChangeAt` annotation meanwhile. If it misses a
+monthly billing date, it changes plan as soon as it can rather than a month
+late. The new subscription would charge any one-time fee in the new plan,
+which is why billing refuses an amendment that has one.
 
-- invoice the old subscription's usage straight away, on an invoice of its own,
-  rather than at the end of the month;
-- charge each in-advance fee again for the rest of the month, since OpenMeter
-  doesn't credit the part of an issued invoice that the old subscription no
-  longer covers;
-- charge every one-time fee in the new plan again, as part of a new
-  subscription.
-
-Instead the provider edits the account's subscription in place, comparing its
-items with the new Offer's rate cards by key:
-
-- One edit, with timing `immediate`, makes the changes that apply at once:
-  usage rate cards and fees in arrears that are added, removed or replaced, and
-  new one-time fees. OpenMeter closes a replaced item at the edit and prorates
-  both versions, and invoices the usage and fees of both on the usual invoice.
-- A second, with timing `next_billing_cycle`, makes the changes to fees in
-  advance.
-- Items whose rate card is unchanged, and one-time fees already on the
-  subscription, are left alone, so nothing is charged twice. A one-time fee
-  missing from the new Offer stays on the subscription.
-
-The subscription stays on the plan it started with, so the provider records the
-Offer it last applied on the entitlement and compares the subscription's items,
-not its plan, with that Offer to decide whether it's up to date. An amendment
-made while a `next_billing_cycle` edit is still waiting replaces what's
-waiting.
-
-This needs OpenMeter's v3 subscription edit API, added after the version
-deployed (1.0.0-beta.232): v1 edits can't carry a usage rate card's
-`unit_config`. So OpenMeter is upgraded first. To be checked against a running
-OpenMeter before relying on it:
-
-- how a second edit replaces a waiting `next_billing_cycle` edit;
-- that proration of a fee replaced mid-month rounds each part to the cent,
-  which can leave the two parts a cent off the full price;
-- that an immediate edit adds no invoice of its own for fees in arrears or
-  usage.
+Making amendments apply when they're made, by editing the subscription in
+place instead, is the planned next step: see [Amendments That Apply When
+Made](#amendments-that-apply-when-made).
 
 ### RBAC
 
@@ -1092,6 +1070,78 @@ account acme". Deleting one is recorded too. The provider's status writes are
 system actions and aren't shown.
 
 ## Next Steps
+
+### Amendments That Apply When Made
+
+Today an amendment waits for the next billing date, or for up to a year when
+the contract has a quarterly or annual fee billed in advance (see [Amending a
+Contract](#amending-a-contract)). The plan is for a started contract's
+amendment to apply when it's made:
+
+- **Usage** is rated at the old rates up to the change and the new ones after
+  it. Both appear on the invoice at the end of the month, as usual.
+- **Fees billed in arrears** that are added, removed or changed are charged
+  for the part of the month each applied to, by time. A fourth cross connect
+  added on 2 May to a contract billed on the 18th is charged from 2 May, on the
+  invoice of 18 May, beside the three charged for the whole month.
+- **Monthly fees billed in advance** change from the next billing date, since
+  the current month is already invoiced. That covers adding one, removing one,
+  changing its quantity or amount, and moving a fee between in advance and in
+  arrears.
+- **A quarterly or annual fee billed in advance** changes at the end of its own
+  period, and only that fee's change waits for it. The rest of the amendment
+  goes ahead.
+- **One-time fees** stay out of amendments, as billing's webhook refuses them
+  today.
+
+openmeter-provider would edit the account's subscription in place, rather than
+change plan, comparing its items with the new Offer's rate cards by key:
+
+- One edit, with timing `immediate`, makes the changes that apply at once:
+  usage rate cards and fees in arrears that are added, removed or replaced.
+  OpenMeter closes a replaced item at the edit and prorates both versions, and
+  invoices the usage and fees of both on the usual invoice.
+- A second, with timing `next_billing_cycle`, makes the changes to monthly fees
+  in advance.
+- A change to a quarterly or annual fee in advance is held, with the end of the
+  fee's own period as its boundary, like a fee's end after its `periods`. An
+  edit can't take a custom time, so the provider sends it as an edit to that
+  fee alone during the last monthly billing period before the boundary, timed
+  `next_billing_cycle`, which lands on the boundary. If the provider misses
+  that month, the change waits for the fee's next period: once the boundary
+  has passed, the next period has been invoiced at the old price, and a late
+  change would charge it twice.
+- Items whose rate card is unchanged, and one-time fees already on the
+  subscription, are left alone, so nothing is charged twice. A one-time fee
+  missing from the new Offer stays on the subscription. So does a fee whose
+  `periods` have ended: it isn't added back.
+
+The subscription stays on the plan it started with, so the provider records on
+the entitlement the Offer it last applied, and compares the subscription's
+items, not its plan, with that Offer to decide whether it's up to date. An
+amendment made while a `next_billing_cycle` edit is waiting replaces what's
+waiting. Entitlements without a contract, and moving an account onto a
+contract, still change plan.
+
+This needs OpenMeter's v3 subscription edit API, since v1 edits can't carry a
+usage rate card's `unit_config`. The version deployed in staging and
+production, 1.0.0-beta.236, has it: its `add_item` takes a whole rate card,
+`unit_config` included, and openmeter-provider already uses its `remove_item`
+to end fees after their `periods`. So no upgrade is needed first. To be checked
+against a running OpenMeter before relying on it:
+
+- how a second `next_billing_cycle` edit, or an `immediate` one, treats an
+  edit already waiting, including a fee's scheduled end;
+- that an immediate edit adds no invoice of its own for fees in arrears or
+  usage;
+- that proration of a fee replaced mid-month rounds each part to the cent,
+  which can leave the two parts a cent off the full price;
+- whether a usage rate card replaced mid-month counts graduated tiers from the
+  start of the billing period or from the change;
+- when a quarterly or annual fee added by an edit is first charged, and for
+  what period;
+- that an edited subscription can still be canceled, changed onto another plan
+  and migrated, for a contract's stop and for later plan versions.
 
 ### End of Term
 
@@ -1244,3 +1294,8 @@ list price.
   customers.
 - 2026-11-21: `status.contract.billingDay` says whether the contract bills on
   its start day or the account's invoice day.
+- 2026-12-08: Corrected to what ships. openmeter-provider amends a started
+  contract by changing plan at the next billing date, and a quarterly or annual
+  fee billed in advance holds the whole amendment to the end of its period.
+  The 2026-11-10 design, editing the subscription in place so amendments apply
+  when they're made, moved to [Next Steps](#amendments-that-apply-when-made).
