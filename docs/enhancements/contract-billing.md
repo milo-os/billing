@@ -1089,8 +1089,10 @@ amendment to apply when it's made:
   changing its quantity or amount, and moving a fee between in advance and in
   arrears.
 - **A quarterly or annual fee billed in advance** changes at the end of its own
-  period, and only that fee's change waits for it. The rest of the amendment
-  goes ahead.
+  period by default, and only that fee's change waits for it. The rest of the
+  amendment goes ahead. Staff can choose to change it straight away instead,
+  and credit the part of its period already paid for (see [Replacing a
+  quarterly or annual fee](#replacing-a-quarterly-or-annual-fee)).
 - **One-time fees** stay out of amendments, as billing's webhook refuses them
   today.
 
@@ -1145,6 +1147,56 @@ read (the v3 read shows the items active now, and the v1 read refuses a
 subscription that has `unit_config`), so the provider records on the
 entitlement what it last scheduled, and sends the pair again only when that
 changes. An amendment made while changes are waiting replaces them.
+
+#### Replacing a Quarterly or Annual Fee
+
+A customer's new price for a fee is usually a new pricing, with a new rate
+card key, so the provider can't tell that it replaces the old fee rather than
+being charged beside it. For a quarterly or annual fee billed in advance that
+matters: the old fee's period is already paid for, and a new fee started now
+would charge for it again. So two fields on the Offer's reference say how a fee
+changes, as `quantity` and `periods` do:
+
+```yaml
+servicePricingRefs:
+  - name: acme-rack-2027
+    replaces: acme-rack-2026       # the fee on the contract this one takes over from
+    amendmentTiming: PeriodEnd     # or Immediately
+```
+
+- `replaces` names a fee on the Offer the contract is on now. The two are
+  treated as one fee changing price, not one removed and another added.
+- `amendmentTiming` says when the fee's change applies, whether it replaces
+  another or keeps its pricing and changes its quantity:
+  - `PeriodEnd`, the default, waits for the end of the period the fee is
+    already paid for, then starts the new fee, as above. Nothing is charged
+    twice and nothing needs crediting.
+  - `Immediately` makes the change when the amendment is made. The old fee
+    stops and the new one starts, charged pro rata to the end of its current
+    period, counted from the contract's billing day. OpenMeter doesn't credit
+    the part of the old fee's period that's already invoiced, so the provider
+    works out that amount and reports it on the entitlement, as an event and
+    in the `OpenMeterSubscriptionSynced` condition, for staff to credit with a
+    Stripe credit note. Once the provider honours `CreditGrant`s
+    ([Credits](credits/README.md)), it can grant the credit itself.
+- Both are for `Recurring` fees billed in advance quarterly or annually.
+  Billing refuses them on other fees, whose changes are already exact: fees in
+  arrears are prorated when they change, and monthly fees in advance change on
+  the next billing date.
+- The Offer webhook can't see the contract, so the check that `replaces` names
+  a fee on the contract's current Offer, of the same interval, is made on the
+  BillingEntitlement update that changes `offerRef`.
+- A quarterly or annual fee removed without a replacement stops at the end of
+  its paid period. One added without replacing another starts on the next
+  billing date, or at once with `amendmentTiming: Immediately`, and runs on
+  the contract's periods.
+- The staff portal sets `replaces` itself when staff change the price of a fee
+  already on the contract, which is how a new pricing is made, and asks only
+  for the timing. Billing warns when an amendment removes a quarterly or
+  annual fee and adds another of the same interval without `replaces`, since
+  that's probably a replacement staff didn't mark.
+- `status.contract` shows both fees while a `PeriodEnd` change waits: the old
+  one with the date it ends, the new one with the date it starts.
 
 This needs OpenMeter's v3 subscription edit API, since v1 edits can't carry a
 usage rate card's `unit_config`. The version deployed in staging and
