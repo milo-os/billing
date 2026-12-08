@@ -448,13 +448,13 @@ func TestValidateChargeDelete(t *testing.T) {
 	invoiced := func() *billingv1alpha1.Charge {
 		c := customCharge()
 		c.Status.Phase = billingv1alpha1.ChargePhaseInvoiced
-		c.OwnerReferences = []metav1.OwnerReference{{APIVersion: billingv1alpha1.GroupVersion.String(), Kind: "BillingAccount", Name: "acme", UID: "acme-uid"}}
+		c.OwnerReferences = []metav1.OwnerReference{{Kind: "BillingAccount", Name: "acme", UID: "acme-uid"}}
 		return c
 	}
 	onInvoice := func(status metav1.ConditionStatus) *billingv1alpha1.Charge {
 		c := customCharge()
 		c.Status.Phase = billingv1alpha1.ChargePhaseScheduled
-		c.OwnerReferences = []metav1.OwnerReference{{APIVersion: billingv1alpha1.GroupVersion.String(), Kind: "BillingAccount", Name: "acme", UID: "acme-uid"}}
+		c.OwnerReferences = []metav1.OwnerReference{{Kind: "BillingAccount", Name: "acme", UID: "acme-uid"}}
 		c.Status.Conditions = []metav1.Condition{{Type: billingv1alpha1.ChargeConditionOnInvoice, Status: status, Reason: "Added"}}
 		return c
 	}
@@ -488,6 +488,16 @@ func TestValidateChargeDelete(t *testing.T) {
 			return a
 		}()}, allowed: true},
 		{name: "an invoiced charge whose account is gone", charge: invoiced(), objs: []client.Object{ns}, allowed: true},
+		{name: "an invoiced charge whose account was replaced", charge: func() *billingv1alpha1.Charge {
+			c := invoiced()
+			c.OwnerReferences[0].UID = "old-acme-uid"
+			return c
+		}(), objs: []client.Object{ns, chargeTestAccount(true)}, allowed: true},
+		{name: "an invoiced charge with a second owner gone and its account live", charge: func() *billingv1alpha1.Charge {
+			c := invoiced()
+			c.OwnerReferences = append(c.OwnerReferences, metav1.OwnerReference{APIVersion: "v1", Kind: "Namespace", Name: "org-gone", UID: "org-gone-uid"})
+			return c
+		}(), objs: []client.Object{ns, chargeTestAccount(true)}},
 		{name: "an invoiced charge in a terminating namespace", charge: invoiced(), objs: []client.Object{
 			&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "org-acme", DeletionTimestamp: &now, Finalizers: []string{"kubernetes"}}},
 			chargeTestAccount(true),

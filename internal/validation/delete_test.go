@@ -105,6 +105,18 @@ func TestValidateBillingEntitlementDelete(t *testing.T) {
 			be.OwnerReferences = accountOwner("acme-uid")
 			return be
 		}(), objs: []client.Object{ns, account}},
+		{name: "a contract in force with a second owner gone and its account live", entitlement: func() *billingv1alpha1.BillingEntitlement {
+			be := running()
+			be.OwnerReferences = append(accountOwner("acme-uid"), metav1.OwnerReference{APIVersion: "v1", Kind: "Namespace", Name: "org-gone", UID: "org-gone-uid"})
+			return be
+		}(), objs: []client.Object{ns, account}},
+		{name: "a contract in force owned by another account that's gone", entitlement: func() *billingv1alpha1.BillingEntitlement {
+			be := running()
+			be.OwnerReferences = []metav1.OwnerReference{{
+				APIVersion: billingv1alpha1.GroupVersion.String(), Kind: "BillingAccount", Name: "other", UID: "other-uid",
+			}}
+			return be
+		}(), objs: []client.Object{ns, account}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -156,6 +168,12 @@ func TestValidateOfferDelete(t *testing.T) {
 		{name: "a published offer only a deleting entitlement uses", offer: published(), objs: []client.Object{deletingUser}, allowed: true},
 		{name: "a published offer in use whose owner is gone", offer: ownedBy("org-gone"), objs: []client.Object{user}, allowed: true},
 		{name: "a published offer in use whose owner is still there", offer: ownedBy("org-acme"), objs: []client.Object{user, ns}},
+		{name: "a published offer in use with one owner gone and one still there", offer: func() *billingv1alpha1.Offer {
+			o := ownedBy("org-acme")
+			o.OwnerReferences = append(o.OwnerReferences, metav1.OwnerReference{APIVersion: "v1", Kind: "Namespace", Name: "org-gone", UID: "org-gone-uid"})
+			return o
+		}(), objs: []client.Object{user, ns}},
+		{name: "a published offer in use with no owners", offer: published(), objs: []client.Object{user, ns}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -216,6 +234,11 @@ func TestValidateBillingArrangementDelete(t *testing.T) {
 		}(), objs: []client.Object{ns, account}, allowed: true},
 		{name: "terms in force in a terminating namespace", arrangement: active(),
 			objs: []client.Object{deleteTestNamespace(true), account}, allowed: true},
+		{name: "terms in force with a second owner gone and their account live", arrangement: func() *billingv1alpha1.BillingArrangement {
+			arr := active()
+			arr.OwnerReferences = append(arr.OwnerReferences, metav1.OwnerReference{APIVersion: "v1", Kind: "Namespace", Name: "org-gone", UID: "org-gone-uid"})
+			return arr
+		}(), objs: []client.Object{ns, account}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

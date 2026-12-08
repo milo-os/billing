@@ -26,24 +26,42 @@ func DeletedWithParent(ctx context.Context, c client.Reader, obj client.Object, 
 		}
 	}
 	if accountName != "" {
-		var account billingv1alpha1.BillingAccount
-		err := c.Get(ctx, client.ObjectKey{Namespace: obj.GetNamespace(), Name: accountName}, &account)
-		switch {
-		case apierrors.IsNotFound(err):
-			return true, nil
-		case err != nil:
-			return false, fmt.Errorf("reading billing account %q: %w", accountName, err)
-		case !account.DeletionTimestamp.IsZero():
-			return true, nil
-		}
+		return accountGone(ctx, c, obj, accountName)
+	}
+	return noLiveOwner(ctx, c, obj)
+}
+
+func accountGone(ctx context.Context, c client.Reader, obj client.Object, accountName string) (bool, error) {
+	var account billingv1alpha1.BillingAccount
+	err := c.Get(ctx, client.ObjectKey{Namespace: obj.GetNamespace(), Name: accountName}, &account)
+	switch {
+	case apierrors.IsNotFound(err):
+		return true, nil
+	case err != nil:
+		return false, fmt.Errorf("reading billing account %q: %w", accountName, err)
+	case !account.DeletionTimestamp.IsZero():
+		return true, nil
 	}
 	for _, ref := range obj.GetOwnerReferences() {
-		gone, err := ownerGone(ctx, c, obj.GetNamespace(), ref)
-		if err != nil || gone {
-			return gone, err
+		if ref.Kind == "BillingAccount" && ref.Name == accountName && ref.UID != "" && ref.UID != account.UID {
+			return true, nil
 		}
 	}
 	return false, nil
+}
+
+func noLiveOwner(ctx context.Context, c client.Reader, obj client.Object) (bool, error) {
+	refs := obj.GetOwnerReferences()
+	if len(refs) == 0 {
+		return false, nil
+	}
+	for _, ref := range refs {
+		gone, err := ownerGone(ctx, c, obj.GetNamespace(), ref)
+		if err != nil || !gone {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 func ownerGone(ctx context.Context, c client.Reader, namespace string, ref metav1.OwnerReference) (bool, error) {
