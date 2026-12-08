@@ -74,6 +74,15 @@ spec:
                 x-kubernetes-validations:
                 - message: billingAccountRef can't be changed
                   rule: self == oldSelf
+              daysUntilDue:
+                description: |-
+                  DaysUntilDue is how many days the customer has to pay the charges'
+                  invoice, in place of the net days of the account's payment terms.
+                  Only when they're invoiced now, to an account on payment terms.
+                format: int32
+                maximum: 365
+                minimum: 1
+                type: integer
               invoice:
                 default: NextInvoice
                 description: |-
@@ -120,6 +129,13 @@ spec:
                         Note is for staff and finance, kept on the invoice line's metadata.
                         It's never printed on the invoice or shown to the customer.
                       maxLength: 500
+                      type: string
+                    pricingUnit:
+                      description: |-
+                        PricingUnit is what unitAmount is per (e.g. "hr", "kWh"), shown in
+                        the portals as "192 hr × $26.48". Defaulted from the pricing's
+                        pricingUnit. It isn't printed on the invoice.
+                      maxLength: 32
                       type: string
                     quantity:
                       description: |-
@@ -196,9 +212,10 @@ spec:
                     unitAmount:
                       description: |-
                         UnitAmount is the price of one, before any discount: a decimal with
-                        up to two decimal places, zero or more (e.g. "300.00"). Defaulted
-                        from the pricing's amount; staff may change it.
-                      pattern: ^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$
+                        up to twelve decimal places, zero or more (e.g. "300.00",
+                        "26.480729"). The amount, quantity × unitAmount, is rounded to the
+                        cent. Defaulted from the pricing's amount; staff may change it.
+                      pattern: ^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$
                       type: string
                   required:
                   - quantity
@@ -218,6 +235,10 @@ spec:
             - billingAccountRef
             - lines
             type: object
+            x-kubernetes-validations:
+            - message: only charges invoiced now can have their own due date (daysUntilDue)
+              rule: '!has(self.daysUntilDue) || (has(self.invoice) && self.invoice
+                == ''Now'')'
         required:
         - spec
         type: object

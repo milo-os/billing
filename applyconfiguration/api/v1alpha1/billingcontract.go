@@ -16,20 +16,31 @@ import (
 type BillingContractApplyConfiguration struct {
 	// StartsAt is when the contract starts, at midnight UTC. The Offer's
 	// charges start on this day, so a one-time setup fee is charged then,
-	// and, unless billingDay is InvoiceDay, monthly charges bill on this day
+	// and, when billingDay is StartDate, monthly charges bill on this day
 	// of each month: a contract starting on the 18th bills on the 18th, and
 	// one starting on the 29th, 30th or 31st bills on the last day of
-	// shorter months. When the
-	// contract is set, it may be today or up to a year ahead, but not in
-	// the past: billing providers can't start charging retroactively.
-	// Immutable.
+	// shorter months.
 	//
+	// When the contract is set, it may be up to a year ahead, or up to 31
+	// days in the past. A contract set after its start moves the account
+	// onto its Offer straight away, and its recurring fees are still
+	// charged from startsAt: billing providers that can't start charging
+	// in the past, such as OpenMeter, charge the days in between on the
+	// first invoice, as part of each fee's first period. The account's
+	// usage before it's moved stays on its previous Offer. A contract
+	// can't start in the past when that Offer charges recurring fees,
+	// which would charge the same days twice.
+	//
+	// Immutable.
 	StartsAt *v1.Time `json:"startsAt,omitempty"`
 	// BillingDay is the day of the month the contract bills on.
 	//
 	// StartDate, the default, bills on the day it starts, so every period
 	// is a full one: a contract starting on the 15th bills the 15th to the
 	// 15th.
+	//
+	// DayOfMonth bills on billingDayOfMonth, and works as InvoiceDay does,
+	// below, on that day instead of the account's invoice day.
 	//
 	// InvoiceDay bills on the account's invoice day (its payment terms'
 	// invoiceDayOfMonth, the 1st under the standard terms), like an account
@@ -42,11 +53,13 @@ type BillingContractApplyConfiguration struct {
 	// that many whole periods after the prorated one.
 	//
 	// Immutable.
-	//
 	BillingDay *apiv1alpha1.ContractBillingDay `json:"billingDay,omitempty"`
+	// BillingDayOfMonth is the day of the month, 1 to 28, a contract whose
+	// billingDay is DayOfMonth bills on. Required then, and not allowed
+	// otherwise. Immutable.
+	BillingDayOfMonth *int32 `json:"billingDayOfMonth,omitempty"`
 	// Term is how long the contract runs and what happens when it ends.
 	// Without one, the contract runs until it's changed.
-	//
 	Term *ContractTermApplyConfiguration `json:"term,omitempty"`
 }
 
@@ -69,6 +82,14 @@ func (b *BillingContractApplyConfiguration) WithStartsAt(value v1.Time) *Billing
 // If called multiple times, the BillingDay field is set to the value of the last call.
 func (b *BillingContractApplyConfiguration) WithBillingDay(value apiv1alpha1.ContractBillingDay) *BillingContractApplyConfiguration {
 	b.BillingDay = &value
+	return b
+}
+
+// WithBillingDayOfMonth sets the BillingDayOfMonth field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the BillingDayOfMonth field is set to the value of the last call.
+func (b *BillingContractApplyConfiguration) WithBillingDayOfMonth(value int32) *BillingContractApplyConfiguration {
+	b.BillingDayOfMonth = &value
 	return b
 }
 

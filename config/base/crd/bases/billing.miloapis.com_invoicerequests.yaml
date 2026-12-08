@@ -114,7 +114,16 @@ spec:
                     enum:
                     - StartDate
                     - InvoiceDay
+                    - DayOfMonth
                     type: string
+                  billingDayOfMonth:
+                    description: |-
+                      BillingDayOfMonth is the day it would bill on when billingDay is
+                      DayOfMonth, as BillingContract.BillingDayOfMonth.
+                    format: int32
+                    maximum: 28
+                    minimum: 1
+                    type: integer
                   offerRef:
                     description: OfferRef names the contract's Offer.
                     properties:
@@ -136,6 +145,11 @@ spec:
                 - offerRef
                 - startsAt
                 type: object
+                x-kubernetes-validations:
+                - message: billingDayOfMonth is required when billingDay is DayOfMonth,
+                    and not allowed otherwise
+                  rule: has(self.billingDayOfMonth) == (has(self.billingDay) && self.billingDay
+                    == 'DayOfMonth')
               draft:
                 description: |-
                   Draft, on a Preview, also leaves the invoice as a draft in the

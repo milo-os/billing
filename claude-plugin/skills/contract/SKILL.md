@@ -32,10 +32,11 @@ account without one pays only for usage at its plan's prices.
 
 **Start and billing day.** The contract bills on one day of the month; a
 month shorter than that bills on its last day. It is either the day the
-contract started, so every period is whole, or the account's invoice day, so
-the first period runs from the start to the next billing date and is
-prorated. On the invoice day, quarterly fees bill in January, April, July
-and October, and annual fees in January.
+contract started, so every period is whole, or another day (the account's
+invoice day, or one agreed for the contract), so the first period runs from
+the start to the next billing date and is prorated. On another day,
+quarterly fees bill in January, April, July and October, and annual fees in
+January.
 
 **Fees.** Each fee is charged its amount times its quantity, sometimes per a
 unit such as a port.

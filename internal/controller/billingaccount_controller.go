@@ -603,9 +603,9 @@ func accountContract(entitlement *billingv1alpha1.BillingEntitlement, offer *bil
 		BillingDayOfMonth: int32(startsAt.UTC().Day()),
 		BillingDay:        billingv1alpha1.ContractBillingDayStartDate,
 	}
-	if validation.ContractBillsOnInvoiceDay(terms) {
-		contract.BillingDayOfMonth = invoiceDay
-		contract.BillingDay = billingv1alpha1.ContractBillingDayInvoiceDay
+	if day, ok := validation.ContractSetBillingDay(terms, invoiceDay); ok {
+		contract.BillingDayOfMonth = day
+		contract.BillingDay = terms.BillingDay
 	}
 	if state, ok := validation.ContractTermAt(terms, invoiceDay, now); ok {
 		contract.Term = accountContractTerm(terms.Term, state)

@@ -172,12 +172,13 @@ func NextContractTermBoundary(state ContractTermState, ok bool, now time.Time) t
 
 // contractPeriodStart returns when a contract's fee charged every interval
 // starts counting whole periods: the contract's start, or, for a contract
-// billed on the invoice day, its first billing date for that interval.
+// billed on a set day (see ContractSetBillingDay), its first billing date
+// for that interval.
 func contractPeriodStart(contract *billingv1alpha1.BillingContract, invoiceDay int32,
 	interval billingv1alpha1.ChargeInterval) time.Time {
 	start := contract.StartsAt.UTC()
-	if ContractBillsOnInvoiceDay(contract) {
-		start = NextBillingDate(start, invoiceDay, interval)
+	if day, ok := ContractSetBillingDay(contract, invoiceDay); ok {
+		start = NextBillingDate(start, day, interval)
 	}
 	return start
 }

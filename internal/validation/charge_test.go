@@ -126,7 +126,13 @@ func TestChargeAmounts(t *testing.T) {
 		{qty: "2", unit: "250.00", pct: "10", amount: "500.00", due: "450.00"},
 		{qty: "1", unit: "0", amount: "0.00", due: "0.00"},
 		{qty: "1", unit: "99.99", pct: "100", amount: "99.99", due: "0.00"},
-		{qty: "3.33", unit: "0.15", wantErrContains: "isn't whole cents"},
+		{qty: "3.33", unit: "0.15", amount: "0.50", due: "0.50"},
+		{qty: "192", unit: "26.480729", amount: "5084.30", due: "5084.30"},
+		{qty: "3", unit: "0.333", amount: "1.00", due: "1.00"},
+		{qty: "1", unit: "0.004", amount: "0.00", due: "0.00"},
+		{qty: "2", unit: "26.480729", pct: "50", amount: "52.96", due: "26.48"},
+		{qty: "1", unit: "0.005", wantErrContains: "exactly half a cent"},
+		{qty: "3", unit: "1.835", wantErrContains: "exactly half a cent"},
 		{qty: "1", unit: "3.35", pct: "10", wantErrContains: "discount on 3.35"},
 		{qty: "0", unit: "1", wantErrContains: "positive"},
 	}
@@ -177,11 +183,67 @@ func TestApplyChargeDefaults(t *testing.T) {
 		t.Fatalf("staff values overwritten: %+v", own)
 	}
 
-	// A pricing priced in fractions of a cent can't be a default price.
+	// A pricing priced in fractions of a cent is a default price, and its
+	// unit comes with it.
+	hourly := chargeTestPricing("p", billingv1alpha1.ChargeTypeOneTime, "26.4807290")
+	hourly.Spec.PricingUnit = "hr"
 	fractional := &billingv1alpha1.ChargeSpec{ServicePricingRef: &billingv1alpha1.ChargeServicePricingRef{Name: "p"}}
-	ApplyChargeDefaults(fractional, chargeTestPricing("p", billingv1alpha1.ChargeTypeOneTime, "0.005"), nil, chargeNow)
-	if fractional.UnitAmount != "" || fractional.ServicePeriod != nil {
-		t.Fatalf("got %+v; want no price and no period", fractional)
+	ApplyChargeDefaults(fractional, hourly, nil, chargeNow)
+	if fractional.UnitAmount != "26.480729" || fractional.PricingUnit != "hr" || fractional.ServicePeriod != nil {
+		t.Fatalf("got %+v; want 26.480729 per hr and no period", fractional)
+	}
+
+	// Staff's own unit wins over the catalog's.
+	ownUnit := &billingv1alpha1.ChargeSpec{ServicePricingRef: &billingv1alpha1.ChargeServicePricingRef{Name: "p"}, PricingUnit: "GPU-hr"}
+	ApplyChargeDefaults(ownUnit, hourly, nil, chargeNow)
+	if ownUnit.PricingUnit != "GPU-hr" {
+		t.Fatalf("got unit %q, want GPU-hr", ownUnit.PricingUnit)
+	}
+
+	// More decimal places than a charge takes can't be a default price.
+	tooFine := &billingv1alpha1.ChargeSpec{ServicePricingRef: &billingv1alpha1.ChargeServicePricingRef{Name: "p"}}
+	ApplyChargeDefaults(tooFine, chargeTestPricing("p", billingv1alpha1.ChargeTypeOneTime, "0.0000000000001"), nil, chargeNow)
+	if tooFine.UnitAmount != "" {
+		t.Fatalf("got price %q; want none", tooFine.UnitAmount)
+	}
+}
+
+func TestUnitAmountString(t *testing.T) {
+	tests := []struct {
+		in, want string
+		ok       bool
+	}{
+		{"300", "300.00", true},
+		{"300.5", "300.50", true},
+		{"26.4807290", "26.480729", true},
+		{"0", "0.00", true},
+		{"0.000000000001", "0.000000000001", true},
+		{"0.0000000000001", "", false},
+		{"-1", "", false},
+		{"abc", "", false},
+	}
+	for _, tt := range tests {
+		got, ok := UnitAmountString(tt.in)
+		if got != tt.want || ok != tt.ok {
+			t.Errorf("UnitAmountString(%q) = %q, %v; want %q, %v", tt.in, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+// onPaymentTerms puts the account on an Invoice payment arrangement, so its
+// invoices are sent with a due date.
+func onPaymentTerms(a *billingv1alpha1.BillingAccount) *billingv1alpha1.BillingAccount {
+	a.Status.PaymentArrangement = &billingv1alpha1.BillingAccountPaymentArrangement{
+		Name: "acme-terms", Type: billingv1alpha1.BillingArrangementTypeInvoice,
+	}
+	return a
+}
+
+// dueIn gives a charge invoiced now its own due date.
+func dueIn(days int32) func(*billingv1alpha1.Charge) {
+	return func(c *billingv1alpha1.Charge) {
+		c.Spec.Invoice = billingv1alpha1.ChargeInvoiceNow
+		c.Spec.DaysUntilDue = &days
 	}
 }
 
@@ -215,7 +277,10 @@ func TestValidateChargeCreate(t *testing.T) {
 		mutate  func(*billingv1alpha1.Charge)
 		account *billingv1alpha1.BillingAccount
 		extra   []client.Object
-		wantErr string
+		// dueDatesOff turns enableChargeDueDates off, as before the
+		// invoice providers carry daysUntilDue.
+		dueDatesOff bool
+		wantErr     string
 	}{
 		{name: "a custom charge"},
 		{name: "a catalog charge at a changed price", mutate: func(c *billingv1alpha1.Charge) {
@@ -256,9 +321,32 @@ func TestValidateChargeCreate(t *testing.T) {
 			},
 		}},
 		{name: "no price", mutate: func(c *billingv1alpha1.Charge) { c.Spec.UnitAmount = "" }, wantErr: "a price is required"},
-		{name: "cents that don't divide", mutate: func(c *billingv1alpha1.Charge) {
-			c.Spec.Quantity, c.Spec.UnitAmount = "3.33", "0.15"
-		}, wantErr: "isn't whole cents"},
+		{name: "a price in fractions of a cent", mutate: func(c *billingv1alpha1.Charge) {
+			c.Spec.Quantity, c.Spec.UnitAmount, c.Spec.PricingUnit = "192", "26.480729", "hr"
+		}},
+		{name: "an amount of exactly half a cent", mutate: func(c *billingv1alpha1.Charge) {
+			c.Spec.Quantity, c.Spec.UnitAmount = "1", "0.005"
+		}, wantErr: "exactly half a cent"},
+		{name: "its own due date", mutate: dueIn(15), account: onPaymentTerms(chargeTestAccount(true))},
+		{name: "its own due date, on the next invoice", mutate: func(c *billingv1alpha1.Charge) {
+			dueIn(15)(c)
+			c.Spec.Invoice = billingv1alpha1.ChargeInvoiceNext
+		}, account: onPaymentTerms(chargeTestAccount(true)), wantErr: "only a charge invoiced now"},
+		{name: "its own due date, for an account paying by card", mutate: dueIn(15), wantErr: "isn't on payment terms"},
+		{name: "its own due date, before due dates are turned on", mutate: dueIn(15), account: onPaymentTerms(chargeTestAccount(true)),
+			dueDatesOff: true, wantErr: "isn't available yet"},
+		{name: "no due date, before due dates are turned on", mutate: func(c *billingv1alpha1.Charge) {
+			c.Spec.Invoice = billingv1alpha1.ChargeInvoiceNow
+		}, account: onPaymentTerms(chargeTestAccount(true)), dueDatesOff: true},
+		{name: "an invoice group due on the same day", account: onPaymentTerms(chargeTestAccount(true)),
+			mutate: func(c *billingv1alpha1.Charge) { inGroup("install-cage-12", 2)(c); dueIn(15)(c) },
+			extra:  []client.Object{groupMember("cpu", "install-cage-12", 2, dueIn(15))}},
+		{name: "an invoice group due on another day", account: onPaymentTerms(chargeTestAccount(true)),
+			mutate: func(c *billingv1alpha1.Charge) { inGroup("install-cage-12", 2)(c); dueIn(15)(c) },
+			extra:  []client.Object{groupMember("cpu", "install-cage-12", 2, dueIn(30))}, wantErr: "is due in 30 days"},
+		{name: "an invoice group partly due by the payment terms", account: onPaymentTerms(chargeTestAccount(true)),
+			mutate: func(c *billingv1alpha1.Charge) { inGroup("install-cage-12", 2)(c); dueIn(15)(c) },
+			extra:  []client.Object{groupMember("cpu", "install-cage-12", 2, nil)}, wantErr: "due by the account's payment terms"},
 		{name: "a discount that doesn't divide", mutate: func(c *billingv1alpha1.Charge) {
 			c.Spec.Quantity, c.Spec.UnitAmount, c.Spec.DiscountPercent = "1", "3.35", "10"
 		}, wantErr: "change the discount"},
@@ -328,7 +416,7 @@ func TestValidateChargeCreate(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(charge)
 			}
-			errs := ValidateChargeCreate(context.Background(), c, charge, chargeNow)
+			errs := ValidateChargeCreate(context.Background(), c, charge, chargeNow, ChargeOptions{DueDates: !tt.dueDatesOff})
 			if tt.wantErr == "" {
 				if len(errs) > 0 {
 					t.Fatalf("unexpected errors: %v", errs)

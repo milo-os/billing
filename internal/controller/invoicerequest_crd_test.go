@@ -69,6 +69,29 @@ var _ = Describe("InvoiceRequest draft", func() {
 		Expect(err.Error()).To(ContainSubstring("contractDraft is only for a Preview"))
 	})
 
+	It("accepts a contract draft billed on a day of its own", func() {
+		ir := contractDraft("preview-contract-draft-day", billingv1alpha1.InvoiceRequestModePreview)
+		ir.Spec.ContractDraft.BillingDay = billingv1alpha1.ContractBillingDayDayOfMonth
+		ir.Spec.ContractDraft.BillingDayOfMonth = 15
+		Expect(k8sClient.Create(ctx, ir)).To(Succeed())
+	})
+
+	It("refuses a contract draft billed on a day of its own without the day", func() {
+		ir := contractDraft("preview-contract-draft-no-day", billingv1alpha1.InvoiceRequestModePreview)
+		ir.Spec.ContractDraft.BillingDay = billingv1alpha1.ContractBillingDayDayOfMonth
+		err := k8sClient.Create(ctx, ir)
+		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+		Expect(err.Error()).To(ContainSubstring("billingDayOfMonth is required when billingDay is DayOfMonth"))
+	})
+
+	It("refuses a day of the month with another billing day", func() {
+		ir := contractDraft("preview-contract-draft-stray-day", billingv1alpha1.InvoiceRequestModePreview)
+		ir.Spec.ContractDraft.BillingDayOfMonth = 15
+		err := k8sClient.Create(ctx, ir)
+		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+		Expect(err.Error()).To(ContainSubstring("not allowed otherwise"))
+	})
+
 	chargeDraft := func(name string, mode billingv1alpha1.InvoiceRequestMode) *billingv1alpha1.InvoiceRequest {
 		ir := request(name, mode, true)
 		if mode != billingv1alpha1.InvoiceRequestModePreview {

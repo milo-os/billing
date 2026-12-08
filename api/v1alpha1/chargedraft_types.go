@@ -11,6 +11,8 @@ import (
 // Charge, a draft can be changed until it's sent. Sending it adds a Charge
 // for each line, in one invoice group when they're invoiced now, and
 // removes the draft. Nothing in a draft is billed.
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.daysUntilDue) || (has(self.invoice) && self.invoice == 'Now')",message="only charges invoiced now can have their own due date (daysUntilDue)"
 type ChargeDraftSpec struct {
 	// BillingAccountRef names the BillingAccount, in this namespace, the
 	// charges are for.
@@ -33,6 +35,15 @@ type ChargeDraftSpec struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default=NextInvoice
 	Invoice ChargeInvoiceTiming `json:"invoice,omitempty"`
+
+	// DaysUntilDue is how many days the customer has to pay the charges'
+	// invoice, in place of the net days of the account's payment terms.
+	// Only when they're invoiced now, to an account on payment terms.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=365
+	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
 }
 
 // ChargeDraftLine is one charge in a draft: what a Charge's spec holds for
@@ -69,12 +80,21 @@ type ChargeDraftLine struct {
 	Quantity string `json:"quantity"`
 
 	// UnitAmount is the price of one, before any discount: a decimal with
-	// up to two decimal places, zero or more (e.g. "300.00"). Defaulted
-	// from the pricing's amount; staff may change it.
+	// up to twelve decimal places, zero or more (e.g. "300.00",
+	// "26.480729"). The amount, quantity × unitAmount, is rounded to the
+	// cent. Defaulted from the pricing's amount; staff may change it.
 	//
 	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:Pattern=`^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$`
+	// +kubebuilder:validation:Pattern=`^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$`
 	UnitAmount string `json:"unitAmount,omitempty"`
+
+	// PricingUnit is what unitAmount is per (e.g. "hr", "kWh"), shown in
+	// the portals as "192 hr × $26.48". Defaulted from the pricing's
+	// pricingUnit. It isn't printed on the invoice.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=32
+	PricingUnit string `json:"pricingUnit,omitempty"`
 
 	// Currency is the ISO 4217 currency of the amounts. USD only.
 	//
@@ -120,6 +140,7 @@ func (l ChargeDraftLine) ChargeSpec(account string, invoice ChargeInvoiceTiming)
 		Description:       l.Description,
 		Quantity:          l.Quantity,
 		UnitAmount:        l.UnitAmount,
+		PricingUnit:       l.PricingUnit,
 		Currency:          l.Currency,
 		Tax:               l.Tax,
 		DiscountPercent:   l.DiscountPercent,
