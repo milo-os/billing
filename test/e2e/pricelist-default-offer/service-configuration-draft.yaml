@@ -1,0 +1,10 @@
+# Draft, so the controller must not read its defaultOffer.
+apiVersion: services.miloapis.com/v1alpha1
+kind: ServiceConfiguration
+metadata:
+  name: e2e-pl-billing
+spec:
+  serviceRef:
+    name: billing-miloapis-com
+  phase: Draft
+  defaultOffer: e2e-pl-ga

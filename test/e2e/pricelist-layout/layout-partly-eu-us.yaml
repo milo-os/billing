@@ -1,0 +1,30 @@
+# Items for eu and us: only the catch-all rate is still unshown.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: e2e-pl-layout
+spec:
+  sections:
+    - name: main
+      title: Main
+      items:
+        - name: storage-eu
+          kind: Priced
+          title: Storage in the EU
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/storage
+            match:
+              dimension: region
+              value: eu
+        - name: storage-us
+          kind: Priced
+          title: Storage in the US
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/storage
+            match:
+              dimension: region
+              value: us
+  hiddenPrices:
+    - metric: e2e.billing.miloapis.com/pricelist/cpu
+    - metric: e2e.billing.miloapis.com/pricelist/egress
+    - servicePricing: e2e-pl-support-plan

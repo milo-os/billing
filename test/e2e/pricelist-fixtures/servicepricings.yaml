@@ -1,0 +1,102 @@
+apiVersion: billing.miloapis.com/v1alpha1
+kind: ServicePricing
+metadata:
+  name: e2e-pl-cpu
+  namespace: milo-system
+spec:
+  chargeType: Usage
+  serviceRef: compute.datumapis.com
+  currency: USD
+  displayName: E2E PriceList CPU
+  metric: e2e.billing.miloapis.com/pricelist/cpu
+  pricingUnit: vcpu
+  rates:
+    - flat: "0.031"
+---
+apiVersion: billing.miloapis.com/v1alpha1
+kind: ServicePricing
+metadata:
+  name: e2e-pl-egress
+  namespace: milo-system
+spec:
+  chargeType: Usage
+  serviceRef: compute.datumapis.com
+  currency: USD
+  displayName: E2E PriceList Egress
+  metric: e2e.billing.miloapis.com/pricelist/egress
+  pricingUnit: GB
+  rates:
+    - tiered:
+        - upTo: "100"
+          rate: "0"
+        - upTo: "10000"
+          rate: "0.08"
+        - rate: "0.04"
+---
+apiVersion: billing.miloapis.com/v1alpha1
+kind: ServicePricing
+metadata:
+  name: e2e-pl-storage
+  namespace: milo-system
+spec:
+  chargeType: Usage
+  serviceRef: compute.datumapis.com
+  currency: USD
+  displayName: E2E PriceList Storage
+  metric: e2e.billing.miloapis.com/pricelist/storage
+  pricingUnit: GB
+  rates:
+    - match:
+        dimension: region
+        value: us
+      flat: "0.10"
+    - match:
+        dimension: region
+        value: eu
+      flat: "0.12"
+    - flat: "0.15"
+---
+apiVersion: billing.miloapis.com/v1alpha1
+kind: ServicePricing
+metadata:
+  name: e2e-pl-support-plan
+  namespace: milo-system
+spec:
+  chargeType: Recurring
+  serviceRef: billing.miloapis.com
+  currency: USD
+  displayName: E2E PriceList Support Plan
+  pricingUnit: plan
+  amount: "500"
+  interval: monthly
+---
+# The v2 prices: the same meters at new rates, in a new Offer.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: ServicePricing
+metadata:
+  name: e2e-pl-cpu-v2
+  namespace: milo-system
+spec:
+  chargeType: Usage
+  serviceRef: compute.datumapis.com
+  currency: USD
+  displayName: E2E PriceList CPU v2
+  metric: e2e.billing.miloapis.com/pricelist/cpu
+  pricingUnit: vcpu
+  rates:
+    - flat: "0.045"
+---
+apiVersion: billing.miloapis.com/v1alpha1
+kind: ServicePricing
+metadata:
+  name: e2e-pl-egress-v2
+  namespace: milo-system
+spec:
+  chargeType: Usage
+  serviceRef: compute.datumapis.com
+  currency: USD
+  displayName: E2E PriceList Egress v2
+  metric: e2e.billing.miloapis.com/pricelist/egress
+  pricingUnit: GB
+  rates:
+    - flat: "0.07"

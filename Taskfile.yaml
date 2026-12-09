@@ -17,6 +17,11 @@ vars:
   CHAINSAW_VERSION: "v0.2.15"
   # Keep in sync with the go.miloapis.com/milo version pinned in go.mod.
   MILO_REPO_REF: "v0.36.9"
+  # service-catalog release for the Service and ServiceConfiguration CRDs that
+  # envtest loads. Keep it equal to the tag in
+  # config/dependencies/servicecatalog/kustomization.yaml and
+  # .github/workflows/ci.yaml.
+  SERVICE_CATALOG_REF: "v0.18.0"
   # The milo-os/activity release deployed where billing's policies run, so CEL
   # and template functions match production. Keep in sync with
   # .github/workflows/activity-policies.yaml.
@@ -129,6 +134,11 @@ tasks:
       - go test -timeout 5m ./... -count=1
     silent: false
 
+  test:alerts:
+    desc: Check the controller manager's Prometheus alert rules and run their unit tests
+    cmds:
+      - ./test/alerts/test-alerts.sh
+
   test:activity-policies:
     desc: Validate the ActivityPolicies and run their unit tests in the activitytool image
     cmds:
@@ -144,13 +154,20 @@ tasks:
             --policies config/components/activity-policies test/activity-policies
 
   fetch-external-crds:
-    desc: Fetch external CRDs (Project) from milo-os/milo for envtest
+    desc: Fetch external CRDs (Project from milo; Service and ServiceConfiguration from service-catalog) for envtest
     cmds:
       - |
         set -e
         mkdir -p internal/controller/testdata/crd
         curl -sfL "https://raw.githubusercontent.com/milo-os/milo/refs/tags/{{.MILO_REPO_REF}}/config/crd/bases/resourcemanager/resourcemanager.miloapis.com_projects.yaml" \
           -o internal/controller/testdata/crd/resourcemanager.miloapis.com_projects.yaml
+        # Billing reads these unstructured. Pinned to the same release as
+        # config/dependencies/servicecatalog; Renovate bumps both, and the
+        # bump's pull request runs the tests against the new CRDs.
+        for crd in services serviceconfigurations; do
+          curl -sfL "https://raw.githubusercontent.com/milo-os/service-catalog/refs/tags/{{.SERVICE_CATALOG_REF}}/config/base/crd/bases/services.miloapis.com_${crd}.yaml" \
+            -o "internal/controller/testdata/crd/services.miloapis.com_${crd}.yaml"
+        done
     silent: true
 
   lint:
@@ -314,6 +331,10 @@ tasks:
         echo "➤ Service CRD (services.miloapis.com)..."
         until task test-infra:kubectl -- get crd services.services.miloapis.com >/dev/null 2>&1; do echo "  - CRD not found yet, retrying..."; sleep 5; done
         task test-infra:kubectl -- wait --for=condition=established crd/services.services.miloapis.com --timeout=120s
+
+        echo "➤ ServiceConfiguration CRD (services.miloapis.com)..."
+        until task test-infra:kubectl -- get crd serviceconfigurations.services.miloapis.com >/dev/null 2>&1; do echo "  - CRD not found yet, retrying..."; sleep 5; done
+        task test-infra:kubectl -- wait --for=condition=established crd/serviceconfigurations.services.miloapis.com --timeout=120s
 
         echo ""
         echo "----------------------------------------------------------------------"

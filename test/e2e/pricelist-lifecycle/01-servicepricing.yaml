@@ -1,0 +1,14 @@
+apiVersion: billing.miloapis.com/v1alpha1
+kind: ServicePricing
+metadata:
+  name: e2e-pl-cpu-allocated
+  namespace: milo-system
+spec:
+  chargeType: Usage
+  serviceRef: compute.datumapis.com
+  currency: USD
+  displayName: E2E PriceList CPU Allocated
+  metric: e2e.billing.miloapis.com/pricelist/cpu-allocated
+  pricingUnit: vcpu
+  rates:
+    - flat: "0.031"

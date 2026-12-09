@@ -183,6 +183,9 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 			if err = (&controller.OfferReconciler{}).SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating Offer controller: %w", err)
 			}
+			if err = (&controller.PriceListReconciler{}).SetupWithManager(mgr); err != nil {
+				return fmt.Errorf("creating PriceList controller: %w", err)
+			}
 			if err = (&controller.BillingEntitlementReconciler{}).SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating BillingEntitlement controller: %w", err)
 			}
@@ -335,6 +338,9 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				}
 				if err = billingwebhooks.SetupServicePricingWebhookWithManager(mgr); err != nil {
 					return fmt.Errorf("creating ServicePricing webhook: %w", err)
+				}
+				if err = billingwebhooks.SetupPriceListWebhookWithManager(mgr); err != nil {
+					return fmt.Errorf("creating PriceList webhook: %w", err)
 				}
 				if err = billingwebhooks.SetupOfferWebhookWithManager(mgr); err != nil {
 					return fmt.Errorf("creating Offer webhook: %w", err)

@@ -516,6 +516,26 @@ webhooks:
     service:
       name: billing-webhook
       namespace: system
+      path: /validate-billing-miloapis-com-v1alpha1-pricelist
+  failurePolicy: Fail
+  name: vpricelist.kb.io
+  rules:
+  - apiGroups:
+    - billing.miloapis.com
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - pricelists
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: billing-webhook
+      namespace: system
       path: /validate-billing-miloapis-com-v1alpha1-servicepricing
   failurePolicy: Fail
   name: vservicepricing.kb.io

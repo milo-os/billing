@@ -1,0 +1,8 @@
+apiVersion: services.miloapis.com/v1alpha1
+kind: ServiceConfiguration
+metadata:
+  name: e2e-pl-billing
+spec:
+  serviceRef:
+    name: billing-miloapis-com
+  phase: Published
