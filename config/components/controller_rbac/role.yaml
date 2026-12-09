@@ -67,6 +67,7 @@ rules:
   - monitoredresourcetypes/status
   - offers/status
   - paymentmethods/status
+  - pricelists/status
   verbs:
   - get
   - patch
@@ -81,6 +82,7 @@ rules:
   - charges
   - invoices
   - paymentmethodclasses
+  - pricelists
   - servicepricings
   verbs:
   - get
@@ -129,6 +131,12 @@ rules:
   - get
   - list
   - watch
+- apiGroups:
+  - services.miloapis.com
+  resources:
+  - serviceconfigurations
+  verbs:
+  - list
 - apiGroups:
   - services.miloapis.com
   resources:

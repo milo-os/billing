@@ -1,0 +1,17 @@
+# The public price list shows only the default Offer's prices, which is what
+# any new customer is billed, so anyone signed in can read it. It holds
+# nothing from any billing account.
+apiVersion: iam.miloapis.com/v1alpha1
+kind: PolicyBinding
+metadata:
+  name: authenticated-user-price-list-read
+spec:
+  roleRef:
+    name: billing.miloapis.com-price-list-viewer
+  subjects:
+    - kind: Group
+      name: "system:authenticated"
+  resourceSelector:
+    resourceKind:
+      apiGroup: "billing.miloapis.com"
+      kind: PriceList

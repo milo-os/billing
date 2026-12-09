@@ -1,0 +1,17 @@
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: public
+spec:
+  sections:
+    - name: hosted
+      title: Hosted Resources
+      items:
+        - name: vcpu
+          kind: Priced
+          title: vCPU
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/cpu-allocated
+        - name: ingress
+          kind: Free
+          title: Ingress data

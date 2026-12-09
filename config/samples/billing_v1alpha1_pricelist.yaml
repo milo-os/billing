@@ -1,0 +1,51 @@
+# The public price list's layout. Prices aren't written here: a Priced item
+# names a price in the default Offer, and the controller fills it in in
+# status. Name a usage price by the meter it bills, so the item follows the
+# next price change without an edit; name a fee by its ServicePricing.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  labels:
+    app.kubernetes.io/name: billing
+    app.kubernetes.io/managed-by: kustomize
+  name: public
+spec:
+  sections:
+    - name: galactic-vpc
+      title: Galactic VPC
+      items:
+        - name: egress
+          kind: Priced
+          title: Egress data
+          tooltip: Load balancer traffic leaving Datum. Galactic VPC traffic joins this item when it's measured.
+          price:
+            metric: networking.datumapis.com/httpproxy/egress-bytes
+          # Wording only: usage above 500 TB is still billed at the Offer's rate.
+          contactUsAbove: "500000"
+        - name: ingress
+          kind: Free
+          title: Ingress data
+        - name: cross-region-data
+          kind: Announced
+          title: Cross-region data
+          announcedPrice: $0.02 per GB
+          badge: Soon
+    - name: hosted-resources
+      title: Hosted Resources
+      items:
+        - name: vcpu
+          kind: Priced
+          title: vCPU
+          price:
+            metric: compute.datumapis.com/instance/cpu-allocated
+        - name: dns
+          kind: Announced
+          title: DNS
+          announcedPrice: See DNS pricing
+        - name: assistant
+          kind: Free
+          title: The assistant
+          freeLabel: Always free
+  # Off the pricing page, but still in the public price list and estimates.
+  hiddenPrices:
+    - metric: assistant.miloapis.com/tokens

@@ -6,11 +6,23 @@ rules:
 - apiGroups: ["billing.miloapis.com"]
   resources: ["meterdefinitions", "monitoredresourcetypes", "offers", "billingentitlements", "servicepricings"]
   verbs: ["get", "list", "watch", "update", "patch"]
+# The PriceList controller fills in price lists' status from Offers.
+- apiGroups: ["billing.miloapis.com"]
+  resources: ["pricelists"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["billing.miloapis.com"]
+  resources: ["pricelists/status"]
+  verbs: ["get", "update", "patch"]
 - apiGroups: ["billing.miloapis.com"]
   resources: ["offers/status", "billingentitlements/status", "servicepricings/status"]
   verbs: ["get", "update", "patch"]
 # The ServicePricing webhook checks that a fixed charge names an existing
-# Service.
+# Service. The PriceList controller lists Services to find billing's.
 - apiGroups: ["services.miloapis.com"]
   resources: ["services"]
   verbs: ["get", "list"]
+# The PriceList controller reads the default Offer from billing's Published
+# ServiceConfiguration's spec.defaultOffer.
+- apiGroups: ["services.miloapis.com"]
+  resources: ["serviceconfigurations"]
+  verbs: ["list"]

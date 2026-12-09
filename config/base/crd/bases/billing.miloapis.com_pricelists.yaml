@@ -1,0 +1,830 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.16.4
+    discovery.miloapis.com/parent-contexts: Platform
+  name: pricelists.billing.miloapis.com
+spec:
+  group: billing.miloapis.com
+  names:
+    kind: PriceList
+    listKind: PriceListList
+    plural: pricelists
+    singular: pricelist
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.offerRef.name
+      name: Offer
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Complete")].status
+      name: Complete
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          PriceList is the Schema for the pricelists API: what we sell and what it
+          costs, laid out the way the pricing page shows it, with prices taken from
+          an Offer.
+
+          The PriceList named "public" is the public price list that the pricing
+          page, the portal, datumctl and the assistant read. Every PriceList shows
+          the default Offer: what a new customer is billed.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              PriceListSpec is the layout and wording of a price list: its sections,
+              their items, and which of the Offer's prices are left off the page.
+
+              Nothing in the spec is a rate. A priced item names a ServicePricing in
+              the default Offer, and the controller copies that price into status.
+              Editing a PriceList changes what is shown, never what is billed or
+              estimated.
+
+              A PriceList always shows the default Offer, which is what any new
+              customer is billed, so anyone signed in may read every PriceList. It
+              never holds an account's own prices.
+            properties:
+              hiddenPrices:
+                description: |-
+                  HiddenPrices names the Offer's prices that are left off the pricing
+                  page, the same way an item names its price. A hidden price is still in
+                  the price list that the API, datumctl and the assistant read, marked
+                  as not on the page, and estimates still price it.
+                items:
+                  description: |-
+                    PriceListPriceSelector names one of the default Offer's prices: a usage
+                    price by the meter it bills, a fee by its ServicePricing name.
+
+                    A usage price is named by its meter because the meter stays the same when
+                    the price changes: a new price is a new ServicePricing (compute-vcpu-v2)
+                    in a new Offer, and an Offer prices each meter only once. So an item
+                    named by meter shows the new rate as soon as the new Offer is the
+                    default, with no edit.
+                  properties:
+                    metric:
+                      description: |-
+                        Metric is the meter a usage price bills, e.g.
+                        "compute.datumapis.com/instance/cpu-allocated".
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    servicePricing:
+                      description: |-
+                        ServicePricing is a fee's ServicePricing name, as the Offer's snapshot
+                        has it. Use it only for a OneTime or Recurring fee, which bills no
+                        meter, or for a usage price that names no meter.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                  type: object
+                  x-kubernetes-validations:
+                  - message: exactly one of metric or servicePricing must be set
+                    rule: has(self.metric) != has(self.servicePricing)
+                maxItems: 256
+                type: array
+                x-kubernetes-list-type: atomic
+              sections:
+                description: Sections are the page's sections, in the order they're
+                  shown.
+                items:
+                  description: PriceListSection is one section of the page, such as
+                    "Galactic VPC".
+                  properties:
+                    description:
+                      description: Description is shown under the heading. It may
+                        hold Markdown links.
+                      maxLength: 1024
+                      type: string
+                    items:
+                      description: Items are the section's items, in the order they're
+                        shown.
+                      items:
+                        description: PriceListItem is one row of the page, such as
+                          "Egress data".
+                        properties:
+                          announcedPrice:
+                            description: |-
+                              AnnouncedPrice is the written price of an Announced item, such as
+                              "$0.02 per GB". It isn't billed, and estimates don't price it.
+                            maxLength: 128
+                            minLength: 1
+                            type: string
+                          badge:
+                            description: Badge is a short label beside the title,
+                              such as "Soon".
+                            maxLength: 32
+                            type: string
+                          contactUsAbove:
+                            description: |-
+                              ContactUsAbove is the usage, in the price's pricing unit, above which
+                              the page says "Contact us" in place of the rate. It's wording only:
+                              usage above it is still billed and estimated at the Offer's rate.
+                            maxLength: 32
+                            pattern: ^(0|[1-9]\d*)(\.\d+)?$
+                            type: string
+                          description:
+                            description: Description is shown under the title. It
+                              may hold Markdown links.
+                            maxLength: 1024
+                            type: string
+                          freeLabel:
+                            description: FreeLabel is how a Free item's price is written.
+                              Defaults to "Free".
+                            maxLength: 64
+                            minLength: 1
+                            type: string
+                          kind:
+                            description: |-
+                              Kind says where the item's price comes from: Priced from the Offer,
+                              Announced from announcedPrice, or Free.
+                            enum:
+                            - Priced
+                            - Announced
+                            - Free
+                            type: string
+                          name:
+                            description: |-
+                              Name identifies the item. It's unique across the whole list and isn't
+                              shown.
+                            maxLength: 63
+                            minLength: 1
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                            type: string
+                          price:
+                            description: Price names the Offer's price a Priced item
+                              shows.
+                            properties:
+                              match:
+                                description: |-
+                                  Match narrows the price to the rate for one dimension value, for a
+                                  pricing with a rate per value. Unset, every rate is shown.
+                                properties:
+                                  dimension:
+                                    description: |-
+                                      Dimension is the label key declared on the monitored resource type
+                                      (e.g. "tier", "region", "model").
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  value:
+                                    description: Value is the dimension value this
+                                      rate applies to.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - dimension
+                                - value
+                                type: object
+                              metric:
+                                description: |-
+                                  Metric is the meter a usage price bills, e.g.
+                                  "compute.datumapis.com/instance/cpu-allocated".
+                                maxLength: 253
+                                minLength: 1
+                                type: string
+                              servicePricing:
+                                description: |-
+                                  ServicePricing is a fee's ServicePricing name, as the Offer's snapshot
+                                  has it. Use it only for a OneTime or Recurring fee, which bills no
+                                  meter, or for a usage price that names no meter.
+                                maxLength: 253
+                                minLength: 1
+                                type: string
+                            type: object
+                            x-kubernetes-validations:
+                            - message: exactly one of metric or servicePricing must
+                                be set
+                              rule: has(self.metric) != has(self.servicePricing)
+                          priceDisplay:
+                            description: |-
+                              PriceDisplay replaces how a Priced item's price is written on the
+                              page, such as "From $0.03 per GB". The exact price is still given
+                              beside it.
+                            maxLength: 128
+                            type: string
+                          title:
+                            description: Title is the item's name on the page.
+                            maxLength: 128
+                            minLength: 1
+                            type: string
+                          tooltip:
+                            description: Tooltip is the item's help text.
+                            maxLength: 1024
+                            type: string
+                        required:
+                        - kind
+                        - name
+                        - title
+                        type: object
+                        x-kubernetes-validations:
+                        - message: price is required for a Priced item and not allowed
+                            otherwise
+                          rule: 'self.kind == ''Priced'' ? has(self.price) : !has(self.price)'
+                        - message: announcedPrice is required for an Announced item
+                            and not allowed otherwise
+                          rule: 'self.kind == ''Announced'' ? has(self.announcedPrice)
+                            : !has(self.announcedPrice)'
+                        - message: freeLabel is only allowed on a Free item
+                          rule: '!has(self.freeLabel) || self.kind == ''Free'''
+                        - message: contactUsAbove is only allowed on a Priced item
+                          rule: '!has(self.contactUsAbove) || self.kind == ''Priced'''
+                        - message: priceDisplay is only allowed on a Priced item
+                          rule: '!has(self.priceDisplay) || self.kind == ''Priced'''
+                      maxItems: 64
+                      type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
+                    name:
+                      description: Name identifies the section. It isn't shown.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    title:
+                      description: Title is the section's heading.
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  - title
+                  type: object
+                maxItems: 32
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+            type: object
+          status:
+            description: |-
+              PriceListStatus is the price list as readers get it: the page's sections
+              and items with the Offer's prices filled in.
+            properties:
+              conditions:
+                description: |-
+                  Conditions are Ready, which is False while the Offer can't be read
+                  (the last prices are kept), and Complete, which is False while a
+                  price is unlisted or an item has no price.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              hiddenPrices:
+                description: |-
+                  HiddenPrices are the Offer's prices left off the page. They're still
+                  billed, and estimates price them.
+                items:
+                  description: |-
+                    PriceListPrice is one of the Offer's prices, exactly and as written.
+                    Amounts and rates are decimal strings in currency, never rounded.
+                  properties:
+                    amount:
+                      description: Amount is a fee's amount for one, as a decimal
+                        string.
+                      type: string
+                    chargeType:
+                      description: ChargeType distinguishes how a ServicePricing is
+                        billed.
+                      enum:
+                      - Usage
+                      - OneTime
+                      - Recurring
+                      type: string
+                    currency:
+                      description: Currency is the ISO 4217 code every amount is in.
+                      type: string
+                    discountPercentage:
+                      description: |-
+                        DiscountPercentage is the Offer's whole-number discount on the price.
+                        The price is before it.
+                      format: int32
+                      type: integer
+                    display:
+                      description: |-
+                        Display is the price written for people, e.g. "$1.00 per million
+                        requests" or "$1,200 / month". Unset when the price has tiers or a
+                        rate per dimension value: each rate and tier has its own.
+                      type: string
+                    displayName:
+                      description: DisplayName is the price's name as invoices show
+                        it.
+                      type: string
+                    interval:
+                      description: Interval is a recurring fee's cadence.
+                      enum:
+                      - monthly
+                      - quarterly
+                      - annual
+                      type: string
+                    metric:
+                      description: Metric is the meter a usage price bills.
+                      type: string
+                    perHour:
+                      description: PerHour is a per-second rate again per hour, written
+                        for people.
+                      type: string
+                    pricingUnit:
+                      description: PricingUnit is what a usage rate is per, e.g. "GB"
+                        or "vcpu-hour".
+                      type: string
+                    quantity:
+                      description: Quantity is how many of a fee are charged.
+                      format: int32
+                      type: integer
+                    rates:
+                      description: Rates are a usage price's rates, in the order billing
+                        tries them.
+                      items:
+                        description: PriceListRate is one usage rate.
+                        properties:
+                          display:
+                            description: Display is a flat rate written for people.
+                            type: string
+                          flat:
+                            description: Flat is a flat rate per pricing unit, as
+                              a decimal string.
+                            type: string
+                          for:
+                            description: |-
+                              For says which usage the rate is for, e.g. "region: us-east", or
+                              "Everything else" after matched rates.
+                            type: string
+                          match:
+                            description: |-
+                              Match is the dimension value the rate is for. Unset on the rate for
+                              everything else.
+                            properties:
+                              dimension:
+                                description: |-
+                                  Dimension is the label key declared on the monitored resource type
+                                  (e.g. "tier", "region", "model").
+                                maxLength: 63
+                                minLength: 1
+                                type: string
+                              value:
+                                description: Value is the dimension value this rate
+                                  applies to.
+                                maxLength: 253
+                                minLength: 1
+                                type: string
+                            required:
+                            - dimension
+                            - value
+                            type: object
+                          perHour:
+                            description: PerHour is a per-second flat rate again per
+                              hour.
+                            type: string
+                          tiers:
+                            description: |-
+                              Tiers are graduated bands, counted across the billing account each
+                              month.
+                            items:
+                              description: PriceListTier is one graduated band.
+                              properties:
+                                display:
+                                  description: |-
+                                    Display is the rate written for people, e.g. "$0.05 per GB" or
+                                    "Free".
+                                  type: string
+                                from:
+                                  description: From is the band's inclusive lower
+                                    bound in pricing units.
+                                  type: string
+                                perHour:
+                                  description: PerHour is a per-second rate again
+                                    per hour.
+                                  type: string
+                                range:
+                                  description: Range is the band written for people,
+                                    e.g. "200 GB – 10 TB".
+                                  type: string
+                                rate:
+                                  description: |-
+                                    Rate is the band's rate per pricing unit, as a decimal string. "0"
+                                    is a free allowance.
+                                  type: string
+                                upTo:
+                                  description: UpTo is the band's exclusive upper
+                                    bound. Unset on the last band.
+                                  type: string
+                              required:
+                              - display
+                              - from
+                              - range
+                              - rate
+                              type: object
+                            type: array
+                            x-kubernetes-list-type: atomic
+                        type: object
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    servicePricing:
+                      description: ServicePricing is the price's ServicePricing name.
+                      type: string
+                    serviceRef:
+                      description: ServiceRef is the service the price is for.
+                      type: string
+                  required:
+                  - chargeType
+                  - currency
+                  - servicePricing
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              itemsWithoutPrice:
+                description: |-
+                  ItemsWithoutPrice are the Priced items whose price can't be shown,
+                  with why. They're left off the page until staff fix them.
+                items:
+                  description: PriceListItemWithoutPrice is a Priced item left off
+                    the page.
+                  properties:
+                    item:
+                      description: Item is the item's name.
+                      type: string
+                    reason:
+                      description: |-
+                        Reason says why, e.g. "the default Offer has no price for metric
+                        compute.datumapis.com/instance/cpu-allocated".
+                      type: string
+                  required:
+                  - item
+                  - reason
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - item
+                x-kubernetes-list-type: map
+              observedGeneration:
+                description: |-
+                  ObservedGeneration is the generation the sections, prices and Complete
+                  condition were resolved from. While the default Offer can't be read
+                  (Ready is False) an edit to the spec isn't resolved, so this stays at
+                  the last generation that was, and the page keeps showing that layout.
+                format: int64
+                type: integer
+              offerRef:
+                description: OfferRef is the default Offer the prices came from.
+                properties:
+                  name:
+                    description: Name of the Offer.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              resolvedAt:
+                description: ResolvedAt is when the list's prices or layout last changed.
+                format: date-time
+                type: string
+              sections:
+                description: |-
+                  Sections are the page's sections and items, ready to show. An item
+                  whose price the Offer no longer has is left out and listed in
+                  itemsWithoutPrice.
+                items:
+                  description: PriceListSectionStatus is a section with its items
+                    resolved.
+                  properties:
+                    description:
+                      type: string
+                    items:
+                      items:
+                        description: PriceListItemStatus is an item as it's shown.
+                        properties:
+                          badge:
+                            type: string
+                          contactUsAbove:
+                            description: |-
+                              ContactUsAbove is the usage above which the page says "Contact us",
+                              in the price's pricing unit. Usage above it is still billed at the
+                              Offer's rate.
+                            type: string
+                          contactUsNote:
+                            description: |-
+                              ContactUsNote says it for people, e.g. "Above 500 TB a month: contact
+                              us for volume pricing."
+                            type: string
+                          description:
+                            type: string
+                          display:
+                            description: |-
+                              Display is the price as the page writes it: the Offer's price, the
+                              item's priceDisplay, an announced price, or the free label.
+                            type: string
+                          kind:
+                            description: PriceListItemKind says where an item's price
+                              comes from.
+                            enum:
+                            - Priced
+                            - Announced
+                            - Free
+                            type: string
+                          name:
+                            type: string
+                          notBilled:
+                            description: |-
+                              NotBilled is true for an Announced item: its price isn't charged
+                              yet, and estimates don't price it.
+                            type: boolean
+                          price:
+                            description: Price is the Offer's price, for a Priced
+                              item.
+                            properties:
+                              amount:
+                                description: Amount is a fee's amount for one, as
+                                  a decimal string.
+                                type: string
+                              chargeType:
+                                description: ChargeType distinguishes how a ServicePricing
+                                  is billed.
+                                enum:
+                                - Usage
+                                - OneTime
+                                - Recurring
+                                type: string
+                              currency:
+                                description: Currency is the ISO 4217 code every amount
+                                  is in.
+                                type: string
+                              discountPercentage:
+                                description: |-
+                                  DiscountPercentage is the Offer's whole-number discount on the price.
+                                  The price is before it.
+                                format: int32
+                                type: integer
+                              display:
+                                description: |-
+                                  Display is the price written for people, e.g. "$1.00 per million
+                                  requests" or "$1,200 / month". Unset when the price has tiers or a
+                                  rate per dimension value: each rate and tier has its own.
+                                type: string
+                              displayName:
+                                description: DisplayName is the price's name as invoices
+                                  show it.
+                                type: string
+                              interval:
+                                description: Interval is a recurring fee's cadence.
+                                enum:
+                                - monthly
+                                - quarterly
+                                - annual
+                                type: string
+                              metric:
+                                description: Metric is the meter a usage price bills.
+                                type: string
+                              perHour:
+                                description: PerHour is a per-second rate again per
+                                  hour, written for people.
+                                type: string
+                              pricingUnit:
+                                description: PricingUnit is what a usage rate is per,
+                                  e.g. "GB" or "vcpu-hour".
+                                type: string
+                              quantity:
+                                description: Quantity is how many of a fee are charged.
+                                format: int32
+                                type: integer
+                              rates:
+                                description: Rates are a usage price's rates, in the
+                                  order billing tries them.
+                                items:
+                                  description: PriceListRate is one usage rate.
+                                  properties:
+                                    display:
+                                      description: Display is a flat rate written
+                                        for people.
+                                      type: string
+                                    flat:
+                                      description: Flat is a flat rate per pricing
+                                        unit, as a decimal string.
+                                      type: string
+                                    for:
+                                      description: |-
+                                        For says which usage the rate is for, e.g. "region: us-east", or
+                                        "Everything else" after matched rates.
+                                      type: string
+                                    match:
+                                      description: |-
+                                        Match is the dimension value the rate is for. Unset on the rate for
+                                        everything else.
+                                      properties:
+                                        dimension:
+                                          description: |-
+                                            Dimension is the label key declared on the monitored resource type
+                                            (e.g. "tier", "region", "model").
+                                          maxLength: 63
+                                          minLength: 1
+                                          type: string
+                                        value:
+                                          description: Value is the dimension value
+                                            this rate applies to.
+                                          maxLength: 253
+                                          minLength: 1
+                                          type: string
+                                      required:
+                                      - dimension
+                                      - value
+                                      type: object
+                                    perHour:
+                                      description: PerHour is a per-second flat rate
+                                        again per hour.
+                                      type: string
+                                    tiers:
+                                      description: |-
+                                        Tiers are graduated bands, counted across the billing account each
+                                        month.
+                                      items:
+                                        description: PriceListTier is one graduated
+                                          band.
+                                        properties:
+                                          display:
+                                            description: |-
+                                              Display is the rate written for people, e.g. "$0.05 per GB" or
+                                              "Free".
+                                            type: string
+                                          from:
+                                            description: From is the band's inclusive
+                                              lower bound in pricing units.
+                                            type: string
+                                          perHour:
+                                            description: PerHour is a per-second rate
+                                              again per hour.
+                                            type: string
+                                          range:
+                                            description: Range is the band written
+                                              for people, e.g. "200 GB – 10 TB".
+                                            type: string
+                                          rate:
+                                            description: |-
+                                              Rate is the band's rate per pricing unit, as a decimal string. "0"
+                                              is a free allowance.
+                                            type: string
+                                          upTo:
+                                            description: UpTo is the band's exclusive
+                                              upper bound. Unset on the last band.
+                                            type: string
+                                        required:
+                                        - display
+                                        - from
+                                        - range
+                                        - rate
+                                        type: object
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                              servicePricing:
+                                description: ServicePricing is the price's ServicePricing
+                                  name.
+                                type: string
+                              serviceRef:
+                                description: ServiceRef is the service the price is
+                                  for.
+                                type: string
+                            required:
+                            - chargeType
+                            - currency
+                            - servicePricing
+                            type: object
+                          title:
+                            type: string
+                          tooltip:
+                            type: string
+                        required:
+                        - display
+                        - kind
+                        - name
+                        - title
+                        type: object
+                      type: array
+                    name:
+                      type: string
+                    title:
+                      type: string
+                  required:
+                  - name
+                  - title
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              unlistedPrices:
+                description: |-
+                  UnlistedPrices are the Offer's prices that no item shows and that
+                  aren't hidden. They're billed but off the page until staff add an
+                  item for them or hide them.
+                items:
+                  description: |-
+                    PriceListUnlistedPrice is a price in the Offer that the page neither shows
+                    nor hides.
+                  properties:
+                    displayName:
+                      description: DisplayName is the price's name as invoices show
+                        it.
+                      type: string
+                    metric:
+                      description: |-
+                        Metric is the meter a usage price bills. Name it in an item's price
+                        or in hiddenPrices.
+                      type: string
+                    servicePricing:
+                      description: ServicePricing is the price's ServicePricing name
+                        in the Offer.
+                      type: string
+                  required:
+                  - servicePricing
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

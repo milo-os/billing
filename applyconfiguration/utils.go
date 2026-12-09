@@ -202,6 +202,34 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.PaymentMethodUSBankAccountDetailsApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PaymentTerms"):
 		return &apiv1alpha1.PaymentTermsApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceList"):
+		return &apiv1alpha1.PriceListApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListItem"):
+		return &apiv1alpha1.PriceListItemApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListItemStatus"):
+		return &apiv1alpha1.PriceListItemStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListItemWithoutPrice"):
+		return &apiv1alpha1.PriceListItemWithoutPriceApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListPrice"):
+		return &apiv1alpha1.PriceListPriceApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListPriceRef"):
+		return &apiv1alpha1.PriceListPriceRefApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListPriceSelector"):
+		return &apiv1alpha1.PriceListPriceSelectorApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListRate"):
+		return &apiv1alpha1.PriceListRateApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListSection"):
+		return &apiv1alpha1.PriceListSectionApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListSectionStatus"):
+		return &apiv1alpha1.PriceListSectionStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListSpec"):
+		return &apiv1alpha1.PriceListSpecApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListStatus"):
+		return &apiv1alpha1.PriceListStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListTier"):
+		return &apiv1alpha1.PriceListTierApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PriceListUnlistedPrice"):
+		return &apiv1alpha1.PriceListUnlistedPriceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PricingRate"):
 		return &apiv1alpha1.PricingRateApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PricingTax"):
