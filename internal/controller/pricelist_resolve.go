@@ -100,7 +100,10 @@ func resolvePriceList(spec billingv1alpha1.PriceListSpec, offer *billingv1alpha1
 	prices := newOfferPrices(offer)
 
 	var out resolvedPriceList
+	// shown records the prices an item shows whole; shownRates, the rates
+	// items show of a price only for some dimension values.
 	shown := map[string]bool{}
+	shownRates := map[string]map[billingv1alpha1.DimensionMatch]bool{}
 	for _, section := range spec.Sections {
 		resolved := billingv1alpha1.PriceListSectionStatus{
 			Name: section.Name, Title: section.Title, Description: section.Description,
@@ -113,7 +116,15 @@ func resolvePriceList(spec billingv1alpha1.PriceListSpec, offer *billingv1alpha1
 				continue
 			}
 			if status.Price != nil {
-				shown[status.Price.ServicePricing] = true
+				name := status.Price.ServicePricing
+				if m := item.Price.Match; m != nil {
+					if shownRates[name] == nil {
+						shownRates[name] = map[billingv1alpha1.DimensionMatch]bool{}
+					}
+					shownRates[name][*m] = true
+				} else {
+					shown[name] = true
+				}
 			}
 			resolved.Items = append(resolved.Items, status)
 		}
@@ -128,7 +139,7 @@ func resolvePriceList(spec billingv1alpha1.PriceListSpec, offer *billingv1alpha1
 			continue
 		}
 		hidden[sp.Name] = true
-		if !shown[sp.Name] {
+		if !shown[sp.Name] && shownRates[sp.Name] == nil {
 			out.HiddenPrices = append(out.HiddenPrices, priceListPrice(sp, nil))
 		}
 	}
@@ -138,8 +149,16 @@ func resolvePriceList(spec billingv1alpha1.PriceListSpec, offer *billingv1alpha1
 			continue
 		}
 		sp := prices.byName[name]
+		var unshown []billingv1alpha1.PriceListUnshownRate
+		if covered := shownRates[name]; covered != nil {
+			unshown = unshownRates(sp, covered)
+			if len(unshown) == 0 {
+				continue
+			}
+		}
 		out.UnlistedPrices = append(out.UnlistedPrices, billingv1alpha1.PriceListUnlistedPrice{
 			Metric: usageMetric(sp), ServicePricing: sp.Name, DisplayName: sp.Spec.DisplayName,
+			UnshownRates: unshown,
 		})
 	}
 	sort.Slice(out.UnlistedPrices, func(i, j int) bool {
@@ -195,6 +214,25 @@ func resolveItem(item billingv1alpha1.PriceListItem, prices offerPrices) (billin
 			" a month: contact us for volume pricing."
 	}
 	return status, ""
+}
+
+// unshownRates are sp's rates that no item shows, given the dimension values
+// items show it for. A rate without a match applies to every other value, so
+// only an item showing the whole price shows it.
+func unshownRates(sp billingv1alpha1.ServicePricingSnapshot, covered map[billingv1alpha1.DimensionMatch]bool) []billingv1alpha1.PriceListUnshownRate {
+	var unshown []billingv1alpha1.PriceListUnshownRate
+	for _, r := range sp.Spec.Rates {
+		if r.Match != nil && covered[*r.Match] {
+			continue
+		}
+		var m *billingv1alpha1.DimensionMatch
+		if r.Match != nil {
+			mm := *r.Match
+			m = &mm
+		}
+		unshown = append(unshown, billingv1alpha1.PriceListUnshownRate{Match: m})
+	}
+	return unshown
 }
 
 // priceListPrice copies a snapshot's price exactly and writes it for

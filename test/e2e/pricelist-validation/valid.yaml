@@ -1,0 +1,49 @@
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: e2e-pl-v-valid
+spec:
+  sections:
+    - name: main
+      title: Main
+      description: See [the docs](https://example.com).
+      items:
+        - name: vcpu
+          kind: Priced
+          title: vCPU
+          description: d
+          tooltip: t
+          badge: New
+          priceDisplay: From $0.03 per vCPU
+          contactUsAbove: "0.5"
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/cpu
+        - name: storage-us
+          kind: Priced
+          title: Storage in the US
+          contactUsAbove: "1000"
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/storage
+            match:
+              dimension: region
+              value: us
+        - name: support
+          kind: Priced
+          title: Support
+          contactUsAbove: "0"
+          price:
+            servicePricing: e2e-pl-support-plan
+        - name: ingress
+          kind: Free
+          title: Ingress
+        - name: backups
+          kind: Free
+          title: Backups
+          freeLabel: Included
+        - name: soon
+          kind: Announced
+          title: Soon
+          announcedPrice: $0.02 per GB
+  hiddenPrices:
+    - metric: e2e.billing.miloapis.com/pricelist/egress
+    - servicePricing: e2e-pl-other-fee

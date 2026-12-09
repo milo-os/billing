@@ -1,0 +1,23 @@
+# Storage is hidden too: nothing is unlisted.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: e2e-pl-layout
+spec:
+  sections:
+    - name: main
+      title: Main
+      items:
+        - name: vcpu
+          kind: Priced
+          title: vCPU
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/cpu
+        - name: support
+          kind: Priced
+          title: Support plan
+          price:
+            servicePricing: e2e-pl-support-plan
+  hiddenPrices:
+    - metric: e2e.billing.miloapis.com/pricelist/egress
+    - metric: e2e.billing.miloapis.com/pricelist/storage

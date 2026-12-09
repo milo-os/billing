@@ -3,6 +3,9 @@ kind: Test
 metadata:
   name: pricelist-lifecycle
 spec:
+  # Sets billing's default Offer, which the other pricelist-* tests set too:
+  # it must not overlap with them.
+  concurrent: false
   description: |
     Tests the public PriceList end to end, against service-catalog's real
     Service and ServiceConfiguration CRDs (installed by

@@ -802,7 +802,7 @@ spec:
                 items:
                   description: |-
                     PriceListUnlistedPrice is a price in the Offer that the page neither shows
-                    nor hides.
+                    nor hides, or shows only some of the rates of.
                   properties:
                     displayName:
                       description: DisplayName is the price's name as invoices show
@@ -817,6 +817,41 @@ spec:
                       description: ServicePricing is the price's ServicePricing name
                         in the Offer.
                       type: string
+                    unshownRates:
+                      description: |-
+                        UnshownRates are the rates no item shows, when items show the price
+                        only for some dimension values through price.match. Empty when no item
+                        shows the price at all. Add an item for each, or show the whole price
+                        with an item that sets no match.
+                      items:
+                        description: PriceListUnshownRate is one rate of a price that
+                          no item shows.
+                        properties:
+                          match:
+                            description: |-
+                              Match is the dimension value the rate applies to. Unset for the rate
+                              that applies to every value no other rate matches.
+                            properties:
+                              dimension:
+                                description: |-
+                                  Dimension is the label key declared on the monitored resource type
+                                  (e.g. "tier", "region", "model").
+                                maxLength: 63
+                                minLength: 1
+                                type: string
+                              value:
+                                description: Value is the dimension value this rate
+                                  applies to.
+                                maxLength: 253
+                                minLength: 1
+                                type: string
+                            required:
+                            - dimension
+                            - value
+                            type: object
+                        type: object
+                      type: array
+                      x-kubernetes-list-type: atomic
                   required:
                   - servicePricing
                   type: object

@@ -8,7 +8,7 @@ package v1alpha1
 // with apply.
 //
 // PriceListUnlistedPrice is a price in the Offer that the page neither shows
-// nor hides.
+// nor hides, or shows only some of the rates of.
 type PriceListUnlistedPriceApplyConfiguration struct {
 	// Metric is the meter a usage price bills. Name it in an item's price
 	// or in hiddenPrices.
@@ -19,6 +19,12 @@ type PriceListUnlistedPriceApplyConfiguration struct {
 	// DisplayName is the price's name as invoices show it.
 	//
 	DisplayName *string `json:"displayName,omitempty"`
+	// UnshownRates are the rates no item shows, when items show the price
+	// only for some dimension values through price.match. Empty when no item
+	// shows the price at all. Add an item for each, or show the whole price
+	// with an item that sets no match.
+	//
+	UnshownRates []PriceListUnshownRateApplyConfiguration `json:"unshownRates,omitempty"`
 }
 
 // PriceListUnlistedPriceApplyConfiguration constructs a declarative configuration of the PriceListUnlistedPrice type for use with
@@ -48,5 +54,18 @@ func (b *PriceListUnlistedPriceApplyConfiguration) WithServicePricing(value stri
 // If called multiple times, the DisplayName field is set to the value of the last call.
 func (b *PriceListUnlistedPriceApplyConfiguration) WithDisplayName(value string) *PriceListUnlistedPriceApplyConfiguration {
 	b.DisplayName = &value
+	return b
+}
+
+// WithUnshownRates adds the given value to the UnshownRates field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the UnshownRates field.
+func (b *PriceListUnlistedPriceApplyConfiguration) WithUnshownRates(values ...*PriceListUnshownRateApplyConfiguration) *PriceListUnlistedPriceApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithUnshownRates")
+		}
+		b.UnshownRates = append(b.UnshownRates, *values[i])
+	}
 	return b
 }

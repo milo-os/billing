@@ -229,6 +229,17 @@ func completeCondition(resolved resolvedPriceList, generation int64) metav1.Cond
 			if p.Metric != "" {
 				name = p.Metric
 			}
+			if len(p.UnshownRates) > 0 {
+				rates := make([]string, 0, len(p.UnshownRates))
+				for _, r := range p.UnshownRates {
+					if r.Match == nil {
+						rates = append(rates, "every other value")
+					} else {
+						rates = append(rates, r.Match.Dimension+": "+r.Match.Value)
+					}
+				}
+				name += " (no item shows its rate for " + strings.Join(rates, ", ") + ")"
+			}
 			names = append(names, name)
 		}
 		problems = append(problems, "prices neither shown nor hidden: "+strings.Join(names, ", "))

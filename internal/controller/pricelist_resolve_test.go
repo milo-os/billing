@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 )
 
@@ -178,6 +180,75 @@ func TestResolvePriceListMatch(t *testing.T) {
 	}
 	// The Offer has no asia rate: the item is left off, not shown without a price.
 	withoutPrice(t, r, "memory-asia", "no rate for region: asia")
+}
+
+// Items showing a price only for some dimension values leave its other
+// rates billed but off the page, so the price stays unlisted until every
+// rate is shown.
+func TestResolvePriceListPartlyShownPrice(t *testing.T) {
+	us := &billingv1alpha1.DimensionMatch{Dimension: "region", Value: "us"}
+	eu := &billingv1alpha1.DimensionMatch{Dimension: "region", Value: "eu"}
+	offer := &billingv1alpha1.Offer{Spec: billingv1alpha1.OfferSpec{
+		LaunchStage: billingv1alpha1.OfferLaunchStageGA,
+		ServicePricings: []billingv1alpha1.ServicePricingSnapshot{
+			offerUsagePricing("memory-v1", "Memory", "memory", "gib-hour",
+				billingv1alpha1.PricingRate{Match: us, Flat: "0.015"},
+				billingv1alpha1.PricingRate{Match: eu, Flat: "0.02"},
+				billingv1alpha1.PricingRate{Flat: "0.0162"}),
+		},
+	}}
+	item := func(name string, m *billingv1alpha1.DimensionMatch) billingv1alpha1.PriceListItem {
+		it := pricedItem(name, byMetric("memory"))
+		it.Price.Match = m
+		return it
+	}
+
+	tests := []struct {
+		name  string
+		items []billingv1alpha1.PriceListItem
+		want  []billingv1alpha1.PriceListUnshownRate // nil: the price isn't unlisted
+	}{
+		{"one region", []billingv1alpha1.PriceListItem{item("memory-eu", eu)},
+			[]billingv1alpha1.PriceListUnshownRate{{Match: us}, {}}},
+		{"every region, not the rest", []billingv1alpha1.PriceListItem{item("memory-us", us), item("memory-eu", eu)},
+			[]billingv1alpha1.PriceListUnshownRate{{}}},
+		{"one region and the whole price", []billingv1alpha1.PriceListItem{item("memory-eu", eu), item("memory", nil)}, nil},
+		{"the whole price", []billingv1alpha1.PriceListItem{item("memory", nil)}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec := billingv1alpha1.PriceListSpec{Sections: []billingv1alpha1.PriceListSection{
+				{Name: "hosted", Title: "Hosted", Items: tt.items},
+			}}
+			r := resolvePriceList(spec, offer)
+
+			if tt.want == nil {
+				if len(r.UnlistedPrices) != 0 {
+					t.Errorf("unlisted = %+v, want none", r.UnlistedPrices)
+				}
+				return
+			}
+			if len(r.UnlistedPrices) != 1 || r.UnlistedPrices[0].ServicePricing != "memory-v1" ||
+				!reflect.DeepEqual(r.UnlistedPrices[0].UnshownRates, tt.want) {
+				t.Fatalf("unlisted = %+v, want memory-v1 with unshown rates %+v", r.UnlistedPrices, tt.want)
+			}
+			// The shown items are still on the page.
+			if len(r.Sections[0].Items) != len(tt.items) {
+				t.Errorf("items = %+v", r.Sections[0].Items)
+			}
+		})
+	}
+
+	t.Run("message names the missing rates", func(t *testing.T) {
+		spec := billingv1alpha1.PriceListSpec{Sections: []billingv1alpha1.PriceListSection{
+			{Name: "hosted", Title: "Hosted", Items: []billingv1alpha1.PriceListItem{item("memory-eu", eu)}},
+		}}
+		c := completeCondition(resolvePriceList(spec, offer), 1)
+		want := meter("memory") + " (no item shows its rate for region: us, every other value)"
+		if c.Status != metav1.ConditionFalse || !strings.Contains(c.Message, want) {
+			t.Errorf("complete = %s %q, want it to say %q", c.Status, c.Message, want)
+		}
+	})
 }
 
 func TestResolvePriceListPlacement(t *testing.T) {

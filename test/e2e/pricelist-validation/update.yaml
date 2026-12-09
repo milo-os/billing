@@ -1,0 +1,20 @@
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: e2e-pl-v-update
+spec:
+  sections:
+    - name: a
+      title: A
+      items:
+        - name: ingress
+          kind: Free
+          title: Ingress
+    - name: b
+      title: B
+      items:
+        - name: vcpu
+          kind: Priced
+          title: vCPU
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/cpu

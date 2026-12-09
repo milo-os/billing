@@ -280,7 +280,7 @@ type PriceListStatus struct {
 }
 
 // PriceListUnlistedPrice is a price in the Offer that the page neither shows
-// nor hides.
+// nor hides, or shows only some of the rates of.
 type PriceListUnlistedPrice struct {
 	// Metric is the meter a usage price bills. Name it in an item's price
 	// or in hiddenPrices.
@@ -295,6 +295,24 @@ type PriceListUnlistedPrice struct {
 	//
 	// +kubebuilder:validation:Optional
 	DisplayName string `json:"displayName,omitempty"`
+
+	// UnshownRates are the rates no item shows, when items show the price
+	// only for some dimension values through price.match. Empty when no item
+	// shows the price at all. Add an item for each, or show the whole price
+	// with an item that sets no match.
+	//
+	// +kubebuilder:validation:Optional
+	// +listType=atomic
+	UnshownRates []PriceListUnshownRate `json:"unshownRates,omitempty"`
+}
+
+// PriceListUnshownRate is one rate of a price that no item shows.
+type PriceListUnshownRate struct {
+	// Match is the dimension value the rate applies to. Unset for the rate
+	// that applies to every value no other rate matches.
+	//
+	// +kubebuilder:validation:Optional
+	Match *DimensionMatch `json:"match,omitempty"`
 }
 
 // PriceListItemWithoutPrice is a Priced item left off the page.
