@@ -419,3 +419,28 @@ func TestPriceListWithoutServiceCatalog(t *testing.T) {
 		t.Errorf("last prices not kept: offer %+v", got.Status.OfferRef)
 	}
 }
+
+// While the default Offer can't be read, ready drops to 0 and complete keeps
+// the last resolution's value, so BillingPriceListNotReady fires and
+// BillingPriceListIncomplete doesn't for the same cause.
+func TestPriceListMetricsWhileOfferUnreadable(t *testing.T) {
+	name := billingv1alpha1.PublicPriceListName
+	t.Cleanup(func() { forgetPriceListMetrics(name) })
+
+	first := newPriceListFixture(t, publicPriceList(), namedOffer("payg-v6"), billingService(), billingServiceConfiguration("payg-v6"))
+	pl := first.reconcile().DeepCopy()
+	if !apimeta.IsStatusConditionTrue(pl.Status.Conditions, ConditionTypeComplete) {
+		t.Fatalf("first resolution not complete: %+v", pl.Status.Conditions)
+	}
+	pl.ResourceVersion = ""
+
+	// The default Offer is gone.
+	newPriceListFixture(t, pl, billingService(), billingServiceConfiguration("payg-v7")).reconcile()
+
+	if got := testutil.ToFloat64(priceListReady.WithLabelValues(name)); got != 0 {
+		t.Errorf("%s = %v, want 0", MetricPriceListReady, got)
+	}
+	if got := testutil.ToFloat64(priceListComplete.WithLabelValues(name)); got != 1 {
+		t.Errorf("%s = %v, want 1 (the last resolution's)", MetricPriceListComplete, got)
+	}
+}
