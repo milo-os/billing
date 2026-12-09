@@ -27,6 +27,12 @@ const (
 	// misconfiguredClientNote closes every error a request can fail with
 	// before a read: all of them are the calling client's configuration, so
 	// the assistant shouldn't advise the person to sign in again.
+	// userAgentProduct opens the User-Agent of every read through Milo. The
+	// platform attributes a request to an MCP server by a first product token
+	// of the form "datum-<service>-mcp", whatever name the server presents to
+	// MCP clients.
+	userAgentProduct = "datum-billing-mcp"
+
 	misconfiguredClientNote = "The person who asked did nothing wrong and re-authenticating will not " +
 		"help: this is a configuration problem for whoever operates that client"
 )
@@ -44,7 +50,7 @@ type resolver func(context.Context) (*caller, error)
 // resolverFromRequest reads the caller's bearer token and project from r.
 // Nothing is checked until a tool needs it, so an MCP handshake (initialize,
 // tools/list) works without them.
-func resolverFromRequest(r *http.Request, base *rest.Config) resolver {
+func resolverFromRequest(r *http.Request, base *rest.Config, version string) resolver {
 	token := bearerToken(r)
 	project := strings.TrimSpace(r.Header.Get(ProjectHeader))
 
@@ -54,12 +60,12 @@ func resolverFromRequest(r *http.Request, base *rest.Config) resolver {
 		err  error
 	)
 	return func(context.Context) (*caller, error) {
-		once.Do(func() { c, err = newCaller(base, token, project) })
+		once.Do(func() { c, err = newCaller(base, token, project, version) })
 		return c, err
 	}
 }
 
-func newCaller(base *rest.Config, token, project string) (*caller, error) {
+func newCaller(base *rest.Config, token, project, version string) (*caller, error) {
 	if token == "" {
 		return nil, fmt.Errorf("no credentials on this request: the client that called this tool did not "+
 			"forward the user's identity. %s", misconfiguredClientNote)
@@ -84,9 +90,10 @@ func newCaller(base *rest.Config, token, project string) (*caller, error) {
 	return &caller{
 		project: project,
 		client: &usagereport.Client{
-			BaseURL: strings.TrimRight(withScheme(base.Host), "/"),
-			HTTP:    httpClient,
-			Token:   func() (string, error) { return token, nil },
+			BaseURL:   strings.TrimRight(withScheme(base.Host), "/"),
+			HTTP:      httpClient,
+			Token:     func() (string, error) { return token, nil },
+			UserAgent: usagereport.UserAgent(userAgentProduct, version),
 		},
 	}, nil
 }

@@ -52,10 +52,18 @@ func newDatumClient() (api, error) {
 		return nil, fmt.Errorf("no Datum Cloud session found; run this as `datumctl billing`")
 	}
 	return &datumClient{client: &usagereport.Client{
-		BaseURL: strings.TrimRight(ensureScheme(ctx.APIHost), "/"),
-		HTTP:    &http.Client{Timeout: 90 * time.Second},
-		Token:   plugin.Token,
+		BaseURL:   strings.TrimRight(ensureScheme(ctx.APIHost), "/"),
+		HTTP:      &http.Client{Timeout: 90 * time.Second},
+		Token:     plugin.Token,
+		UserAgent: userAgent(pluginVersion),
 	}}, nil
+}
+
+// userAgent is the User-Agent of every request to Datum Cloud. The platform
+// attributes a request to the CLI by its first product token, which must stay
+// "datumctl-<plugin>".
+func userAgent(version string) string {
+	return usagereport.UserAgent("datumctl-"+pluginName, version)
 }
 
 // ensureScheme prepends https:// when datumctl provides a bare host.
