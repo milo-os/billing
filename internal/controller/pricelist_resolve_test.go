@@ -27,29 +27,29 @@ func offerUsagePricing(name, display, metric, unit string, rates ...billingv1alp
 	}
 }
 
-// publicOffer is a default Offer shaped like staging's: tiered egress, flat
-// requests and vCPU, a per-region rate, assistant tokens that are left off
-// the page, and a monthly fee.
+// publicOffer is an example default Offer, with made-up rates: tiered
+// egress, flat requests and vCPU, a per-region rate, model tokens that are
+// left off the page, and a monthly fee.
 func publicOffer() *billingv1alpha1.Offer {
 	return &billingv1alpha1.Offer{
 		Spec: billingv1alpha1.OfferSpec{
 			LaunchStage: billingv1alpha1.OfferLaunchStageGA,
 			ServicePricings: []billingv1alpha1.ServicePricingSnapshot{
 				offerUsagePricing("egress-v1", "Egress data", "egress", "GB", billingv1alpha1.PricingRate{Tiered: []billingv1alpha1.PricingTierBand{
-					{UpTo: "200", Rate: "0"}, {UpTo: "10000", Rate: "0.05"}, {UpTo: "150000", Rate: "0.04"}, {Rate: "0.03"},
+					{UpTo: "100", Rate: "0"}, {UpTo: "1000", Rate: "0.08"}, {UpTo: "10000", Rate: "0.06"}, {Rate: "0.04"},
 				}}),
-				offerUsagePricing("alb-requests-v1", "ALB requests", "alb-requests", "request", billingv1alpha1.PricingRate{Flat: "0.000001"}),
-				offerUsagePricing("vcpu-v1", "vCPU", "vcpu", "vcpu-hour", billingv1alpha1.PricingRate{Flat: "0.0504"}),
+				offerUsagePricing("api-requests-v1", "API requests", "api-requests", "request", billingv1alpha1.PricingRate{Flat: "0.000002"}),
+				offerUsagePricing("vcpu-v1", "vCPU", "vcpu", "vcpu-hour", billingv1alpha1.PricingRate{Flat: "0.04"}),
 				offerUsagePricing("memory-v1", "Memory", "memory", "gib-hour",
-					billingv1alpha1.PricingRate{Match: &billingv1alpha1.DimensionMatch{Dimension: "region", Value: "eu"}, Flat: "0.02"},
-					billingv1alpha1.PricingRate{Flat: "0.0162"}),
-				offerUsagePricing("assistant-tokens-v1", "Assistant tokens", "assistant-tokens", "token", billingv1alpha1.PricingRate{Flat: "0.000003"}),
-				offerUsagePricing("public-ipv4-v1", "Public IPv4", "public-ipv4", "ip-hour", billingv1alpha1.PricingRate{Flat: "0.005"}),
+					billingv1alpha1.PricingRate{Match: &billingv1alpha1.DimensionMatch{Dimension: "region", Value: "eu"}, Flat: "0.015"},
+					billingv1alpha1.PricingRate{Flat: "0.01"}),
+				offerUsagePricing("model-tokens-v1", "Model tokens", "model-tokens", "token", billingv1alpha1.PricingRate{Flat: "0.000005"}),
+				offerUsagePricing("public-ipv4-v1", "Public IPv4", "public-ipv4", "ip-hour", billingv1alpha1.PricingRate{Flat: "0.01"}),
 				{
 					Name: "support",
 					Spec: billingv1alpha1.ServicePricingSpec{
 						ChargeType: billingv1alpha1.ChargeTypeRecurring, Currency: "USD", DisplayName: "Support",
-						Amount: "1200", Interval: billingv1alpha1.ChargeIntervalMonthly,
+						Amount: "500", Interval: billingv1alpha1.ChargeIntervalMonthly,
 					},
 				},
 			},
@@ -100,9 +100,9 @@ func withoutPrice(t *testing.T, r resolvedPriceList, item, reasonHas string) {
 
 func TestResolvePriceListTiers(t *testing.T) {
 	egress := pricedItem("egress", byMetric("egress"))
-	egress.ContactUsAbove = "500000"
+	egress.ContactUsAbove = "100000"
 	spec := billingv1alpha1.PriceListSpec{Sections: []billingv1alpha1.PriceListSection{
-		{Name: "vpc", Title: "Galactic VPC", Items: []billingv1alpha1.PriceListItem{egress}},
+		{Name: "network", Title: "Networking", Items: []billingv1alpha1.PriceListItem{egress}},
 	}}
 
 	item := findItem(t, resolvePriceList(spec, publicOffer()), "egress")
@@ -111,19 +111,19 @@ func TestResolvePriceListTiers(t *testing.T) {
 		t.Fatalf("want one tiered rate, got %+v", item.Price)
 	}
 	want := []billingv1alpha1.PriceListTier{
-		{From: "0", UpTo: "200", Rate: "0", Range: "0 – 200 GB", Display: "Free"},
-		{From: "200", UpTo: "10000", Rate: "0.05", Range: "200 GB – 10 TB", Display: "$0.05 per GB"},
-		{From: "10000", UpTo: "150000", Rate: "0.04", Range: "10 – 150 TB", Display: "$0.04 per GB"},
-		{From: "150000", Rate: "0.03", Range: "150 TB+", Display: "$0.03 per GB"},
+		{From: "0", UpTo: "100", Rate: "0", Range: "0 – 100 GB", Display: "Free"},
+		{From: "100", UpTo: "1000", Rate: "0.08", Range: "100 GB – 1 TB", Display: "$0.08 per GB"},
+		{From: "1000", UpTo: "10000", Rate: "0.06", Range: "1 – 10 TB", Display: "$0.06 per GB"},
+		{From: "10000", Rate: "0.04", Range: "10 TB+", Display: "$0.04 per GB"},
 	}
 	if got := item.Price.Rates[0].Tiers; !reflect.DeepEqual(got, want) {
 		t.Errorf("tiers:\n got %+v\nwant %+v", got, want)
 	}
-	if item.Display != "From $0.03 per GB" {
+	if item.Display != "From $0.04 per GB" {
 		t.Errorf("display = %q", item.Display)
 	}
 	// "Contact us" is wording: the last tier keeps its rate.
-	if item.ContactUsAbove != "500000" || item.ContactUsNote != "Above 500 TB a month: contact us for volume pricing." {
+	if item.ContactUsAbove != "100000" || item.ContactUsNote != "Above 100 TB a month: contact us for volume pricing." {
 		t.Errorf("contact us = %q, %q", item.ContactUsAbove, item.ContactUsNote)
 	}
 	if item.Price.Currency != "USD" || item.Price.DiscountPercentage != 100 || item.Price.Metric != meter("egress") {
@@ -133,8 +133,8 @@ func TestResolvePriceListTiers(t *testing.T) {
 
 func TestResolvePriceListFlatAndFees(t *testing.T) {
 	spec := billingv1alpha1.PriceListSpec{Sections: []billingv1alpha1.PriceListSection{
-		{Name: "hosted", Title: "Hosted Resources", Items: []billingv1alpha1.PriceListItem{
-			pricedItem("alb-requests", byMetric("alb-requests")),
+		{Name: "hosted", Title: "Compute", Items: []billingv1alpha1.PriceListItem{
+			pricedItem("api-requests", byMetric("api-requests")),
 			pricedItem("vcpu", byMetric("vcpu")),
 			pricedItem("support", byServicePricing("support")),
 		}},
@@ -142,9 +142,9 @@ func TestResolvePriceListFlatAndFees(t *testing.T) {
 	r := resolvePriceList(spec, publicOffer())
 
 	tests := []struct{ item, display, flat string }{
-		{"alb-requests", "$1.00 per million requests", "0.000001"},
-		{"vcpu", "$0.0504 per vCPU per hour", "0.0504"},
-		{"support", "$1,200 / month", ""},
+		{"api-requests", "$2.00 per million requests", "0.000002"},
+		{"vcpu", "$0.04 per vCPU per hour", "0.04"},
+		{"support", "$500 / month", ""},
 	}
 	for _, tt := range tests {
 		it := findItem(t, r, tt.item)
@@ -155,7 +155,7 @@ func TestResolvePriceListFlatAndFees(t *testing.T) {
 			t.Errorf("%s flat = %q, want exact %q", tt.item, it.Price.Rates[0].Flat, tt.flat)
 		}
 	}
-	if fee := findItem(t, r, "support").Price; fee.Amount != "1200" || fee.Quantity != 1 || fee.Interval != billingv1alpha1.ChargeIntervalMonthly {
+	if fee := findItem(t, r, "support").Price; fee.Amount != "500" || fee.Quantity != 1 || fee.Interval != billingv1alpha1.ChargeIntervalMonthly {
 		t.Errorf("fee = %+v", fee)
 	}
 }
@@ -175,7 +175,7 @@ func TestResolvePriceListMatch(t *testing.T) {
 		got.Price.Rates[0].For != "region: eu" || got.Price.Rates[1].For != "Everything else" {
 		t.Errorf("memory = %q %+v", got.Display, got.Price.Rates)
 	}
-	if got := findItem(t, r, "memory-eu"); got.Display != "$0.02 per GiB per hour" || len(got.Price.Rates) != 1 {
+	if got := findItem(t, r, "memory-eu"); got.Display != "$0.015 per GiB per hour" || len(got.Price.Rates) != 1 {
 		t.Errorf("memory-eu = %q %+v", got.Display, got.Price.Rates)
 	}
 	// The Offer has no asia rate: the item is left off, not shown without a price.
@@ -192,9 +192,9 @@ func TestResolvePriceListPartlyShownPrice(t *testing.T) {
 		LaunchStage: billingv1alpha1.OfferLaunchStageGA,
 		ServicePricings: []billingv1alpha1.ServicePricingSnapshot{
 			offerUsagePricing("memory-v1", "Memory", "memory", "gib-hour",
-				billingv1alpha1.PricingRate{Match: us, Flat: "0.015"},
-				billingv1alpha1.PricingRate{Match: eu, Flat: "0.02"},
-				billingv1alpha1.PricingRate{Flat: "0.0162"}),
+				billingv1alpha1.PricingRate{Match: us, Flat: "0.012"},
+				billingv1alpha1.PricingRate{Match: eu, Flat: "0.015"},
+				billingv1alpha1.PricingRate{Flat: "0.01"}),
 		},
 	}}
 	item := func(name string, m *billingv1alpha1.DimensionMatch) billingv1alpha1.PriceListItem {
@@ -254,18 +254,18 @@ func TestResolvePriceListPartlyShownPrice(t *testing.T) {
 func TestResolvePriceListPlacement(t *testing.T) {
 	ingress := billingv1alpha1.PriceListItem{Name: "ingress", Kind: billingv1alpha1.PriceListItemKindFree, Title: "Ingress"}
 	logs := billingv1alpha1.PriceListItem{Name: "audit-logs", Kind: billingv1alpha1.PriceListItemKindFree, Title: "Audit logs", FreeLabel: "Always free"}
-	dns := billingv1alpha1.PriceListItem{Name: "dns", Kind: billingv1alpha1.PriceListItemKindAnnounced, Title: "DNS",
-		AnnouncedPrice: "$0.50 per zone per month", Badge: "Soon"}
+	backups := billingv1alpha1.PriceListItem{Name: "backups", Kind: billingv1alpha1.PriceListItemKindAnnounced, Title: "Backups",
+		AnnouncedPrice: "$0.25 per GB per month", Badge: "Soon"}
 	spec := billingv1alpha1.PriceListSpec{
 		Sections: []billingv1alpha1.PriceListSection{
-			{Name: "vpc", Title: "Galactic VPC", Items: []billingv1alpha1.PriceListItem{
-				pricedItem("egress", byMetric("egress")), ingress, dns, pricedItem("tunnels", byMetric("tunnels")),
+			{Name: "network", Title: "Networking", Items: []billingv1alpha1.PriceListItem{
+				pricedItem("egress", byMetric("egress")), ingress, backups, pricedItem("tunnels", byMetric("tunnels")),
 			}},
-			{Name: "hosted", Title: "Hosted Resources", Items: []billingv1alpha1.PriceListItem{
+			{Name: "hosted", Title: "Compute", Items: []billingv1alpha1.PriceListItem{
 				pricedItem("vcpu", byMetric("vcpu")), logs,
 			}},
 		},
-		HiddenPrices: []billingv1alpha1.PriceListPriceSelector{byMetric("assistant-tokens"), byMetric("not-in-offer")},
+		HiddenPrices: []billingv1alpha1.PriceListPriceSelector{byMetric("model-tokens"), byMetric("not-in-offer")},
 	}
 	r := resolvePriceList(spec, publicOffer())
 
@@ -275,17 +275,17 @@ func TestResolvePriceListPlacement(t *testing.T) {
 	if got := findItem(t, r, "audit-logs"); got.Display != "Always free" {
 		t.Errorf("audit logs = %q", got.Display)
 	}
-	if got := findItem(t, r, "dns"); got.Display != "$0.50 per zone per month" || !got.NotBilled || got.Badge != "Soon" {
-		t.Errorf("dns = %+v", got)
+	if got := findItem(t, r, "backups"); got.Display != "$0.25 per GB per month" || !got.NotBilled || got.Badge != "Soon" {
+		t.Errorf("backups = %+v", got)
 	}
 	withoutPrice(t, r, "tunnels", "no price for metric "+meter("tunnels"))
 	// A hidden price stays in the list; one the Offer lacks is ignored.
-	if len(r.HiddenPrices) != 1 || r.HiddenPrices[0].ServicePricing != "assistant-tokens-v1" ||
-		r.HiddenPrices[0].Display != "$3.00 per million tokens" {
+	if len(r.HiddenPrices) != 1 || r.HiddenPrices[0].ServicePricing != "model-tokens-v1" ||
+		r.HiddenPrices[0].Display != "$5.00 per million tokens" {
 		t.Errorf("hidden = %+v", r.HiddenPrices)
 	}
 	want := []billingv1alpha1.PriceListUnlistedPrice{
-		{Metric: meter("alb-requests"), ServicePricing: "alb-requests-v1", DisplayName: "ALB requests"},
+		{Metric: meter("api-requests"), ServicePricing: "api-requests-v1", DisplayName: "API requests"},
 		{Metric: meter("memory"), ServicePricing: "memory-v1", DisplayName: "Memory"},
 		{Metric: meter("public-ipv4"), ServicePricing: "public-ipv4-v1", DisplayName: "Public IPv4"},
 		{ServicePricing: "support", DisplayName: "Support"},
@@ -294,8 +294,8 @@ func TestResolvePriceListPlacement(t *testing.T) {
 		t.Errorf("unlisted:\n got %+v\nwant %+v", r.UnlistedPrices, want)
 	}
 	// Sections keep their order, and items theirs, minus the one without a price.
-	if len(r.Sections) != 2 || r.Sections[0].Name != "vpc" || len(r.Sections[0].Items) != 3 ||
-		r.Sections[0].Items[0].Name != "egress" || r.Sections[0].Items[2].Name != "dns" {
+	if len(r.Sections) != 2 || r.Sections[0].Name != "network" || len(r.Sections[0].Items) != 3 ||
+		r.Sections[0].Items[0].Name != "egress" || r.Sections[0].Items[2].Name != "backups" {
 		t.Errorf("sections = %+v", r.Sections)
 	}
 }
@@ -305,17 +305,17 @@ func TestResolvePriceListPlacement(t *testing.T) {
 func TestResolvePriceListFollowsAPriceChange(t *testing.T) {
 	spec := billingv1alpha1.PriceListSpec{
 		Sections: []billingv1alpha1.PriceListSection{
-			{Name: "hosted", Title: "Hosted Resources", Items: []billingv1alpha1.PriceListItem{
+			{Name: "hosted", Title: "Compute", Items: []billingv1alpha1.PriceListItem{
 				pricedItem("vcpu", byMetric("vcpu")),
 			}},
 		},
-		HiddenPrices: []billingv1alpha1.PriceListPriceSelector{byMetric("assistant-tokens")},
+		HiddenPrices: []billingv1alpha1.PriceListPriceSelector{byMetric("model-tokens")},
 	}
 	v2 := &billingv1alpha1.Offer{Spec: billingv1alpha1.OfferSpec{
 		LaunchStage: billingv1alpha1.OfferLaunchStageGA,
 		ServicePricings: []billingv1alpha1.ServicePricingSnapshot{
 			offerUsagePricing("vcpu-v2", "vCPU", "vcpu", "vcpu-hour", billingv1alpha1.PricingRate{Flat: "0.06"}),
-			offerUsagePricing("assistant-tokens-v2", "Assistant tokens", "assistant-tokens", "token", billingv1alpha1.PricingRate{Flat: "0.000004"}),
+			offerUsagePricing("model-tokens-v2", "Model tokens", "model-tokens", "token", billingv1alpha1.PricingRate{Flat: "0.000006"}),
 		},
 	}}
 
@@ -325,7 +325,7 @@ func TestResolvePriceListFollowsAPriceChange(t *testing.T) {
 	if vcpu.Price.ServicePricing != "vcpu-v2" || vcpu.Display != "$0.06 per vCPU per hour" {
 		t.Errorf("vcpu = %s, %q", vcpu.Price.ServicePricing, vcpu.Display)
 	}
-	if len(r.HiddenPrices) != 1 || r.HiddenPrices[0].ServicePricing != "assistant-tokens-v2" {
+	if len(r.HiddenPrices) != 1 || r.HiddenPrices[0].ServicePricing != "model-tokens-v2" {
 		t.Errorf("hidden = %+v", r.HiddenPrices)
 	}
 	if len(r.UnlistedPrices) != 0 || len(r.ItemsWithoutPrice) != 0 {
@@ -341,7 +341,7 @@ func TestResolvePriceListMeterPricedTwice(t *testing.T) {
 	offer.Spec.ServicePricings = append(offer.Spec.ServicePricings,
 		offerUsagePricing("vcpu-promo", "vCPU", "vcpu", "vcpu-hour", billingv1alpha1.PricingRate{Flat: "0.04"}))
 	spec := billingv1alpha1.PriceListSpec{Sections: []billingv1alpha1.PriceListSection{
-		{Name: "hosted", Title: "Hosted Resources", Items: []billingv1alpha1.PriceListItem{pricedItem("vcpu", byMetric("vcpu"))}},
+		{Name: "hosted", Title: "Compute", Items: []billingv1alpha1.PriceListItem{pricedItem("vcpu", byMetric("vcpu"))}},
 	}}
 
 	r := resolvePriceList(spec, offer)
@@ -354,7 +354,7 @@ func TestResolvePriceListMeterPricedTwice(t *testing.T) {
 // meter.
 func TestResolvePriceListUsageNamedByServicePricing(t *testing.T) {
 	spec := billingv1alpha1.PriceListSpec{Sections: []billingv1alpha1.PriceListSection{
-		{Name: "hosted", Title: "Hosted Resources", Items: []billingv1alpha1.PriceListItem{
+		{Name: "hosted", Title: "Compute", Items: []billingv1alpha1.PriceListItem{
 			pricedItem("vcpu", byServicePricing("vcpu-v1")),
 			pricedItem("gone", byServicePricing("not-in-offer")),
 		}},

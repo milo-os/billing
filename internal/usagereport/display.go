@@ -24,7 +24,7 @@ func TierRangeDisplay(from, upTo string, first bool, pricingUnit string) string 
 }
 
 // QuantityDisplay writes an amount of usage in pricingUnit with its unit:
-// 500,000 GB is "500 TB", 2,000,000 requests is "2M requests".
+// 250,000 GB is "250 TB", 2,000,000 requests is "2M requests".
 func QuantityDisplay(quantity, pricingUnit string) string {
 	return withUnit(tierBound(quantity, parseRateUnit(pricingUnit)))
 }

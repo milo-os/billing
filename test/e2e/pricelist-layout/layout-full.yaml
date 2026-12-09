@@ -48,7 +48,7 @@ spec:
           kind: Announced
           title: Archive storage
           badge: Soon
-          announcedPrice: $0.02 per GB
+          announcedPrice: $0.10 per GB
         - name: storage-us
           kind: Priced
           title: Storage in the US

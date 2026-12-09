@@ -17,7 +17,7 @@ func TestRateDisplay(t *testing.T) {
 		{"zero is free", "0", "GB", "USD", "Free", ""},
 		{"per data unit", "0.05", "GB", "USD", "$0.05 per GB", ""},
 		{"tiny counted rate per million", "0.000001", "request", "USD", "$1.00 per million requests", ""},
-		{"hourly rate", "0.0504", "vcpu-hour", "USD", "$0.0504 per vCPU per hour", ""},
+		{"hourly rate", "0.04", "vcpu-hour", "USD", "$0.04 per vCPU per hour", ""},
 		{"per second shows the hourly rate", "0.000014", "vcpu-second", "USD", "$0.00001400 per vCPU per second", "$0.0504 per vCPU per hour"},
 	}
 	for _, tt := range tests {
@@ -57,7 +57,7 @@ func TestTierRangeDisplay(t *testing.T) {
 
 func TestQuantityDisplay(t *testing.T) {
 	tests := []struct{ name, quantity, unit, want string }{
-		{"data scales up", "500000", "GB", "500 TB"},
+		{"data scales up", "250000", "GB", "250 TB"},
 		{"data below the next unit", "500", "GB", "500 GB"},
 		{"counted things", "2000000", "request", "2M requests"},
 		{"not a number is passed through", "lots", "GB", "lots GB"},

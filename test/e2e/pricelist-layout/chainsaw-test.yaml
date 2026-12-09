@@ -181,7 +181,7 @@ spec:
                       - name: egress
                         kind: Priced
                         title: Egress data
-                        display: From $0.03 per GB
+                        display: From $0.04 per GB
                         price:
                           servicePricing: e2e-pl-egress
                           chargeType: Usage
@@ -197,28 +197,28 @@ spec:
                                   display: Free
                                 - from: "100"
                                   upTo: "10000"
-                                  rate: "0.05"
+                                  rate: "0.08"
                                   range: 100 GB – 10 TB
-                                  display: $0.05 per GB
+                                  display: $0.08 per GB
                                 - from: "10000"
-                                  rate: "0.03"
+                                  rate: "0.04"
                                   range: 10 TB+
-                                  display: $0.03 per GB
+                                  display: $0.04 per GB
                                   (upTo == null): true
                       # A fee named by its ServicePricing.
                       - name: support
                         kind: Priced
                         title: Support plan
-                        display: $1,200 / month
+                        display: $500 / month
                         price:
                           servicePricing: e2e-pl-support-plan
                           serviceRef: billing.miloapis.com
                           chargeType: Recurring
                           currency: USD
-                          amount: "1200"
+                          amount: "500"
                           quantity: 1
                           interval: monthly
-                          display: $1,200 / month
+                          display: $500 / month
                           (rates == null): true
                   - name: other
                     title: Other
@@ -238,7 +238,7 @@ spec:
                         kind: Announced
                         title: Archive storage
                         badge: Soon
-                        display: $0.02 per GB
+                        display: $0.10 per GB
                         notBilled: true
                         (price == null): true
                       # A price with a rate per region, shown for one value: only that rate.
@@ -332,9 +332,9 @@ spec:
                             rate: "0"
                           - from: "100"
                             upTo: "10000"
-                            rate: "0.05"
+                            rate: "0.08"
                           - from: "10000"
-                            rate: "0.03"
+                            rate: "0.04"
                   - servicePricing: e2e-pl-storage
                     metric: e2e.billing.miloapis.com/pricelist/storage
                     (length(rates || `[]`)): 3
@@ -350,9 +350,9 @@ spec:
                       - flat: "0.15"
                   - servicePricing: e2e-pl-support-plan
                     chargeType: Recurring
-                    amount: "1200"
+                    amount: "500"
                     interval: monthly
-                    display: $1,200 / month
+                    display: $500 / month
 
     - name: unlisted-prices
       description: |

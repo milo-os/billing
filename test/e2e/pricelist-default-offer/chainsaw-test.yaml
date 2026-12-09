@@ -286,8 +286,8 @@ spec:
                     metric: e2e.billing.miloapis.com/pricelist/storage
                   - servicePricing: e2e-pl-support-plan
                     chargeType: Recurring
-                    amount: "1200"
-                    display: $1,200 / month
+                    amount: "500"
+                    display: $500 / month
 
     - name: metrics-ready-and-complete
       description: Both gauges are 1, and nothing is unlisted or without a price.
@@ -326,7 +326,7 @@ spec:
                   - name: network
                     items:
                       - name: egress
-                        display: From $0.03 per GB
+                        display: From $0.04 per GB
                         price:
                           servicePricing: e2e-pl-egress
                 hiddenPrices:

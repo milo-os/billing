@@ -80,13 +80,13 @@ func publicPriceList() *billingv1alpha1.PriceList {
 		ObjectMeta: metav1.ObjectMeta{Name: billingv1alpha1.PublicPriceListName, Generation: 2},
 		Spec: billingv1alpha1.PriceListSpec{
 			Sections: []billingv1alpha1.PriceListSection{
-				{Name: "vpc", Title: "Galactic VPC", Items: []billingv1alpha1.PriceListItem{pricedItem("egress", byMetric("egress"))}},
-				{Name: "hosted", Title: "Hosted Resources", Items: []billingv1alpha1.PriceListItem{
-					pricedItem("alb-requests", byMetric("alb-requests")), pricedItem("vcpu", byMetric("vcpu")),
+				{Name: "network", Title: "Networking", Items: []billingv1alpha1.PriceListItem{pricedItem("egress", byMetric("egress"))}},
+				{Name: "hosted", Title: "Compute", Items: []billingv1alpha1.PriceListItem{
+					pricedItem("api-requests", byMetric("api-requests")), pricedItem("vcpu", byMetric("vcpu")),
 					pricedItem("memory", byMetric("memory")), pricedItem("public-ipv4", byMetric("public-ipv4")),
 				}},
 			},
-			HiddenPrices: []billingv1alpha1.PriceListPriceSelector{byMetric("assistant-tokens"), byServicePricing("support")},
+			HiddenPrices: []billingv1alpha1.PriceListPriceSelector{byMetric("model-tokens"), byServicePricing("support")},
 		},
 	}
 }
@@ -177,7 +177,7 @@ func TestPriceListReconcileFromDefaultOffer(t *testing.T) {
 
 func TestPriceListFlagsUnlistedPrices(t *testing.T) {
 	pl := publicPriceList()
-	pl.Spec.HiddenPrices = []billingv1alpha1.PriceListPriceSelector{byMetric("assistant-tokens")}
+	pl.Spec.HiddenPrices = []billingv1alpha1.PriceListPriceSelector{byMetric("model-tokens")}
 	f := newPriceListFixture(t, pl, namedOffer("payg-v6"), billingService(), billingServiceConfiguration("payg-v6"))
 
 	got := f.reconcile()
@@ -358,7 +358,7 @@ func TestPriceListsForOfferListError(t *testing.T) {
 // Complete, and how much staff have to fix.
 func TestPriceListMetrics(t *testing.T) {
 	pl := publicPriceList()
-	pl.Spec.HiddenPrices = []billingv1alpha1.PriceListPriceSelector{byMetric("assistant-tokens")}
+	pl.Spec.HiddenPrices = []billingv1alpha1.PriceListPriceSelector{byMetric("model-tokens")}
 	pl.Spec.Sections[0].Items = append(pl.Spec.Sections[0].Items, pricedItem("tunnels", byMetric("tunnels")))
 	f := newPriceListFixture(t, pl, namedOffer("payg-v6"), billingService(), billingServiceConfiguration("payg-v6"))
 	t.Cleanup(func() { forgetPriceListMetrics(billingv1alpha1.PublicPriceListName) })

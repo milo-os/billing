@@ -82,7 +82,7 @@ var _ = Describe("PriceListReconciler", Ordered, func() {
 
 	It("follows a change to the list's spec", func() {
 		pl := get()
-		pl.Spec.HiddenPrices = []billingv1alpha1.PriceListPriceSelector{byMetric("assistant-tokens")}
+		pl.Spec.HiddenPrices = []billingv1alpha1.PriceListPriceSelector{byMetric("model-tokens")}
 		Expect(k8sClient.Update(ctx, pl)).To(Succeed())
 
 		Eventually(func() string {

@@ -7,7 +7,7 @@ package v1alpha1
 // PriceListSectionApplyConfiguration represents a declarative configuration of the PriceListSection type for use
 // with apply.
 //
-// PriceListSection is one section of the page, such as "Galactic VPC".
+// PriceListSection is one section of the page, such as "Networking".
 type PriceListSectionApplyConfiguration struct {
 	// Name identifies the section. It isn't shown.
 	//

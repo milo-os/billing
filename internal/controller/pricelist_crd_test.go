@@ -21,7 +21,7 @@ var _ = Describe("PriceList items", func() {
 		return &billingv1alpha1.PriceList{
 			ObjectMeta: metav1.ObjectMeta{Name: name},
 			Spec: billingv1alpha1.PriceListSpec{Sections: []billingv1alpha1.PriceListSection{
-				{Name: "vpc", Title: "Galactic VPC", Items: []billingv1alpha1.PriceListItem{item}},
+				{Name: "network", Title: "Networking", Items: []billingv1alpha1.PriceListItem{item}},
 			}},
 		}
 	}
@@ -32,7 +32,7 @@ var _ = Describe("PriceList items", func() {
 	It("accepts a priced item with a Contact us amount", func() {
 		Expect(k8sClient.Create(ctx, list("crd-priced", billingv1alpha1.PriceListItem{
 			Name: "egress", Kind: billingv1alpha1.PriceListItemKindPriced, Title: "Egress data",
-			Price: ref, ContactUsAbove: "500000",
+			Price: ref, ContactUsAbove: "100000",
 		}))).To(Succeed())
 	})
 

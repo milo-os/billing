@@ -126,7 +126,7 @@ spec:
                   shown.
                 items:
                   description: PriceListSection is one section of the page, such as
-                    "Galactic VPC".
+                    "Networking".
                   properties:
                     description:
                       description: Description is shown under the heading. It may
@@ -143,7 +143,7 @@ spec:
                           announcedPrice:
                             description: |-
                               AnnouncedPrice is the written price of an Announced item, such as
-                              "$0.02 per GB". It isn't billed, and estimates don't price it.
+                              "$0.10 per GB". It isn't billed, and estimates don't price it.
                             maxLength: 128
                             minLength: 1
                             type: string
@@ -599,7 +599,7 @@ spec:
                             type: string
                           contactUsNote:
                             description: |-
-                              ContactUsNote says it for people, e.g. "Above 500 TB a month: contact
+                              ContactUsNote says it for people, e.g. "Above 100 TB a month: contact
                               us for volume pricing."
                             type: string
                           description:

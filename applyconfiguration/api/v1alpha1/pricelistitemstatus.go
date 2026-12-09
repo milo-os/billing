@@ -30,7 +30,7 @@ type PriceListItemStatusApplyConfiguration struct {
 	// Offer's rate.
 	//
 	ContactUsAbove *string `json:"contactUsAbove,omitempty"`
-	// ContactUsNote says it for people, e.g. "Above 500 TB a month: contact
+	// ContactUsNote says it for people, e.g. "Above 100 TB a month: contact
 	// us for volume pricing."
 	//
 	ContactUsNote *string `json:"contactUsNote,omitempty"`

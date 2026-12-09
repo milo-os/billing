@@ -65,7 +65,7 @@ type PriceListSpec struct {
 	HiddenPrices []PriceListPriceSelector `json:"hiddenPrices,omitempty"`
 }
 
-// PriceListSection is one section of the page, such as "Galactic VPC".
+// PriceListSection is one section of the page, such as "Networking".
 type PriceListSection struct {
 	// Name identifies the section. It isn't shown.
 	//
@@ -168,7 +168,7 @@ type PriceListItem struct {
 	ContactUsAbove string `json:"contactUsAbove,omitempty"`
 
 	// AnnouncedPrice is the written price of an Announced item, such as
-	// "$0.02 per GB". It isn't billed, and estimates don't price it.
+	// "$0.10 per GB". It isn't billed, and estimates don't price it.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MinLength=1
@@ -370,7 +370,7 @@ type PriceListItemStatus struct {
 	// +kubebuilder:validation:Optional
 	ContactUsAbove string `json:"contactUsAbove,omitempty"`
 
-	// ContactUsNote says it for people, e.g. "Above 500 TB a month: contact
+	// ContactUsNote says it for people, e.g. "Above 100 TB a month: contact
 	// us for volume pricing."
 	//
 	// +kubebuilder:validation:Optional

@@ -30,8 +30,8 @@ spec:
         - upTo: "100"
           rate: "0"
         - upTo: "10000"
-          rate: "0.05"
-        - rate: "0.03"
+          rate: "0.08"
+        - rate: "0.04"
 ---
 apiVersion: billing.miloapis.com/v1alpha1
 kind: ServicePricing
@@ -67,7 +67,7 @@ spec:
   currency: USD
   displayName: E2E PriceList Support Plan
   pricingUnit: plan
-  amount: "1200"
+  amount: "500"
   interval: monthly
 ---
 # The v2 prices: the same meters at new rates, in a new Offer.

@@ -47,7 +47,7 @@ type PriceListItemApplyConfiguration struct {
 	//
 	ContactUsAbove *string `json:"contactUsAbove,omitempty"`
 	// AnnouncedPrice is the written price of an Announced item, such as
-	// "$0.02 per GB". It isn't billed, and estimates don't price it.
+	// "$0.10 per GB". It isn't billed, and estimates don't price it.
 	//
 	AnnouncedPrice *string `json:"announcedPrice,omitempty"`
 	// FreeLabel is how a Free item's price is written. Defaults to "Free".

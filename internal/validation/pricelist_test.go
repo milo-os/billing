@@ -29,8 +29,8 @@ func TestValidatePriceList(t *testing.T) {
 			name: "valid",
 			spec: billingv1alpha1.PriceListSpec{
 				Sections: []billingv1alpha1.PriceListSection{
-					{Name: "vpc", Title: "Galactic VPC", Items: []billingv1alpha1.PriceListItem{priced("egress", "egress-pricing")}},
-					{Name: "hosted", Title: "Hosted Resources", Items: []billingv1alpha1.PriceListItem{priced("vcpu", "vcpu-pricing")}},
+					{Name: "network", Title: "Networking", Items: []billingv1alpha1.PriceListItem{priced("egress", "egress-pricing")}},
+					{Name: "hosted", Title: "Compute", Items: []billingv1alpha1.PriceListItem{priced("vcpu", "vcpu-pricing")}},
 				},
 				HiddenPrices: []billingv1alpha1.PriceListPriceSelector{metricSel("tokens-pricing")},
 			},
@@ -39,8 +39,8 @@ func TestValidatePriceList(t *testing.T) {
 			name: "item name repeated in another section",
 			spec: billingv1alpha1.PriceListSpec{
 				Sections: []billingv1alpha1.PriceListSection{
-					{Name: "vpc", Title: "Galactic VPC", Items: []billingv1alpha1.PriceListItem{priced("egress", "a")}},
-					{Name: "hosted", Title: "Hosted Resources", Items: []billingv1alpha1.PriceListItem{priced("egress", "b")}},
+					{Name: "network", Title: "Networking", Items: []billingv1alpha1.PriceListItem{priced("egress", "a")}},
+					{Name: "hosted", Title: "Compute", Items: []billingv1alpha1.PriceListItem{priced("egress", "b")}},
 				},
 			},
 			wantErrs: 1,
@@ -49,7 +49,7 @@ func TestValidatePriceList(t *testing.T) {
 			name: "shown price is also hidden",
 			spec: billingv1alpha1.PriceListSpec{
 				Sections: []billingv1alpha1.PriceListSection{
-					{Name: "vpc", Title: "Galactic VPC", Items: []billingv1alpha1.PriceListItem{priced("egress", "egress-pricing")}},
+					{Name: "network", Title: "Networking", Items: []billingv1alpha1.PriceListItem{priced("egress", "egress-pricing")}},
 				},
 				HiddenPrices: []billingv1alpha1.PriceListPriceSelector{metricSel("egress-pricing")},
 			},

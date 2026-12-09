@@ -43,7 +43,7 @@ spec:
         - name: soon
           kind: Announced
           title: Soon
-          announcedPrice: $0.02 per GB
+          announcedPrice: $0.10 per GB
   hiddenPrices:
     - metric: e2e.billing.miloapis.com/pricelist/egress
     - servicePricing: e2e-pl-other-fee
