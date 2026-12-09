@@ -9,7 +9,7 @@ spec:
   description: |
     Tests the public PriceList end to end, against service-catalog's real
     Service and ServiceConfiguration CRDs (installed by
-    config/dependencies/servicecatalog from service-catalog main):
+    config/dependencies/servicecatalog, pinned to a service-catalog release):
     - With no default Offer set, the list reports DefaultOfferUnset
     - Setting spec.defaultOffer on billing's Published ServiceConfiguration
       to a GA Offer fills in status from that Offer

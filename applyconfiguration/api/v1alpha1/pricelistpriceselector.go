@@ -15,6 +15,11 @@ package v1alpha1
 // in a new Offer, and an Offer prices each meter only once. So an item
 // named by meter shows the new rate as soon as the new Offer is the
 // default, with no edit.
+//
+// A fee bills no meter, so it can only be named by ServicePricing, and a new
+// fee price is a new name. Until staff point the item or hidden entry at the
+// new name, the item is left off the page and the new fee is unlisted, so
+// the Complete condition says so.
 type PriceListPriceSelectorApplyConfiguration struct {
 	// Metric is the meter a usage price bills, e.g.
 	// "compute.datumapis.com/instance/cpu-allocated".

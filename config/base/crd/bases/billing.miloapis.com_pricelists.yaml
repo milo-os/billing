@@ -74,9 +74,15 @@ spec:
               hiddenPrices:
                 description: |-
                   HiddenPrices names the Offer's prices that are left off the pricing
-                  page, the same way an item names its price. A hidden price is still in
-                  the price list that the API, datumctl and the assistant read, marked
-                  as not on the page, and estimates still price it.
+                  page, the same way an item names its price. Hiding is about the page's
+                  layout, not secrecy: a hidden price is still in status.hiddenPrices,
+                  with its full price, which everyone who can read the PriceList sees,
+                  and datumctl, the assistant and estimates use it. A price that mustn't
+                  be public doesn't belong in the default Offer.
+
+                  An entry that doesn't name one of the default Offer's prices, or names
+                  a usage price by its ServicePricing instead of its meter, hides
+                  nothing.
                 items:
                   description: |-
                     PriceListPriceSelector names one of the default Offer's prices: a usage
@@ -87,6 +93,11 @@ spec:
                     in a new Offer, and an Offer prices each meter only once. So an item
                     named by meter shows the new rate as soon as the new Offer is the
                     default, with no edit.
+
+                    A fee bills no meter, so it can only be named by ServicePricing, and a new
+                    fee price is a new name. Until staff point the item or hidden entry at the
+                    new name, the item is left off the page and the new fee is unlisted, so
+                    the Complete condition says so.
                   properties:
                     metric:
                       description: |-
@@ -354,8 +365,9 @@ spec:
                 x-kubernetes-list-type: map
               hiddenPrices:
                 description: |-
-                  HiddenPrices are the Offer's prices left off the page. They're still
-                  billed, and estimates price them.
+                  HiddenPrices are the Offer's prices left off the page, resolved in
+                  full like a shown item's price. They're still billed, estimates price
+                  them, and everyone who can read the PriceList sees them.
                 items:
                   description: |-
                     PriceListPrice is one of the Offer's prices, exactly and as written.

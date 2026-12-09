@@ -23,9 +23,15 @@ type PriceListSpecApplyConfiguration struct {
 	//
 	Sections []PriceListSectionApplyConfiguration `json:"sections,omitempty"`
 	// HiddenPrices names the Offer's prices that are left off the pricing
-	// page, the same way an item names its price. A hidden price is still in
-	// the price list that the API, datumctl and the assistant read, marked
-	// as not on the page, and estimates still price it.
+	// page, the same way an item names its price. Hiding is about the page's
+	// layout, not secrecy: a hidden price is still in status.hiddenPrices,
+	// with its full price, which everyone who can read the PriceList sees,
+	// and datumctl, the assistant and estimates use it. A price that mustn't
+	// be public doesn't belong in the default Offer.
+	//
+	// An entry that doesn't name one of the default Offer's prices, or names
+	// a usage price by its ServicePricing instead of its meter, hides
+	// nothing.
 	//
 	HiddenPrices []PriceListPriceSelectorApplyConfiguration `json:"hiddenPrices,omitempty"`
 }

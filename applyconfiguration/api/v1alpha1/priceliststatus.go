@@ -26,8 +26,9 @@ type PriceListStatusApplyConfiguration struct {
 	// itemsWithoutPrice.
 	//
 	Sections []PriceListSectionStatusApplyConfiguration `json:"sections,omitempty"`
-	// HiddenPrices are the Offer's prices left off the page. They're still
-	// billed, and estimates price them.
+	// HiddenPrices are the Offer's prices left off the page, resolved in
+	// full like a shown item's price. They're still billed, estimates price
+	// them, and everyone who can read the PriceList sees them.
 	//
 	HiddenPrices []PriceListPriceApplyConfiguration `json:"hiddenPrices,omitempty"`
 	// UnlistedPrices are the Offer's prices that no item shows and that
