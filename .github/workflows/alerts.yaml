@@ -1,0 +1,37 @@
+name: Alert Rule Tests
+
+# Checks the controller manager's Prometheus alert rules and runs their unit
+# tests (test/alerts) with promtool. Run the same check locally with
+# `task test:alerts`.
+
+on:
+  pull_request:
+    paths:
+      - "config/components/prometheus-controller-manager/alerts.yaml"
+      - "test/alerts/**"
+      - "hack/install-promtool.sh"
+      - ".github/workflows/alerts.yaml"
+  push:
+    branches: [main]
+    paths:
+      - "config/components/prometheus-controller-manager/alerts.yaml"
+      - "test/alerts/**"
+      - "hack/install-promtool.sh"
+      - ".github/workflows/alerts.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  test-alerts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # yq is on GitHub's Ubuntu runners; promtool is installed from a
+      # checksum-pinned Prometheus release.
+      - name: Install promtool
+        run: ./hack/install-promtool.sh "$RUNNER_TEMP/bin"
+
+      - name: Alert rule tests
+        run: ./test/alerts/test-alerts.sh

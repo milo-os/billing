@@ -134,6 +134,11 @@ tasks:
       - go test -timeout 5m ./... -count=1
     silent: false
 
+  test:alerts:
+    desc: Check the controller manager's Prometheus alert rules and run their unit tests
+    cmds:
+      - ./test/alerts/test-alerts.sh
+
   test:activity-policies:
     desc: Validate the ActivityPolicies and run their unit tests in the activitytool image
     cmds:

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -349,5 +351,46 @@ func TestPriceListsForOfferListError(t *testing.T) {
 	}).Build()
 	if reqs := f.r.priceListsForOffer(context.Background(), namedOffer("payg-v6")); len(reqs) != 0 {
 		t.Errorf("requests = %v, want none when listing fails", reqs)
+	}
+}
+
+// The metrics carry what the alerts need: whether the list is Ready and
+// Complete, and how much staff have to fix.
+func TestPriceListMetrics(t *testing.T) {
+	pl := publicPriceList()
+	pl.Spec.HiddenPrices = []billingv1alpha1.PriceListPriceSelector{byMetric("assistant-tokens")}
+	pl.Spec.Sections[0].Items = append(pl.Spec.Sections[0].Items, pricedItem("tunnels", byMetric("tunnels")))
+	f := newPriceListFixture(t, pl, namedOffer("payg-v6"), billingService(), billingServiceConfiguration("payg-v6"))
+	t.Cleanup(func() { forgetPriceListMetrics(billingv1alpha1.PublicPriceListName) })
+
+	f.reconcile()
+
+	name := billingv1alpha1.PublicPriceListName
+	for _, tt := range []struct {
+		metric string
+		gauge  *prometheus.GaugeVec
+		want   float64
+	}{
+		{MetricPriceListReady, priceListReady, 1},
+		{MetricPriceListComplete, priceListComplete, 0},
+		{MetricPriceListUnlistedPrices, priceListUnlistedPrices, 1},       // the support fee
+		{MetricPriceListItemsWithoutPrice, priceListItemsWithoutPrice, 1}, // tunnels
+	} {
+		if got := testutil.ToFloat64(tt.gauge.WithLabelValues(name)); got != tt.want {
+			t.Errorf("%s = %v, want %v", tt.metric, got, tt.want)
+		}
+	}
+
+	// A deleted PriceList stops reporting, so it can't alert.
+	if err := f.cl.Delete(context.Background(), pl); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.r.Reconcile(context.Background(), reconcile.Request{
+		NamespacedName: types.NamespacedName{Name: name},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := testutil.CollectAndCount(priceListComplete); n != 0 {
+		t.Errorf("%s still has %d series after the PriceList was deleted", MetricPriceListComplete, n)
 	}
 }

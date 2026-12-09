@@ -151,3 +151,85 @@ spec:
               events are being lost outright, not just delayed. Find the
               offending event type in the consumer's quarantine logs:
               kubectl logs -n billing-system deployment/billing-controller-manager | grep malformed_data
+
+    - name: billing-controller-manager.pricelist
+      rules:
+        # The PriceList gauges come only from the replica holding the leader
+        # lease. max() keeps one series per PriceList if both replicas report
+        # for a moment while the lease moves.
+        - alert: BillingPriceListIncomplete
+          expr: |
+            max by (namespace, resource_name) (
+              billing_pricelist_complete{namespace="billing-system"}
+            ) == 0
+          for: 15m
+          labels:
+            severity: warning
+            team: billing
+            namespace: billing-system
+            service: billing
+          annotations:
+            summary: "PriceList {{ $labels.resource_name }} needs an update from staff"
+            description: |
+              PriceList {{ $labels.resource_name }} has been incomplete for 15
+              minutes: the default Offer bills a price the pricing page
+              neither shows nor hides, or an item on the page has lost its
+              price and is left off. This usually follows a new default
+              Offer. Bills and estimates are unaffected; the page is out of
+              step with them. See what to fix:
+              kubectl get pricelist {{ $labels.resource_name }} -o jsonpath='{.status.unlistedPrices}{"\n"}{.status.itemsWithoutPrice}{"\n"}'
+              Add an item for each unlisted price or list it in
+              spec.hiddenPrices, and point each item without a price at a
+              meter the default Offer bills, or remove it.
+
+        - alert: BillingPriceListNotReady
+          expr: |
+            max by (namespace, resource_name) (
+              billing_pricelist_ready{namespace="billing-system"}
+            ) == 0
+          for: 15m
+          labels:
+            severity: warning
+            team: billing
+            namespace: billing-system
+            service: billing
+          annotations:
+            summary: "PriceList {{ $labels.resource_name }} can't read the default Offer"
+            description: |
+              PriceList {{ $labels.resource_name }} has kept its last prices
+              for 15 minutes because the default Offer can't be read: it's
+              unset, it doesn't exist, or it isn't published. New billing
+              accounts may be getting an Offer the pricing page doesn't show.
+              The Ready condition says which:
+              kubectl get pricelist {{ $labels.resource_name }} -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}{"\n"}'
+              Fix it in the staff portal by setting a published Offer as the
+              default; the PriceList itself needs no change.
+
+        # Failed reconciles are returned as errors, so controller-runtime
+        # counts them in controller_runtime_reconcile_errors_total, and
+        # retries each failing object with a backoff capped at 1000s. The 20m
+        # window is longer than that cap, so a PriceList that keeps failing
+        # keeps the expression true; a one-off failure that recovers on retry
+        # holds it for at most 20m, short of the 30m `for`.
+        - alert: BillingPriceListReconcileFailing
+          expr: |
+            sum by (namespace, controller) (
+              increase(controller_runtime_reconcile_errors_total{
+                namespace="billing-system",
+                controller="billing-pricelist"
+              }[20m])
+            ) > 0
+          for: 30m
+          labels:
+            severity: warning
+            team: billing
+            namespace: billing-system
+            service: billing
+          annotations:
+            summary: "The PriceList controller has been failing reconciles for 30 minutes"
+            description: |
+              The billing-pricelist controller has kept failing to reconcile
+              for 30 minutes, so the price list isn't following the default
+              Offer, and its Ready and Complete metrics may be stale. Find the
+              error in the controller's logs:
+              kubectl logs -n billing-system deployment/billing-controller-manager | grep 'Reconciler error' | grep billing-pricelist

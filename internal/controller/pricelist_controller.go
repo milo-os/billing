@@ -78,6 +78,7 @@ func (r *PriceListReconciler) Reconcile(ctx context.Context, req reconcile.Reque
 	var pl billingv1alpha1.PriceList
 	if err := r.client.Get(ctx, req.NamespacedName, &pl); err != nil {
 		if apierrors.IsNotFound(err) {
+			forgetPriceListMetrics(req.Name)
 			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{}, err
@@ -245,12 +246,19 @@ func completeCondition(resolved resolvedPriceList, generation int64) metav1.Cond
 	}
 }
 
+// updateStatus writes status when it changed, and publishes it as metrics
+// once it's stored.
 func (r *PriceListReconciler) updateStatus(ctx context.Context, pl *billingv1alpha1.PriceList, status *billingv1alpha1.PriceListStatus) error {
-	if equality.Semantic.DeepEqual(pl.Status, *status) {
-		return nil
+	if !equality.Semantic.DeepEqual(pl.Status, *status) {
+		updated := pl.DeepCopy()
+		updated.Status = *status
+		if err := r.client.Status().Update(ctx, updated); err != nil {
+			return err
+		}
+		pl = updated
 	}
-	pl.Status = *status
-	return r.client.Status().Update(ctx, pl)
+	recordPriceListMetrics(pl)
+	return nil
 }
 
 func (r *PriceListReconciler) resync() time.Duration {

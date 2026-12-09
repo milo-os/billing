@@ -1,0 +1,145 @@
+# Unit tests for config/components/prometheus-controller-manager/alerts.yaml.
+# Run them with `task test:alerts`.
+rule_files:
+  - alerts.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # ---------------------------------------------------------------------------
+  # PriceList
+  # ---------------------------------------------------------------------------
+  - name: Incomplete PriceList alerts after 15m, with how much there is to fix
+    interval: 1m
+    input_series:
+      - series: 'billing_pricelist_complete{namespace="billing-system",resource_name="public",pod="billing-controller-manager-a"}'
+        values: '0x20'
+      # A complete list stays quiet.
+      - series: 'billing_pricelist_complete{namespace="billing-system",resource_name="other",pod="billing-controller-manager-a"}'
+        values: '1x20'
+      # Another namespace isn't billing's.
+      - series: 'billing_pricelist_complete{namespace="elsewhere",resource_name="public",pod="x"}'
+        values: '0x20'
+    alert_rule_test:
+      - alertname: BillingPriceListIncomplete
+        eval_time: 14m
+        exp_alerts: []
+      - alertname: BillingPriceListIncomplete
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: billing
+              namespace: billing-system
+              service: billing
+              resource_name: public
+            exp_annotations:
+              summary: "PriceList public needs an update from staff"
+              description: |
+                PriceList public has been incomplete for 15
+                minutes: the default Offer bills a price the pricing page
+                neither shows nor hides, or an item on the page has lost its
+                price and is left off. This usually follows a new default
+                Offer. Bills and estimates are unaffected; the page is out of
+                step with them. See what to fix:
+                kubectl get pricelist public -o jsonpath='{.status.unlistedPrices}{"\n"}{.status.itemsWithoutPrice}{"\n"}'
+                Add an item for each unlisted price or list it in
+                spec.hiddenPrices, and point each item without a price at a
+                meter the default Offer bills, or remove it.
+
+  - name: A PriceList staff fix within 15m doesn't alert
+    interval: 1m
+    input_series:
+      - series: 'billing_pricelist_complete{namespace="billing-system",resource_name="public",pod="billing-controller-manager-a"}'
+        values: '0x9 1x10'
+    alert_rule_test:
+      - alertname: BillingPriceListIncomplete
+        eval_time: 15m
+        exp_alerts: []
+
+  - name: Two replicas reporting during a lease move give one alert
+    interval: 1m
+    input_series:
+      - series: 'billing_pricelist_complete{namespace="billing-system",resource_name="public",pod="billing-controller-manager-a"}'
+        values: '0x20'
+      - series: 'billing_pricelist_complete{namespace="billing-system",resource_name="public",pod="billing-controller-manager-b"}'
+        values: '0x20'
+    promql_expr_test:
+      - expr: ALERTS{alertname="BillingPriceListIncomplete",alertstate="firing"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="BillingPriceListIncomplete",alertstate="firing",namespace="billing-system",resource_name="public",service="billing",severity="warning",team="billing"}'
+            value: 1
+
+  - name: PriceList that can't read the default Offer alerts after 15m
+    interval: 1m
+    input_series:
+      - series: 'billing_pricelist_ready{namespace="billing-system",resource_name="public",pod="billing-controller-manager-a"}'
+        values: '0x20'
+      - series: 'billing_pricelist_ready{namespace="billing-system",resource_name="other",pod="billing-controller-manager-a"}'
+        values: '1x20'
+    alert_rule_test:
+      - alertname: BillingPriceListNotReady
+        eval_time: 14m
+        exp_alerts: []
+      - alertname: BillingPriceListNotReady
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: billing
+              namespace: billing-system
+              service: billing
+              resource_name: public
+            exp_annotations:
+              summary: "PriceList public can't read the default Offer"
+              description: |
+                PriceList public has kept its last prices
+                for 15 minutes because the default Offer can't be read: it's
+                unset, it doesn't exist, or it isn't published. New billing
+                accounts may be getting an Offer the pricing page doesn't show.
+                The Ready condition says which:
+                kubectl get pricelist public -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}{"\n"}'
+                Fix it in the staff portal by setting a published Offer as the
+                default; the PriceList itself needs no change.
+
+  - name: PriceList controller that keeps failing alerts after 30m
+    interval: 1m
+    input_series:
+      # One more error every 5 minutes, for 60 minutes.
+      - series: 'controller_runtime_reconcile_errors_total{namespace="billing-system",controller="billing-pricelist",pod="billing-controller-manager-a"}'
+        values: '0+0.2x60'
+      # Other controllers' errors aren't this alert's.
+      - series: 'controller_runtime_reconcile_errors_total{namespace="billing-system",controller="billingaccount",pod="billing-controller-manager-a"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - alertname: BillingPriceListReconcileFailing
+        eval_time: 29m
+        exp_alerts: []
+      - alertname: BillingPriceListReconcileFailing
+        eval_time: 32m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: billing
+              namespace: billing-system
+              service: billing
+              controller: billing-pricelist
+            exp_annotations:
+              summary: "The PriceList controller has been failing reconciles for 30 minutes"
+              description: |
+                The billing-pricelist controller has kept failing to reconcile
+                for 30 minutes, so the price list isn't following the default
+                Offer, and its Ready and Complete metrics may be stale. Find the
+                error in the controller's logs:
+                kubectl logs -n billing-system deployment/billing-controller-manager | grep 'Reconciler error' | grep billing-pricelist
+
+  - name: A one-off PriceList reconcile error that recovers doesn't alert
+    interval: 1m
+    input_series:
+      - series: 'controller_runtime_reconcile_errors_total{namespace="billing-system",controller="billing-pricelist",pod="billing-controller-manager-a"}'
+        values: '0 1x60'
+    alert_rule_test:
+      - alertname: BillingPriceListReconcileFailing
+        eval_time: 60m
+        exp_alerts: []
