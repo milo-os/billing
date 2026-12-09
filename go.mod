@@ -2,7 +2,7 @@ module go.miloapis.com/billing
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/cloudevents/sdk-go/v2 v2.16.2
