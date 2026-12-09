@@ -11,8 +11,8 @@ die() {
 
 usage() {
   {
-    echo "usage: bin/install-promtool <install-directory>"
-    echo "       bin/install-promtool --version"
+    echo "usage: hack/install-promtool.sh <install-directory>"
+    echo "       hack/install-promtool.sh --version"
     echo
     echo "Installs promtool ${VERSION} into install-directory, checked against the SHA-256"
     echo "pinned here, and puts that directory first on PATH for later workflow steps."
