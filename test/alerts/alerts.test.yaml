@@ -96,7 +96,8 @@ tests:
               description: |
                 PriceList public has kept its last prices
                 for 15 minutes because the default Offer can't be read: it's
-                unset, it doesn't exist, or it isn't published. New billing
+                unset, it doesn't exist, it isn't published, or service-catalog,
+                where it's set, isn't installed. New billing
                 accounts may be getting an Offer the pricing page doesn't show.
                 The Ready condition says which:
                 kubectl get pricelist public -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}{"\n"}'

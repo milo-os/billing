@@ -4,6 +4,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -134,6 +135,11 @@ func (r *PriceListReconciler) Reconcile(ctx context.Context, req reconcile.Reque
 // saying why there's none to show.
 func (r *PriceListReconciler) offerFor(ctx context.Context) (*billingv1alpha1.Offer, string, string, error) {
 	name, err := r.defaultOffer(ctx)
+	if errors.Is(err, errServiceCatalogNotInstalled) {
+		return nil, "ServiceCatalogNotInstalled", fmt.Sprintf(
+			"The API server doesn't serve service-catalog's Service and ServiceConfiguration (%s), where the default Offer is set; the price list keeps its last prices.",
+			serviceListGVK.Group), nil
+	}
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -165,7 +171,7 @@ func (r *PriceListReconciler) offerFor(ctx context.Context) (*billingv1alpha1.Of
 // when there's none.
 func (r *PriceListReconciler) defaultOffer(ctx context.Context) (string, error) {
 	services, err := r.listServiceCatalog(ctx, serviceListGVK)
-	if err != nil || services == nil {
+	if err != nil {
 		return "", err
 	}
 	billingService := ""
@@ -180,7 +186,7 @@ func (r *PriceListReconciler) defaultOffer(ctx context.Context) (string, error) 
 	}
 
 	configs, err := r.listServiceCatalog(ctx, serviceConfigurationListGVK)
-	if err != nil || configs == nil {
+	if err != nil {
 		return "", err
 	}
 	for _, cfg := range configs.Items {
@@ -194,14 +200,18 @@ func (r *PriceListReconciler) defaultOffer(ctx context.Context) (string, error) 
 	return "", nil
 }
 
-// listServiceCatalog lists one of service-catalog's kinds, or returns nil
-// when service-catalog isn't installed.
+// errServiceCatalogNotInstalled is returned when the API server doesn't
+// serve service-catalog's kinds, so staff see that cause rather than an
+// unset default Offer.
+var errServiceCatalogNotInstalled = errors.New("service-catalog is not installed")
+
+// listServiceCatalog lists one of service-catalog's kinds.
 func (r *PriceListReconciler) listServiceCatalog(ctx context.Context, gvk schema.GroupVersionKind) (*unstructured.UnstructuredList, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(gvk)
 	if err := r.reader.List(ctx, list); err != nil {
 		if apimeta.IsNoMatchError(err) {
-			return nil, nil
+			return nil, errServiceCatalogNotInstalled
 		}
 		return nil, fmt.Errorf("listing %s: %w", gvk.Kind, err)
 	}

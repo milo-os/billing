@@ -394,3 +394,28 @@ func TestPriceListMetrics(t *testing.T) {
 		t.Errorf("%s still has %d series after the PriceList was deleted", MetricPriceListComplete, n)
 	}
 }
+
+// Without service-catalog there's no default Offer to read: the list keeps
+// its last prices and says why, rather than that no default is set.
+func TestPriceListWithoutServiceCatalog(t *testing.T) {
+	first := newPriceListFixture(t, publicPriceList(), namedOffer("payg-v6"), billingService(), billingServiceConfiguration("payg-v6"))
+	pl := first.reconcile().DeepCopy()
+	pl.ResourceVersion = ""
+
+	f := newPriceListFixture(t, pl)
+	f.r.reader = interceptor.NewClient(f.cl.(client.WithWatch), interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			gvk := list.GetObjectKind().GroupVersionKind()
+			return &apimeta.NoKindMatchError{GroupKind: gvk.GroupKind(), SearchedVersions: []string{gvk.Version}}
+		},
+	})
+	got := f.reconcile()
+
+	c := apimeta.FindStatusCondition(got.Status.Conditions, ConditionTypeReady)
+	if c == nil || c.Status != metav1.ConditionFalse || c.Reason != "ServiceCatalogNotInstalled" {
+		t.Fatalf("ready = %+v, want False/ServiceCatalogNotInstalled", c)
+	}
+	if got.Status.OfferRef == nil || got.Status.OfferRef.Name != "payg-v6" {
+		t.Errorf("last prices not kept: offer %+v", got.Status.OfferRef)
+	}
+}
