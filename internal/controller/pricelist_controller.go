@@ -28,7 +28,7 @@ import (
 const (
 	// ConditionTypeComplete is False on a PriceList while one of the Offer's
 	// prices is neither shown nor hidden, or an item has no price.
-	ConditionTypeComplete = "Complete"
+	ConditionTypeComplete = billingv1alpha1.PriceListConditionComplete
 
 	// BillingServiceCanonicalName is billing's Service spec.serviceName.
 	// Its Published ServiceConfiguration carries spec.defaultOffer.
