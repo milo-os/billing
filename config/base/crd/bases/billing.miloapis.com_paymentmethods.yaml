@@ -22,6 +22,10 @@ spec:
     - jsonPath: .spec.paymentMethodClassRef.name
       name: Class
       type: string
+    - jsonPath: .spec.collection
+      name: Collection
+      priority: 1
+      type: string
     - jsonPath: .status.phase
       name: Phase
       type: string
@@ -80,6 +84,21 @@ spec:
                 required:
                 - name
                 type: object
+              collection:
+                default: Embedded
+                description: |-
+                  Collection is how the person enters the instrument: Embedded (the
+                  default) in the client's own UI, or Hosted on a page the provider
+                  hosts, whose link is on the PaymentMethodSetupLink of the same name.
+                  Immutable; to switch, create another payment method.
+                enum:
+                - Embedded
+                - Hosted
+                type: string
+                x-kubernetes-validations:
+                - message: collection can't be changed; create another payment method
+                    instead
+                  rule: self == oldSelf
               displayName:
                 description: |-
                   DisplayName is a human-readable label shown in the portal and on

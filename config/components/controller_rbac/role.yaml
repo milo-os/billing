@@ -98,6 +98,16 @@ rules:
   - patch
   - watch
 - apiGroups:
+  - billing.miloapis.com
+  resources:
+  - paymentmethodsetuplinks
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - watch
+- apiGroups:
   - coordination.k8s.io
   resources:
   - leases

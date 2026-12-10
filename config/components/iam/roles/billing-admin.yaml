@@ -25,6 +25,12 @@ spec:
     - billing.miloapis.com/paymentmethods.update
     - billing.miloapis.com/paymentmethods.patch
     - billing.miloapis.com/paymentmethods.delete
+    # A setup link lets whoever holds it add a card, so it's readable by
+    # those who can add payment methods, not by Billing Viewer.
+    - billing.miloapis.com/paymentmethodsetuplinks.list
+    - billing.miloapis.com/paymentmethodsetuplinks.get
+    - billing.miloapis.com/paymentmethodsetuplinks/status.get
+    - billing.miloapis.com/paymentmethodsetuplinks.watch
     # Customers apply for payment terms and withdraw their own
     # applications (by setting spec.withdrawn). They can't delete them,
     # since each one is kept as a record of the request.
