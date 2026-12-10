@@ -4,6 +4,10 @@
 
 package v1alpha1
 
+import (
+	apiv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
+)
+
 // PaymentMethodSpecApplyConfiguration represents a declarative configuration of the PaymentMethodSpec type for use
 // with apply.
 //
@@ -11,16 +15,25 @@ package v1alpha1
 type PaymentMethodSpecApplyConfiguration struct {
 	// BillingAccountRef references the BillingAccount this payment method
 	// belongs to. The BillingAccount must reside in the same namespace.
+	//
 	BillingAccountRef *BillingAccountRefApplyConfiguration `json:"billingAccountRef,omitempty"`
 	// DisplayName is a human-readable label shown in the portal and on
 	// invoices (e.g. "Corporate Visa").
+	//
 	DisplayName *string `json:"displayName,omitempty"`
 	// PaymentMethodClassRef selects the PaymentMethodClass — and through
 	// it the provider controller — that owns the setup flow for this
 	// payment method. Left unset by consumers and injected by the
 	// defaulting webhook from the cluster default class. Immutable once
 	// set; changing it would orphan provider-side state.
+	//
 	PaymentMethodClassRef *PaymentMethodClassRefApplyConfiguration `json:"paymentMethodClassRef,omitempty"`
+	// Collection is how the person enters the instrument: Embedded (the
+	// default) in Datum's own UI, or Hosted on a page the provider hosts,
+	// whose link the provider publishes in status.hostedSetup. Immutable;
+	// to switch, create another payment method.
+	//
+	Collection *apiv1alpha1.PaymentMethodCollection `json:"collection,omitempty"`
 }
 
 // PaymentMethodSpecApplyConfiguration constructs a declarative configuration of the PaymentMethodSpec type for use with
@@ -50,5 +63,13 @@ func (b *PaymentMethodSpecApplyConfiguration) WithDisplayName(value string) *Pay
 // If called multiple times, the PaymentMethodClassRef field is set to the value of the last call.
 func (b *PaymentMethodSpecApplyConfiguration) WithPaymentMethodClassRef(value *PaymentMethodClassRefApplyConfiguration) *PaymentMethodSpecApplyConfiguration {
 	b.PaymentMethodClassRef = value
+	return b
+}
+
+// WithCollection sets the Collection field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Collection field is set to the value of the last call.
+func (b *PaymentMethodSpecApplyConfiguration) WithCollection(value apiv1alpha1.PaymentMethodCollection) *PaymentMethodSpecApplyConfiguration {
+	b.Collection = &value
 	return b
 }

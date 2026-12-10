@@ -15,22 +15,34 @@ import (
 // PaymentMethodStatus defines the observed state of a PaymentMethod.
 type PaymentMethodStatusApplyConfiguration struct {
 	// Phase represents the current lifecycle phase.
+	//
 	Phase *apiv1alpha1.PaymentMethodPhase `json:"phase,omitempty"`
 	// Details is the normalized, provider-agnostic description of the
 	// confirmed instrument. Populated by the owning provider controller
 	// once the phase reaches Active.
+	//
 	Details *PaymentMethodDetailsApplyConfiguration `json:"details,omitempty"`
+	// HostedSetup is the page where the person enters the instrument, for
+	// a payment method whose spec.collection is Hosted. The provider sets
+	// it while the phase is AwaitingConfirmation and clears it once the
+	// phase moves on, so a link is never left lying around after use.
+	//
+	HostedSetup *PaymentMethodHostedSetupApplyConfiguration `json:"hostedSetup,omitempty"`
 	// FailureReason is a short, machine-parseable code for the failure
 	// (e.g. "card_declined", "setup_intent_expired"). Set when phase is
 	// Failed.
+	//
 	FailureReason *string `json:"failureReason,omitempty"`
 	// FailureMessage is a human-readable description of the failure.
+	//
 	FailureMessage *string `json:"failureMessage,omitempty"`
 	// Conditions represent the latest available observations of the
 	// payment method's state. See PaymentMethodConditionInstrumentReady.
+	//
 	Conditions []v1.ConditionApplyConfiguration `json:"conditions,omitempty"`
 	// ObservedGeneration is the most recent generation observed by the
 	// reconciling controller.
+	//
 	ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
 }
 
@@ -53,6 +65,14 @@ func (b *PaymentMethodStatusApplyConfiguration) WithPhase(value apiv1alpha1.Paym
 // If called multiple times, the Details field is set to the value of the last call.
 func (b *PaymentMethodStatusApplyConfiguration) WithDetails(value *PaymentMethodDetailsApplyConfiguration) *PaymentMethodStatusApplyConfiguration {
 	b.Details = value
+	return b
+}
+
+// WithHostedSetup sets the HostedSetup field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the HostedSetup field is set to the value of the last call.
+func (b *PaymentMethodStatusApplyConfiguration) WithHostedSetup(value *PaymentMethodHostedSetupApplyConfiguration) *PaymentMethodStatusApplyConfiguration {
+	b.HostedSetup = value
 	return b
 }
 

@@ -194,6 +194,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.PaymentMethodClassStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PaymentMethodDetails"):
 		return &apiv1alpha1.PaymentMethodDetailsApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PaymentMethodHostedSetup"):
+		return &apiv1alpha1.PaymentMethodHostedSetupApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PaymentMethodSpec"):
 		return &apiv1alpha1.PaymentMethodSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PaymentMethodStatus"):
