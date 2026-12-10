@@ -57,8 +57,17 @@ var _ = Describe("PaymentMethod CRD", func() {
 	It("refuses switching how an existing payment method is collected", func() {
 		pm := paymentMethod("switching", billingv1alpha1.PaymentMethodCollectionHosted)
 		Expect(k8sClient.Create(ctx, pm)).To(Succeed())
-		pm.Spec.Collection = billingv1alpha1.PaymentMethodCollectionEmbedded
-		expectInvalid(k8sClient.Update(ctx, pm), "collection can't be changed")
+		// The PaymentMethod controller updates the new object too, so an
+		// update from the copy Create returned can lose to it with a
+		// conflict. Read the latest copy until the update reaches validation.
+		var err error
+		Eventually(func() bool {
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(pm), pm)).To(Succeed())
+			pm.Spec.Collection = billingv1alpha1.PaymentMethodCollectionEmbedded
+			err = k8sClient.Update(ctx, pm)
+			return !apierrors.IsConflict(err)
+		}).Should(BeTrue())
+		expectInvalid(err, "collection can't be changed")
 	})
 
 	setupLink := func(name string) *billingv1alpha1.PaymentMethodSetupLink {
