@@ -33,7 +33,7 @@ const (
 var Tools = []string{
 	ToolUsageSummary, ToolUsageBreakdown, ToolUsageDaily, ToolListMeters,
 	ToolGetBillingAccount, ToolListPaymentMethods, ToolListInvoices,
-	ToolListPrices, ToolGetBalance,
+	ToolListPrices, ToolListPublicPrices, ToolGetBalance,
 }
 
 // ToolCallTimeout bounds one tool call end to end. It sits below the 60
@@ -78,8 +78,13 @@ type toolReport struct {
 }
 
 type tools struct {
+	// resolve is the caller in the request's project; every tool that
+	// reads a project or its billing account uses it.
 	resolve resolver
-	now     func() time.Time
+	// resolveUser is the caller whether or not the request names a
+	// project, for tools that read only the platform.
+	resolveUser resolver
+	now         func() time.Time
 }
 
 func readOnly() *mcp.ToolAnnotations { return &mcp.ToolAnnotations{ReadOnlyHint: true} }
@@ -125,6 +130,7 @@ func registerTools(server *mcp.Server, t *tools) {
 	}, t.listMeters)
 
 	registerAccountTools(server, t)
+	registerPublicPriceTools(server, t)
 }
 
 func (t *tools) usageSummary(ctx context.Context, _ *mcp.CallToolRequest, args UsageSummaryArgs) (*mcp.CallToolResult, any, error) {
