@@ -88,9 +88,9 @@ spec:
                 default: Embedded
                 description: |-
                   Collection is how the person enters the instrument: Embedded (the
-                  default) in Datum's own UI, or Hosted on a page the provider hosts,
-                  whose link the provider publishes in status.hostedSetup. Immutable;
-                  to switch, create another payment method.
+                  default) in the client's own UI, or Hosted on a page the provider
+                  hosts, whose link is on the PaymentMethodSetupLink of the same name.
+                  Immutable; to switch, create another payment method.
                 enum:
                 - Embedded
                 - Hosted
@@ -330,36 +330,6 @@ spec:
                   (e.g. "card_declined", "setup_intent_expired"). Set when phase is
                   Failed.
                 type: string
-              hostedSetup:
-                description: |-
-                  HostedSetup is the page where the person enters the instrument, for
-                  a payment method whose spec.collection is Hosted. The provider sets
-                  it while the phase is AwaitingConfirmation and clears it once the
-                  phase moves on, so a link is never left lying around after use.
-                properties:
-                  expiresAt:
-                    description: |-
-                      ExpiresAt is when the link stops working. While the payment method
-                      is still waiting for an instrument, the provider replaces an
-                      expired link with a new one.
-                    format: date-time
-                    type: string
-                  url:
-                    description: |-
-                      URL is the page's link. Anyone holding it can add an instrument to
-                      this payment method until it expires, so clients show it only to
-                      the person adding the instrument. It can't charge anything or show
-                      anything about the account beyond what the provider's page shows.
-                    maxLength: 4096
-                    minLength: 1
-                    type: string
-                    x-kubernetes-validations:
-                    - message: url must be an https link
-                      rule: self.startsWith('https://')
-                required:
-                - expiresAt
-                - url
-                type: object
               observedGeneration:
                 description: |-
                   ObservedGeneration is the most recent generation observed by the

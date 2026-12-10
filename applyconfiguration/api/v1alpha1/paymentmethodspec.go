@@ -29,9 +29,9 @@ type PaymentMethodSpecApplyConfiguration struct {
 	//
 	PaymentMethodClassRef *PaymentMethodClassRefApplyConfiguration `json:"paymentMethodClassRef,omitempty"`
 	// Collection is how the person enters the instrument: Embedded (the
-	// default) in Datum's own UI, or Hosted on a page the provider hosts,
-	// whose link the provider publishes in status.hostedSetup. Immutable;
-	// to switch, create another payment method.
+	// default) in the client's own UI, or Hosted on a page the provider
+	// hosts, whose link is on the PaymentMethodSetupLink of the same name.
+	// Immutable; to switch, create another payment method.
 	//
 	Collection *apiv1alpha1.PaymentMethodCollection `json:"collection,omitempty"`
 }

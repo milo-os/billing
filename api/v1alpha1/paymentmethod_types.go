@@ -52,17 +52,16 @@ const (
 type PaymentMethodCollection string
 
 const (
-	// PaymentMethodCollectionEmbedded collects the instrument in Datum's
-	// own UI, with the provider's embeddable form (for Stripe, Stripe
-	// Elements confirming a SetupIntent). This is how the portal adds
-	// cards.
+	// PaymentMethodCollectionEmbedded collects the instrument in the
+	// client's own UI, with the provider's embeddable form (for Stripe,
+	// Stripe Elements confirming a SetupIntent).
 	PaymentMethodCollectionEmbedded PaymentMethodCollection = "Embedded"
 
 	// PaymentMethodCollectionHosted collects the instrument on a page the
 	// provider hosts (for Stripe, a Checkout session in setup mode). The
-	// provider publishes the page's link in status.hostedSetup, so a
-	// client with no browser integration, such as datumctl, can hand the
-	// link to the person.
+	// page's link is on the PaymentMethodSetupLink of the same name, so a
+	// client with no browser integration, such as a CLI, can hand the link
+	// to the person.
 	PaymentMethodCollectionHosted PaymentMethodCollection = "Hosted"
 )
 
@@ -93,36 +92,14 @@ type PaymentMethodSpec struct {
 	PaymentMethodClassRef *PaymentMethodClassRef `json:"paymentMethodClassRef,omitempty"`
 
 	// Collection is how the person enters the instrument: Embedded (the
-	// default) in Datum's own UI, or Hosted on a page the provider hosts,
-	// whose link the provider publishes in status.hostedSetup. Immutable;
-	// to switch, create another payment method.
+	// default) in the client's own UI, or Hosted on a page the provider
+	// hosts, whose link is on the PaymentMethodSetupLink of the same name.
+	// Immutable; to switch, create another payment method.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default=Embedded
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="collection can't be changed; create another payment method instead"
 	Collection PaymentMethodCollection `json:"collection,omitempty"`
-}
-
-// PaymentMethodHostedSetup is the provider-hosted page where the person
-// enters a Hosted payment method's instrument.
-type PaymentMethodHostedSetup struct {
-	// URL is the page's link. Anyone holding it can add an instrument to
-	// this payment method until it expires, so clients show it only to
-	// the person adding the instrument. It can't charge anything or show
-	// anything about the account beyond what the provider's page shows.
-	//
-	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=4096
-	// +kubebuilder:validation:XValidation:rule="self.startsWith('https://')",message="url must be an https link"
-	URL string `json:"url"`
-
-	// ExpiresAt is when the link stops working. While the payment method
-	// is still waiting for an instrument, the provider replaces an
-	// expired link with a new one.
-	//
-	// +kubebuilder:validation:Required
-	ExpiresAt metav1.Time `json:"expiresAt"`
 }
 
 // PaymentMethodClassRef references a cluster-scoped PaymentMethodClass.
@@ -310,14 +287,6 @@ type PaymentMethodStatus struct {
 	//
 	// +kubebuilder:validation:Optional
 	Details *PaymentMethodDetails `json:"details,omitempty"`
-
-	// HostedSetup is the page where the person enters the instrument, for
-	// a payment method whose spec.collection is Hosted. The provider sets
-	// it while the phase is AwaitingConfirmation and clears it once the
-	// phase moves on, so a link is never left lying around after use.
-	//
-	// +kubebuilder:validation:Optional
-	HostedSetup *PaymentMethodHostedSetup `json:"hostedSetup,omitempty"`
 
 	// FailureReason is a short, machine-parseable code for the failure
 	// (e.g. "card_declined", "setup_intent_expired"). Set when phase is
