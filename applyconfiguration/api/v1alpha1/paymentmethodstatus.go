@@ -15,22 +15,28 @@ import (
 // PaymentMethodStatus defines the observed state of a PaymentMethod.
 type PaymentMethodStatusApplyConfiguration struct {
 	// Phase represents the current lifecycle phase.
+	//
 	Phase *apiv1alpha1.PaymentMethodPhase `json:"phase,omitempty"`
 	// Details is the normalized, provider-agnostic description of the
 	// confirmed instrument. Populated by the owning provider controller
 	// once the phase reaches Active.
+	//
 	Details *PaymentMethodDetailsApplyConfiguration `json:"details,omitempty"`
 	// FailureReason is a short, machine-parseable code for the failure
 	// (e.g. "card_declined", "setup_intent_expired"). Set when phase is
 	// Failed.
+	//
 	FailureReason *string `json:"failureReason,omitempty"`
 	// FailureMessage is a human-readable description of the failure.
+	//
 	FailureMessage *string `json:"failureMessage,omitempty"`
 	// Conditions represent the latest available observations of the
 	// payment method's state. See PaymentMethodConditionInstrumentReady.
+	//
 	Conditions []v1.ConditionApplyConfiguration `json:"conditions,omitempty"`
 	// ObservedGeneration is the most recent generation observed by the
 	// reconciling controller.
+	//
 	ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
 }
 

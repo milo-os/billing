@@ -18,6 +18,7 @@ resources:
   - pricelist.yaml
   - paymentmethod.yaml
   - paymentmethodclass.yaml
+  - paymentmethodsetuplink.yaml
   - invoice.yaml
   - invoicerequest.yaml
   - servicepricing.yaml

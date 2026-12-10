@@ -34,6 +34,10 @@ import (
 //     only — diagnostics).
 //   - Update ObservedGeneration so consumers can tell when their spec
 //     changes have been observed.
+//   - Keep a PaymentMethodSetupLink for each Hosted payment method while
+//     it waits for an instrument, for the provider to put the hosted
+//     page's link on, and delete it once the payment method is Active or
+//     Failed.
 //   - Record PaymentMethodExpiringSoon and PaymentMethodExpired on Active
 //     cards for the activity timeline. Billing does this rather than the
 //     provider because the expiry is already on status, whichever
@@ -52,6 +56,7 @@ const expiryNoticeAnnotation = "billing.miloapis.com/expiry-notice"
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=paymentmethods,verbs=get;list;watch;patch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=paymentmethods/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=paymentmethodclasses,verbs=get;list;watch
+// +kubebuilder:rbac:groups=billing.miloapis.com,resources=paymentmethodsetuplinks,verbs=get;list;watch;create;delete
 
 func (r *PaymentMethodReconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
@@ -118,7 +123,47 @@ func (r *PaymentMethodReconciler) Reconcile(ctx context.Context, req reconcile.R
 		}
 	}
 
+	if err := r.reconcileSetupLink(ctx, &pm); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	return r.reconcileCardExpiry(ctx, &pm)
+}
+
+// reconcileSetupLink keeps a Hosted payment method's PaymentMethodSetupLink
+// while it waits for an instrument and deletes it afterwards. The link is
+// named after the payment method and owned by it, so deleting the payment
+// method deletes the link too.
+func (r *PaymentMethodReconciler) reconcileSetupLink(ctx context.Context, pm *billingv1alpha1.PaymentMethod) error {
+	if pm.Spec.Collection != billingv1alpha1.PaymentMethodCollectionHosted {
+		return nil
+	}
+	link := &billingv1alpha1.PaymentMethodSetupLink{
+		ObjectMeta: metav1.ObjectMeta{Name: pm.Name, Namespace: pm.Namespace},
+	}
+
+	if !setupLinkWanted(pm.Status.Phase) {
+		if err := r.client.Delete(ctx, link); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("failed to delete setup link: %w", err)
+		}
+		return nil
+	}
+
+	link.Spec.PaymentMethodRef = billingv1alpha1.PaymentMethodSetupLinkPaymentMethodRef{Name: pm.Name}
+	if err := ctrl.SetControllerReference(pm, link, r.client.Scheme()); err != nil {
+		return fmt.Errorf("failed to own setup link: %w", err)
+	}
+	if err := r.client.Create(ctx, link); err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("failed to create setup link: %w", err)
+	}
+	return nil
+}
+
+// setupLinkWanted reports whether a Hosted payment method in this phase
+// still needs its setup link: until the provider confirms an instrument or
+// gives up.
+func setupLinkWanted(phase billingv1alpha1.PaymentMethodPhase) bool {
+	return phase != billingv1alpha1.PaymentMethodPhaseActive && phase != billingv1alpha1.PaymentMethodPhaseFailed
 }
 
 // reconcileCardExpiry records PaymentMethodExpiringSoon when an Active
@@ -199,5 +244,6 @@ func (r *PaymentMethodReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("paymentmethod").
 		For(&billingv1alpha1.PaymentMethod{}).
+		Owns(&billingv1alpha1.PaymentMethodSetupLink{}).
 		Complete(r)
 }
