@@ -30,9 +30,11 @@ type MeterUnit struct {
 	Scale float64
 }
 
+// byteFactors are bytes per unit. Every step is 1,024, for the decimal-named
+// units too: a TB is 1,024 GB, as on the bill.
 var byteFactors = map[string]float64{
-	"By": 1, "kBy": 1e3, "KiBy": 1024, "MBy": 1e6, "MiBy": 1 << 20,
-	"GBy": 1e9, "GiBy": 1 << 30, "TBy": 1e12, "TiBy": 1 << 40,
+	"By": 1, "kBy": 1024, "KiBy": 1024, "MBy": 1 << 20, "MiBy": 1 << 20,
+	"GBy": 1 << 30, "GiBy": 1 << 30, "TBy": 1 << 40, "TiBy": 1 << 40,
 }
 
 var timeFactors = map[string]float64{"ms": 1e-3, "s": 1, "min": 60, "h": 3600, "d": 86400}

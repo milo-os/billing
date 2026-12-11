@@ -74,7 +74,7 @@ func TestUsagePriceFormats(t *testing.T) {
 		},
 		{
 			"data tiers are in TB where they fit",
-			usagePrice("egress", "ALB Egress", "networking.datumapis.com", "GB", tiered("200", "0", "10000", "0.05", "150000", "0.04", "", "0.03")),
+			usagePrice("egress", "ALB Egress", "networking.datumapis.com", "GB", tiered("200", "0", "10240", "0.05", "153600", "0.04", "", "0.03")),
 			PriceSummary{Tiers: []PriceTier{
 				{Range: "0 – 200 GB", Price: "Free"},
 				{Range: "200 GB – 10 TB", Price: "$0.05 per GB"},
@@ -88,9 +88,9 @@ func TestUsagePriceFormats(t *testing.T) {
 			PriceSummary{Tiers: []PriceTier{{Range: "0 – 10 TiB", Price: "$0.05 per GiB"}, {Range: "10 TiB+", Price: "$0.04 per GiB"}}},
 		},
 		{
-			"GB tiers count in 1,000s",
+			"GB tiers count in 1,024s: a TB is 1,024 GB",
 			usagePrice("egress", "", "", "GB", tiered("10240", "0.05", "", "0.04")),
-			PriceSummary{Tiers: []PriceTier{{Range: "0 – 10,240 GB", Price: "$0.05 per GB"}, {Range: "10,240 GB+", Price: "$0.04 per GB"}}},
+			PriceSummary{Tiers: []PriceTier{{Range: "0 – 10 TB", Price: "$0.05 per GB"}, {Range: "10 TB+", Price: "$0.04 per GB"}}},
 		},
 		{
 			"counted tier boundaries are abbreviated",

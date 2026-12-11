@@ -477,13 +477,13 @@ var unitWords = map[string]string{
 	"vcpu": "vCPU", "gib": "GiB", "gb": "GB", "mib": "MiB", "mb": "MB", "tib": "TiB", "tb": "TB",
 }
 
-// largerDataUnit is the next data unit up and how many of this one make it:
-// decimal for GB, binary for GiB.
+// largerDataUnit is the next data unit up and how many of this one make it.
+// Every step is 1,024: a TB is 1,024 GB, as on the bill.
 var largerDataUnit = map[string]struct {
 	unit string
 	size float64
 }{
-	"GB": {"TB", 1000}, "MB": {"GB", 1000}, "GiB": {"TiB", 1024}, "MiB": {"GiB", 1024},
+	"GB": {"TB", 1024}, "MB": {"GB", 1024}, "GiB": {"TiB", 1024}, "MiB": {"GiB", 1024},
 }
 
 var timeUnits = map[string]bool{"second": true, "minute": true, "hour": true, "day": true, "month": true}

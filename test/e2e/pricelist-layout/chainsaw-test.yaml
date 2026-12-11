@@ -196,11 +196,11 @@ spec:
                                   range: 0 – 100 GB
                                   display: Free
                                 - from: "100"
-                                  upTo: "10000"
+                                  upTo: "10240"
                                   rate: "0.08"
                                   range: 100 GB – 10 TB
                                   display: $0.08 per GB
-                                - from: "10000"
+                                - from: "10240"
                                   rate: "0.04"
                                   range: 10 TB+
                                   display: $0.04 per GB
@@ -331,9 +331,9 @@ spec:
                             upTo: "100"
                             rate: "0"
                           - from: "100"
-                            upTo: "10000"
+                            upTo: "10240"
                             rate: "0.08"
-                          - from: "10000"
+                          - from: "10240"
                             rate: "0.04"
                   - servicePricing: e2e-pl-storage
                     metric: e2e.billing.miloapis.com/pricelist/storage

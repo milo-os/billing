@@ -91,7 +91,7 @@ func pricedItem(name, title string, price billingv1alpha1.PriceListPrice) billin
 func publicList() *billingv1alpha1.PriceList {
 	egress := pricedItem("egress", "Egress data",
 		listUsage("egress-v2", "Egress", "networking.datumapis.com", egressMeter, "GB",
-			listTiers("GB", "200", "0", "10000", "0.05", "150000", "0.04", "", "0.03")))
+			listTiers("GB", "200", "0", "10240", "0.05", "153600", "0.04", "", "0.03")))
 	egress.ContactUsAbove = "500000"
 	egress.ContactUsNote = "Above 500 TB a month: contact us for volume pricing."
 	egress.Badge = "Popular"
@@ -172,7 +172,7 @@ func TestSummarizePublicPrices(t *testing.T) {
 		t.Fatalf("egress rates = %+v", egress.Rates)
 	}
 	// Tiers are copied exactly and as the list writes them.
-	if got := egress.Rates[0].Tiers[1]; got != (PublicPriceTier{From: "200", UpTo: "10000", Rate: "0.05", Range: "200 GB – 10 TB", Display: "$0.05 per GB"}) {
+	if got := egress.Rates[0].Tiers[1]; got != (PublicPriceTier{From: "200", UpTo: "10240", Rate: "0.05", Range: "200 GB – 10 TB", Display: "$0.05 per GB"}) {
 		t.Errorf("egress tier = %+v", got)
 	}
 	if got := egress.Rates[0].Tiers[3]; got.Range != "150 TB+" || got.UpTo != "" || got.Rate != "0.03" {
@@ -264,7 +264,7 @@ func TestSummarizePublicPricesJSON(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		`"flat":"0.000014"`, `"rate":"0.05"`, `"upTo":"10000"`, `"currency":"USD"`, `"amount":"500.00"`,
+		`"flat":"0.000014"`, `"rate":"0.05"`, `"upTo":"10240"`, `"currency":"USD"`, `"amount":"500.00"`,
 		`"notBilled":true`, `"notOnPage":true`, `"unlistedPrices":3`,
 	} {
 		if !strings.Contains(text, want) {
@@ -335,7 +335,7 @@ func listWith(prices ...billingv1alpha1.PriceListPrice) *billingv1alpha1.PriceLi
 
 func TestStandardPrice(t *testing.T) {
 	publicEgress := listUsage("egress-v2", "Egress", "networking.datumapis.com", egressMeter, "GB",
-		listTiers("GB", "200", "0", "10000", "0.05", "", "0.04"))
+		listTiers("GB", "200", "0", "10240", "0.05", "", "0.04"))
 	publicVCPU := listUsage("vcpu-v2", "vCPU", "compute.datumapis.com", vcpuMeter, "vcpu-second", listRate("0.000014", "vcpu-second"))
 	publicRequests := listUsage("requests-v1", "Requests", "networking.datumapis.com", requestsMeter, "request", listRate("0.05", "request"))
 	publicModel := listUsage("model-v1", "Model", "ai.datumapis.com", modelMeter, "token",
@@ -379,11 +379,11 @@ func TestStandardPrice(t *testing.T) {
 		{"pricing unit compared ignoring case", full, accountUsage(vcpuMeter, "VCPU-Second", flat("0.000014")), nil, true},
 		{"meter not on the list", full, accountUsage("dns.datumapis.com/queries", "query", flat("0.01")), nil, false},
 		{"usage price without a meter", full, accountUsage("", "vcpu-second", flat("0.00002")), nil, false},
-		{"one band differs: the whole table is shown", full, accountUsage(egressMeter, "GB", tiered("200", "0", "10000", "0.06", "", "0.04")),
+		{"one band differs: the whole table is shown", full, accountUsage(egressMeter, "GB", tiered("200", "0", "10240", "0.06", "", "0.04")),
 			&StandardPrice{Tiers: []PriceTier{
 				{Range: "0 – 200 GB", Price: "Free"}, {Range: "200 GB – 10 TB", Price: "$0.05 per GB"}, {Range: "10 TB+", Price: "$0.04 per GB"},
 			}}, true},
-		{"a band boundary differs", full, accountUsage(egressMeter, "GB", tiered("100", "0", "10000", "0.05", "", "0.04")),
+		{"a band boundary differs", full, accountUsage(egressMeter, "GB", tiered("100", "0", "10240", "0.05", "", "0.04")),
 			&StandardPrice{Tiers: []PriceTier{
 				{Range: "0 – 200 GB", Price: "Free"}, {Range: "200 GB – 10 TB", Price: "$0.05 per GB"}, {Range: "10 TB+", Price: "$0.04 per GB"},
 			}}, true},
@@ -391,7 +391,7 @@ func TestStandardPrice(t *testing.T) {
 			&StandardPrice{Tiers: []PriceTier{
 				{Range: "0 – 200 GB", Price: "Free"}, {Range: "200 GB – 10 TB", Price: "$0.05 per GB"}, {Range: "10 TB+", Price: "$0.04 per GB"},
 			}}, true},
-		{"identical tiers", full, accountUsage(egressMeter, "GB", tiered("200", "0", "10000", "0.050", "", "0.04")), nil, true},
+		{"identical tiers", full, accountUsage(egressMeter, "GB", tiered("200", "0", "10240", "0.050", "", "0.04")), nil, true},
 		{"flat against tiered", full, accountUsage(egressMeter, "GB", flat("0.05")),
 			&StandardPrice{Tiers: []PriceTier{
 				{Range: "0 – 200 GB", Price: "Free"}, {Range: "200 GB – 10 TB", Price: "$0.05 per GB"}, {Range: "10 TB+", Price: "$0.04 per GB"},
@@ -514,7 +514,7 @@ func TestComparePricesCountsTheListedPrices(t *testing.T) {
 	public := NewPublicPrices(publicList())
 	a := accountWithPrices(
 		accountUsage(vcpuMeter, "vcpu-second", flat("0.000014")),
-		accountUsage(egressMeter, "GB", tiered("200", "0", "10000", "0.05", "150000", "0.04", "", "0.02")),
+		accountUsage(egressMeter, "GB", tiered("200", "0", "10240", "0.05", "153600", "0.04", "", "0.02")),
 		accountUsage("dns.datumapis.com/queries", "query", flat("0.01")),
 	)
 	a.Status.Prices[0].ServiceRef, a.Status.Prices[0].DisplayName = "compute.datumapis.com", "vCPU"
@@ -623,3 +623,4 @@ func TestSummarizePublicPricesEmptyAndNoPrices(t *testing.T) {
 		})
 	}
 }
+

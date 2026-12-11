@@ -36,7 +36,7 @@ func publicOffer() *billingv1alpha1.Offer {
 			LaunchStage: billingv1alpha1.OfferLaunchStageGA,
 			ServicePricings: []billingv1alpha1.ServicePricingSnapshot{
 				offerUsagePricing("egress-v1", "Egress data", "egress", "GB", billingv1alpha1.PricingRate{Tiered: []billingv1alpha1.PricingTierBand{
-					{UpTo: "100", Rate: "0"}, {UpTo: "1000", Rate: "0.08"}, {UpTo: "10000", Rate: "0.06"}, {Rate: "0.04"},
+					{UpTo: "100", Rate: "0"}, {UpTo: "1024", Rate: "0.08"}, {UpTo: "10240", Rate: "0.06"}, {Rate: "0.04"},
 				}}),
 				offerUsagePricing("api-requests-v1", "API requests", "api-requests", "request", billingv1alpha1.PricingRate{Flat: "0.000002"}),
 				offerUsagePricing("vcpu-v1", "vCPU", "vcpu", "vcpu-hour", billingv1alpha1.PricingRate{Flat: "0.04"}),
@@ -100,7 +100,7 @@ func withoutPrice(t *testing.T, r resolvedPriceList, item, reasonHas string) {
 
 func TestResolvePriceListTiers(t *testing.T) {
 	egress := pricedItem("egress", byMetric("egress"))
-	egress.ContactUsAbove = "100000"
+	egress.ContactUsAbove = "102400"
 	spec := billingv1alpha1.PriceListSpec{Sections: []billingv1alpha1.PriceListSection{
 		{Name: "network", Title: "Networking", Items: []billingv1alpha1.PriceListItem{egress}},
 	}}
@@ -112,9 +112,9 @@ func TestResolvePriceListTiers(t *testing.T) {
 	}
 	want := []billingv1alpha1.PriceListTier{
 		{From: "0", UpTo: "100", Rate: "0", Range: "0 – 100 GB", Display: "Free"},
-		{From: "100", UpTo: "1000", Rate: "0.08", Range: "100 GB – 1 TB", Display: "$0.08 per GB"},
-		{From: "1000", UpTo: "10000", Rate: "0.06", Range: "1 – 10 TB", Display: "$0.06 per GB"},
-		{From: "10000", Rate: "0.04", Range: "10 TB+", Display: "$0.04 per GB"},
+		{From: "100", UpTo: "1024", Rate: "0.08", Range: "100 GB – 1 TB", Display: "$0.08 per GB"},
+		{From: "1024", UpTo: "10240", Rate: "0.06", Range: "1 – 10 TB", Display: "$0.06 per GB"},
+		{From: "10240", Rate: "0.04", Range: "10 TB+", Display: "$0.04 per GB"},
 	}
 	if got := item.Price.Rates[0].Tiers; !reflect.DeepEqual(got, want) {
 		t.Errorf("tiers:\n got %+v\nwant %+v", got, want)
@@ -123,7 +123,7 @@ func TestResolvePriceListTiers(t *testing.T) {
 		t.Errorf("display = %q", item.Display)
 	}
 	// "Contact us" is wording: the last tier keeps its rate.
-	if item.ContactUsAbove != "100000" || item.ContactUsNote != "Above 100 TB a month: contact us for volume pricing." {
+	if item.ContactUsAbove != "102400" || item.ContactUsNote != "Above 100 TB a month: contact us for volume pricing." {
 		t.Errorf("contact us = %q, %q", item.ContactUsAbove, item.ContactUsNote)
 	}
 	if item.Price.Currency != "USD" || item.Price.DiscountPercentage != 100 || item.Price.Metric != meter("egress") {
