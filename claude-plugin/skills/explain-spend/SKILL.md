@@ -1,6 +1,6 @@
 ---
 name: explain-spend
-description: Use when someone asks what they are spending on Datum Cloud, what they are paying for, why the bill is what it is, or which service, project or meter the money goes to. Reads usage and spend for a billing cycle with datumctl billing usage.
+description: Use when someone asks what they are spending on Datum Cloud, what they are paying for, why the bill is what it is, or which service, project or meter the money goes to. Reads usage and spend for a billing cycle with datumctl billing usage, and shows how tiers made up a charge with datumctl billing estimate.
 ---
 
 # Explain spend
@@ -61,6 +61,22 @@ Every Datum service reports what a project consumes on meters, and
   usage, so with tiered prices the projects don't always add up to the
   organization's figure.
 - Quote figures as the command shows them; don't recompute them.
+
+## Showing the working
+
+To show how a meter's spend came about (the usage in each tier and what each
+came to), run `datumctl billing estimate` with that meter's usage for the
+period, in the price's unit:
+
+```sh
+datumctl billing estimate --usage 'networking.datumapis.com/gateway/egress-bytes=800GB' -o json
+```
+
+Its `bands` give each tier's usage, rate and amount. The spend from
+`datumctl billing usage` is what is billed; the estimate only shows how the
+tiers split it. If the two differ, give the spend, and say the working is
+approximate: usage is converted from the meter's unit by a factor the prices
+don't show, and a period can be invoiced in parts.
 
 For what a unit costs, use `prices-and-credits`. For a jump in usage, use
 `usage-spike`.
