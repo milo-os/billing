@@ -11,12 +11,13 @@ Offer. A page reads only the status.
 
 ## Where the prices come from
 
-The default Offer is set on billing's service configuration in
-service-catalog. On staging today it's `payg-v7`:
+The default Offer is what a new customer is billed. It's set in
+service-catalog, as `spec.defaultOffer` on the published
+ServiceConfiguration of the `billing.miloapis.com` service. Each price
+list records the Offer its prices came from:
 
 ```sh
-datumctl get serviceconfigurations.services.miloapis.com billing-miloapis-com \
-  --platform-wide -o jsonpath='{.spec.defaultOffer}'
+datumctl get pricelist <name> --platform-wide -o jsonpath='{.status.offerRef.name}'
 ```
 
 The spec never holds a rate. A priced item names a price in the default
@@ -114,16 +115,15 @@ are decimal strings in `currency`, never rounded:
 
 ```yaml
 price:
-  displayName: ALB Egress
+  displayName: Data transfer
   currency: USD
   pricingUnit: GB
-  discountPercentage: 100
+  discountPercentage: 10
   rates:
   - tiers:
-    - {from: "0",     upTo: "200",    rate: "0",    range: "0 – 200 GB",      display: Free}
-    - {from: "200",   upTo: "10240",  rate: "0.05", range: "200 – 10,240 GB", display: $0.05 per GB}
-    - {from: "10240", upTo: "153600", rate: "0.04", range: "10,240 – 153,600 GB", display: $0.04 per GB}
-    - {from: "153600",                rate: "0.03", range: "153,600 GB+",     display: $0.03 per GB}
+    - {from: "0",    upTo: "100",  rate: "0",    range: "0 – 100 GB",    display: Free}
+    - {from: "100",  upTo: "1000", rate: "0.10", range: "100 – 1,000 GB", display: $0.10 per GB}
+    - {from: "1000",               rate: "0.05", range: "1,000 GB+",      display: $0.05 per GB}
 ```
 
 Shapes a price can take:
@@ -135,8 +135,8 @@ Shapes a price can take:
 | Tiers | `rates[0].tiers` | One row per tier: `range`, then `display` |
 | A fee | `amount` is set | `price.display`, such as "$1,200 / month" |
 
-The headline `display` summarises the shape: "Varies by runtime_class"
-for per-value rates, "From $0.03 per GB" for tiers (the lowest rate above
+The headline `display` summarises the shape: "Varies by region"
+for per-value rates, "From $0.05 per GB" for tiers (the lowest rate above
 zero), or the single rate's text.
 
 ### Free prices
@@ -155,38 +155,31 @@ text a page can build from the data:
 
 | Data | Text |
 |---|---|
-| First tier `rate: "0"`, `upTo: "200"`, unit GB | "First 200 GB free each month". Tiers count usage across the billing account each month. |
+| First tier `rate: "0"`, `upTo: "100"`, unit GB | "First 100 GB free each month". Tiers count usage across the billing account each month. |
 | Every tier zero, or flat "0" | "Free" |
 | `kind: Free` with a `freeLabel` | The label as written |
 
 Because the text comes from `upTo`, it follows the Offer: if the
-allowance becomes 500 GB, the page says 500 GB.
+allowance becomes 250 GB, the page says 250 GB.
 
 ### Discounts
 
 `price.discountPercentage` is the Offer's discount on that price, a whole
 number. Every `display`, `rate`, `flat` and `amount` is the price before
 the discount. Billing never writes the discount into any text, so a
-100% discount still shows "$3.00 per million tokens".
+100% discount still shows "$1.00 per million requests".
 
 The page decides whether and how to show it. Some options:
 
 | `discountPercentage` | Possible text |
 |---|---|
 | Unset | Nothing |
-| 1 to 99 | "$3.00 per million tokens, 20% off", or the price struck through with the discounted price beside it |
-| 100 | "Free during the beta", with the list price beside it so people know what's coming |
+| 1 to 99 | "$1.00 per million requests, 20% off", or the price struck through with the discounted price beside it |
+| 100 | "Free for now", with the list price beside it so people know what's coming |
 
 Work out a discounted price from the decimal strings, not from `display`.
 Use a decimal library rather than floats, since rates go down to
 fractions of a cent.
-
-Today's tools don't show the discount on public prices.
-`datumctl billing prices --public` heads its table "before discounts and
-taxes" and has no discount column. The assistant gets the percentage but
-is told to quote the price and not promise the discount. A discount on
-the default Offer can end with no notice, so a page that shows one needs
-a product decision first.
 
 ### Contact us and announced items
 
