@@ -16,10 +16,11 @@ vars:
   # renovate: datasource=github-releases depName=kyverno/chainsaw
   CHAINSAW_VERSION: "v0.2.15"
   # Keep in sync with the go.miloapis.com/milo version pinned in go.mod.
+  # renovate.json's milo manager bumps this and go.mod in one pull request.
   MILO_REPO_REF: "v0.36.9"
   # service-catalog release for the Service and ServiceConfiguration CRDs that
-  # envtest loads. Keep it equal to the tag in
-  # config/dependencies/servicecatalog/kustomization.yaml and
+  # envtest loads. renovate.json's service-catalog manager bumps this together
+  # with the tags in config/dependencies/servicecatalog/kustomization.yaml and
   # .github/workflows/ci.yaml.
   SERVICE_CATALOG_REF: "v0.18.0"
   # The milo-os/activity release deployed where billing's policies run, so CEL
