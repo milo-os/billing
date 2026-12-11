@@ -624,3 +624,16 @@ func TestSummarizePublicPricesEmptyAndNoPrices(t *testing.T) {
 	}
 }
 
+// Each item carries its key, which estimates take to name its usage; a
+// hidden price has none.
+func TestSummarizePublicPricesGivesItemKeys(t *testing.T) {
+	pl := &billingv1alpha1.PriceList{}
+	pl.Status.Sections = []billingv1alpha1.PriceListSectionStatus{{Title: "Networking", Items: []billingv1alpha1.PriceListItemStatus{
+		{Name: "egress", Title: "Egress data", Kind: billingv1alpha1.PriceListItemKindFree, Display: "Free"},
+	}}}
+	pl.Status.HiddenPrices = []billingv1alpha1.PriceListPrice{{ServicePricing: "legacy-v1", DisplayName: "Legacy"}}
+	got := SummarizePublicPrices(pl, PriceFilter{})
+	if got.Sections[0].Items[0].Item != "egress" || got.Sections[0].Items[0].Name != "Egress data" || got.Hidden[0].Item != "" {
+		t.Errorf("got %+v", got)
+	}
+}
