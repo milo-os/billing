@@ -288,6 +288,11 @@ func EstimateCost(req EstimateRequest) (Estimate, error) {
 	groups := map[string]*group{}
 	var free []EstimateLineResult
 	for _, u := range req.Usage {
+		// A quantity that can't be read is a mistake, whether or not its
+		// usage turns out to have a price.
+		if _, _, err := readQuantity(u.Quantity); err != nil {
+			return Estimate{}, &EstimateError{Item: u.Item, Err: err}
+		}
 		r, err := resolveUsage(u, idx, req.Items, req.Public, req.Unlisted)
 		if err != nil {
 			return Estimate{}, &EstimateError{Item: u.Item, Err: err}
@@ -571,9 +576,6 @@ func resolveUsage(u EstimateUsage, idx priceIndex, items map[string]EstimateItem
 	}
 	switch {
 	case item.Kind == billingv1alpha1.PriceListItemKindFree && public:
-		if !quantityPattern.MatchString(strings.TrimSpace(u.Quantity)) {
-			return resolvedUsage{}, fmt.Errorf("quantity %q isn't a number, optionally with a unit (800GB, 730h, 50M)", u.Quantity)
-		}
 		return resolvedUsage{free: &item}, nil
 	case item.Kind == billingv1alpha1.PriceListItemKindAnnounced && public:
 		return resolvedUsage{reason: "it's announced and isn't billed yet"}, nil
@@ -1125,7 +1127,45 @@ func EstimateCurrency(prices []EstimatePrice) string {
 
 // Quantities.
 
-var quantityPattern = regexp.MustCompile(`^([0-9][0-9,_]*(?:\.[0-9]+)?|\.[0-9]+)\s*([A-Za-z][A-Za-z-]*)?$`)
+// quantityPattern is a number, optionally with a unit. A comma only
+// separates thousands ("1,234,567"), never decimals.
+var quantityPattern = regexp.MustCompile(`^((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9][0-9_]*)(?:\.[0-9]+)?|\.[0-9]+)\s*([A-Za-z][A-Za-z-]*)?$`)
+
+// decimalComma is a number written with a decimal comma, such as "1,5".
+var decimalComma = regexp.MustCompile(`^[0-9]+,[0-9]+\s*[A-Za-z-]*$`)
+
+// readQuantity reads a quantity's number and unit, refusing what would be
+// guessed at whatever the price: a decimal comma, bits, and a lower-case
+// m, b or t on its own.
+func readQuantity(s string) (*big.Rat, string, error) {
+	text := strings.TrimSpace(s)
+	m := quantityPattern.FindStringSubmatch(text)
+	if m == nil {
+		if decimalComma.MatchString(text) {
+			return nil, "", fmt.Errorf("quantity %q: write decimals with a dot, e.g. %s", s,
+				strings.Replace(text, ",", ".", 1))
+		}
+		return nil, "", fmt.Errorf("quantity %q isn't a number, optionally with a unit (800GB, 730h, 50M)", s)
+	}
+	qty, err := decimalRat(strings.NewReplacer(",", "", "_", "").Replace(m[1]))
+	if err != nil {
+		return nil, "", fmt.Errorf("quantity %q: %w", s, err)
+	}
+	unit := m[2]
+	switch {
+	case len(unit) > 1 && strings.HasSuffix(unit, "b") && strings.ToLower(unit) != unit:
+		// "Gb" and "Mb" are bits, not bytes.
+		return nil, "", fmt.Errorf("quantity %q: %q reads as bits; give bytes, e.g. %sB",
+			s, unit, strings.TrimSuffix(unit, "b"))
+	case unit == "m":
+		return nil, "", fmt.Errorf("quantity %q: %q could be minutes, months or millions; write min, mo or M", s, unit)
+	case unit == "b":
+		return nil, "", fmt.Errorf("quantity %q: write B, for bytes or billions", s)
+	case unit == "t":
+		return nil, "", fmt.Errorf("quantity %q: write T for trillions", s)
+	}
+	return qty, unit, nil
+}
 
 // Data units as powers of 1,024: a TB is 1,024 GB, as on the bill.
 var dataPowers = map[string]int{
@@ -1153,22 +1193,14 @@ var countMultipliers = map[string]int64{"K": 1e3, "k": 1e3, "M": 1e6, "B": 1e9, 
 //     vCPU price is 15,768,000 vCPU-seconds);
 //   - otherwise K, M, B or T for thousands up to trillions ("50M").
 func parseQuantity(s, pricingUnit string) (*big.Rat, error) {
-	m := quantityPattern.FindStringSubmatch(strings.TrimSpace(s))
-	if m == nil {
-		return nil, fmt.Errorf("quantity %q isn't a number, optionally with a unit (800GB, 730h, 50M)", s)
-	}
-	qty, err := decimalRat(strings.NewReplacer(",", "", "_", "").Replace(m[1]))
+	qty, unitText, err := readQuantity(s)
 	if err != nil {
-		return nil, fmt.Errorf("quantity %q: %w", s, err)
+		return nil, err
 	}
-	suffix := strings.ToLower(m[2])
+	m := []string{s, "", unitText}
+	suffix := strings.ToLower(unitText)
 	if suffix == "" {
 		return qty, nil
-	}
-	// "Gb" and "Mb" are bits, not bytes.
-	if len(m[2]) > 1 && strings.HasSuffix(m[2], "b") && strings.ToLower(m[2]) != m[2] {
-		return nil, fmt.Errorf("quantity %q: %q reads as bits; give bytes, e.g. %sB",
-			s, m[2], strings.TrimSuffix(m[2], "b"))
 	}
 
 	unit := parseRateUnit(pricingUnit)
@@ -1218,13 +1250,6 @@ func parseQuantity(s, pricingUnit string) (*big.Rat, error) {
 
 	if mult, ok := countMultipliers[m[2]]; ok && !isData {
 		return qty.Mul(qty, new(big.Rat).SetInt64(mult)), nil
-	}
-	switch m[2] {
-	case "m":
-		return nil, fmt.Errorf("quantity %q: %q could be minutes, months or millions; write min, mo or M", s, m[2])
-	case "b", "t":
-		return nil, fmt.Errorf("quantity %q: write %s for %s", s, strings.ToUpper(m[2]),
-			map[string]string{"b": "billions", "t": "trillions"}[m[2]])
 	}
 	return nil, fmt.Errorf("quantity %q: %q isn't a unit this price takes; it's per %s%s",
 		s, m[2], pricingUnitWord(pricingUnit), acceptedHint(unit, isData))

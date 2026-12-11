@@ -234,6 +234,7 @@ func TestParseQuantity(t *testing.T) {
 		{"decimal", "1.5", "GiB", "1.5"},
 		{"leading point", ".5", "GB", "0.5"},
 		{"thousands separators", "1,234,567", "request", "1234567"},
+		{"thousands separators with decimals", "1,234.5", "GB", "1234.5"},
 		{"underscores", "1_000", "request", "1000"},
 		{"space before the unit", "800 GB", "GB", "800"},
 		{"the unit itself", "800GB", "GB", "800"},
@@ -298,7 +299,11 @@ func TestParseQuantityRefuses(t *testing.T) {
 		{"m for a price per hour", "30m", "vcpu-hour", "minutes, months or millions"},
 		{"m for a price per month", "30m", "seat-month", "minutes, months or millions"},
 		{"m for a count", "50m", "request", "minutes, months or millions"},
-		{"b for a count", "5b", "token", "write B for billions"},
+		{"b for a count", "5b", "token", "write B, for bytes or billions"},
+		{"b for data", "5b", "GB", "write B, for bytes or billions"},
+		{"a decimal comma", "1,5TB", "GB", `write decimals with a dot, e.g. 1.5TB`},
+		{"a decimal comma, no unit", "2,5", "GB", `write decimals with a dot, e.g. 2.5`},
+		{"commas out of place", "12,34,567", "request", "isn't a number"},
 		{"t for a count", "1t", "token", "write T for trillions"},
 		{"gigabits", "10Gb", "GB", "reads as bits"},
 		{"megabits", "100Mb", "GB", "reads as bits"},
@@ -1292,5 +1297,27 @@ func TestDataUnitsStepAt1024(t *testing.T) {
 	}
 	if got, _ := parseQuantity("1TB", "GB"); exactDecimal(got) != "1024" {
 		t.Errorf("1TB = %s GB", exactDecimal(got))
+	}
+}
+
+// A quantity that can't be read is refused before any price is looked up,
+// so usage that turns out free or unpriced can't slip a misread through.
+func TestEstimateChecksEveryQuantity(t *testing.T) {
+	items := map[string]EstimateItem{
+		"ingress": {Title: "Ingress", Kind: billingv1alpha1.PriceListItemKindFree},
+		"dns":     {Title: "DNS", Kind: billingv1alpha1.PriceListItemKindAnnounced},
+	}
+	for _, u := range []EstimateUsage{
+		use("ingress", "30m"),          // a free item
+		use("ingress", "5xyz garbage"), // not a quantity at all
+		use("dns", "1,5TB"),            // an announced item
+		use("gpu", "10Gb"),             // no price at all
+	} {
+		_, err := EstimateCost(EstimateRequest{Currency: "USD", Prices: []EstimatePrice{docEgress()}, Items: items,
+			Public: true, Usage: []EstimateUsage{u}})
+		var e *EstimateError
+		if !errors.As(err, &e) || e.Item != u.Item {
+			t.Errorf("%s=%s: err = %v, want a usage mistake", u.Item, u.Quantity, err)
+		}
 	}
 }
