@@ -12,3 +12,4 @@ resources:
   - service-agent-configuration.yaml
   - service-agent-configuration-v2.yaml
   - service-agent-configuration-v3.yaml
+  - service-agent-configuration-v4.yaml

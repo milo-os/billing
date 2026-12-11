@@ -1,0 +1,175 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# What billing's agent offers a customer: docs to read, tools to call, and
+# guides to follow.
+#
+# New versions ship as new objects (billing-assistant-v4, ...) rather than
+# edits to this one, so it is always clear which content a customer saw. The
+# newest Published one wins.
+#
+# The catalog copies this into every entitled project, where the assistant
+# reads it. Nothing here entitles anyone on its own.
+#
+# Changes from v3:
+#   - New tool: estimate_cost (a month of expected usage priced at the
+#     account's or the public prices, tier by tier, with allowances,
+#     discounts and the standard price; fees only when asked).
+#   - what-will-i-pay estimates a month of usage and a design with it, and
+#     explain-spend shows the working behind a charge.
+#
+# Changes from v2 (in v3):
+#   - New tool: list_public_prices (Datum's public price list, what a new
+#     customer pays, with no billing account needed).
+#   - Reads: PriceList added.
+#
+# Changes from v1 (in v2):
+#   - UsageQuery spend is after the plan's discounts, not before them.
+#   - New tools: list_prices (the account's usage rates and fees) and
+#     get_balance (credits, amount owed, the current period so far).
+#     get_billing_account now carries the contract, its term and the
+#     account's discounts, and no longer the plan's name.
+#   - New skills: contract-and-renewal, what-will-i-pay.
+#   - Reads: CreditGrant and BillingAccountBalance added. BillingEntitlement
+#     removed: customers can't read it, and nothing reads it any more.
+apiVersion: services.miloapis.com/v1alpha1
+kind: ServiceAgentConfiguration
+metadata:
+  name: billing-assistant-v4
+  labels:
+    app.kubernetes.io/name: billing-assistant
+    app.kubernetes.io/part-of: billing.miloapis.com
+spec:
+  serviceAgentRef:
+    name: billing-assistant
+  phase: Published
+  # Our own stamp for the content below. Bump it, as a new object, whenever
+  # that content changes.
+  version: v4
+  # Where the billing team reads reports of things the assistant could not do.
+  reportingProject: datum-cloud
+
+  knowledge:
+    # Served by `billing mcp` (config/components/mcp-server). If it is ever
+    # unreachable the assistant carries on without it.
+    sources:
+      - type: LLMDocs
+        title: Usage, spend, prices, public prices, contracts, credits, billing accounts and invoices
+        url: https://billing-mcp.billing-system.svc.cluster.local:8080/llms-full.txt
+    # Short explanations so basic questions need no fetch.
+    concepts:
+      - gvk:
+          group: usage.billing.miloapis.com
+          kind: UsageQuery
+        summary: "A one-shot read of a project's metered usage over a time range, per meter, with totals, optional breakdowns by dimension and daily points, and what the usage costs on the billing account's plan: after the plan's discounts, with the amount before them and the discount when there is one, and before taxes, credits and minimum commitments."
+      - gvk:
+          group: billing.miloapis.com
+          kind: BillingAccount
+        summary: "What an organization's projects are billed to: its currency, payment terms (billing cycle and days to pay), default payment method, and a phase (Provisioning, Ready, Suspended, Archived) with conditions saying why it isn't ready. Its status also publishes what the customer pays: every usage rate and fixed fee with its discount, and any contract with its fees, term, end date and what happens then (renew, month to month or stop)."
+      - gvk:
+          group: billing.miloapis.com
+          kind: Invoice
+        summary: "What a billing account owes for one billing cycle, issued once the cycle closes: Open (payment outstanding), PastDue, Paid or Void, with the total, amount due, due date and a link to the hosted invoice page to view or pay it."
+      - gvk:
+          group: billing.miloapis.com
+          kind: CreditGrant
+        summary: "A dollar amount of credit Datum gives a billing account (Promotional, Sponsorship or Goodwill), optionally with an expiry. Usage draws credit down, the grant expiring first, before anything is charged to the payment method."
+      - gvk:
+          group: usage.billing.miloapis.com
+          kind: BillingAccountBalance
+        summary: "A live read of a billing account's balance: credit remaining, what is owed on invoices already issued, an estimate of the current billing period (spend so far, credit that will cover it, amount due), and what is left of each active credit grant."
+      - gvk:
+          group: billing.miloapis.com
+          kind: PriceList
+        summary: "Datum's public price list: what a new customer pays, laid out as the pricing page shows it. Not any billing account's prices."
+      - gvk:
+          group: billing.miloapis.com
+          kind: MeterDefinition
+        summary: "One meter a service reports usage on: what it measures, its unit, how it aggregates (Sum for amounts used, Latest or Max for levels such as allocated CPU), and the dimensions usage can be broken down by."
+
+  tools:
+    mcpServers:
+      # Tools reach the assistant as "billing__<tool>", so they cannot clash
+      # with another service's.
+      - name: billing
+        # Points straight at billing-mcp, in staging and production, as the
+        # other services' agents do. HTTPS, as every URL here is: the
+        # assistant only sends the caller's token over HTTPS, and billing-mcp
+        # serves a certificate from the control plane's issuer for this name.
+        #
+        # The assistant forwards the caller's identity only to hosts on its
+        # CAPABILITY_IDENTITY_FORWARD_HOSTS list, so each environment has to
+        # list this one.
+        endpoint: https://billing-mcp.billing-system.svc.cluster.local:8080/mcp
+        toolSelector:
+          # The approved list. Anything not named here is never offered to the
+          # assistant, even if billing-mcp serves it.
+          include:
+            - usage_summary
+            - usage_breakdown
+            - usage_daily
+            - list_meters
+            - get_billing_account
+            - list_payment_methods
+            - list_invoices
+            - list_prices
+            - list_public_prices
+            - estimate_cost
+            - get_balance
+        # None of these change anything. Left explicit so the next person
+        # adding a tool has to think about it.
+        mutating: []
+
+  # Only the name and description reach the assistant; the guide itself is
+  # fetched when it is relevant.
+  skills:
+    - name: explain-spend
+      description: Explain what a project's spend is made of, which meters and dimensions drive it, what discounts took off, how the tiers made up a charge, and how it compares with the previous billing cycle
+      source: https://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/explain-spend.md
+    - name: usage-spike
+      description: Find when a meter's usage jumped, what drove it, and whether it is still going on
+      source: https://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/usage-spike.md
+    - name: billing-problems
+      description: Find why a billing account isn't working, such as a failed or expired card, an overdue invoice or a suspended account, and what fixes it
+      source: https://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/billing-problems.md
+
+    - name: contract-and-renewal
+      description: Answer what is in a billing account's contract, what it commits to, when its term ends, and whether it renews, carries on month to month or stops
+      source: https://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/contract-and-renewal.md
+    - name: what-will-i-pay
+      description: Work out what something costs on this account, its rates, discounts and credit, estimate a month of usage or a design, and estimate the next invoice
+      source: https://billing-mcp.billing-system.svc.cluster.local:8080/runbooks/what-will-i-pay.md
+
+  authority:
+    # Reads run as the person asking, so this grants nothing they do not
+    # already have. The tools leave out contact details, addresses, tax IDs,
+    # product codes (SKUs) and payment instrument details beyond brand, last
+    # four and expiry.
+    reads:
+      - gvk:
+          group: usage.billing.miloapis.com
+          kind: UsageQuery
+      - gvk:
+          group: billing.miloapis.com
+          kind: MeterDefinition
+      - gvk:
+          group: billing.miloapis.com
+          kind: BillingAccount
+      - gvk:
+          group: billing.miloapis.com
+          kind: BillingAccountBinding
+      - gvk:
+          group: billing.miloapis.com
+          kind: CreditGrant
+      - gvk:
+          group: usage.billing.miloapis.com
+          kind: BillingAccountBalance
+      - gvk:
+          group: billing.miloapis.com
+          kind: PaymentMethod
+      - gvk:
+          group: billing.miloapis.com
+          kind: Invoice
+      - gvk:
+          group: billing.miloapis.com
+          kind: PriceList
+    maxTaskDurationSeconds: 60

@@ -46,11 +46,47 @@ come to.
      far by the share of the period that has passed and say that is all it
      is.
    - Taxes are added on the invoice and aren't in any of these figures.
-6. For "what would it cost if I used N of something", multiply the rate from
-   list_prices, walking the tiers in order, then take off discountPercent.
-   Show the working and call it an estimate: tiers count the whole billing
-   account's usage in the period, so usage already metered moves the
-   starting tier.
+6. For "what would it cost if I used N of something" or "what would a
+   design cost for a month", call estimate_cost with one usage entry per
+   kind of usage. Don't do the sums yourself: it splits usage into tiers,
+   applies free allowances and discounts, and rounds each tier the way the
+   invoice does.
+   - Name each entry by its price list item (egress, as
+     list_public_prices names it), or by its meter or price as list_prices
+     gives them.
+   - Give the quantity in the price's unit. Data units work at 1,024 a step
+     (600TB). For a price over time, a time unit means the thing times
+     hours: 4380h of a per-second vCPU price is 4,380 vCPU-hours, six vCPUs
+     running a 730-hour month. Work out that product for a design (three
+     2-vCPU instances all month is 4380h); never pass wall-clock hours for
+     several of something. K, M, B and T, in capitals, work for counts
+     (50M); a lower-case m is refused as it could be minutes or months.
+   - Usage of an item the public price list calls free counts as nothing,
+     and an announced item as not billed yet, only in a public estimate.
+     For an account's estimate, name such usage by its meter.
+   - Where a rate depends on a dimension (region, model), pass it in
+     dimensions, e.g. {"region": "eu"}. Without it the rate for everything
+     else applies; if there is none, that usage comes back unpriced.
+   - Usage of the same rate is added together, so two workloads share one
+     free allowance, as on the invoice.
+   - Fixed fees are left out unless you pass includeFees: true. Pass it only
+     when they ask what the whole month comes to; recurring fees then count
+     as a month's share, and one-time fees are listed but not counted.
+   - For a design, work out what it's billed for, including what they
+     didn't mention (traffic, requests, addresses), ask only about what moves
+     the bill (traffic, hours, size), and state every assumption. Give a low,
+     expected and high figure by varying those assumptions, never the
+     prices.
+   - Read complete: false as a subtotal, never a total. List what it
+     couldn't price and why.
+   - Give the notes as they are: how it rounds, where an invoice can differ,
+     that it is before tax and credits and isn't a quote.
+   - For public prices pass public: true, and say the figures are Datum's
+     public prices, not the account's. On an account's estimate, a line's
+     standard is the public price for the same usage; give it after the
+     account's own, labelled as the standard price.
+   Show the working from the result's bands (each tier's usage, rate and
+   amount) and call the figure an estimate.
 
 Use figures as the tools display them, and never quote a price from memory
 or from datum.net/pricing. For usage already metered, always

@@ -257,6 +257,17 @@ the assistant can't grant, extend or restore one.
 - list_public_prices: Datum's public price list, what a new customer pays,
   in the pricing page's sections. Same search and type filters. Needs no
   project or billing account.
+- estimate_cost: what a month of expected usage costs, with the working:
+  each line's usage, every tier it reaches with the tier's rate and amount,
+  and any discount, then the total before and after discounts. Name usage
+  by price list item, meter or price; give quantities in the price's unit
+  (data at 1,024 a step; for prices over time a time unit is the thing
+  times hours, so 4380h of vCPU is 4,380 vCPU-hours; K/M/B/T in capitals
+  for counts),
+  and dimensions where a rate depends on one. public: true estimates at the
+  public prices; on an account's estimate, standard is the public price for
+  the same usage. Fixed fees only with includeFees. complete: false means a
+  subtotal: something had no price, and unpriced says what.
 - get_balance: credit remaining, amount owed, the current period so far, and
   each credit grant with its expiry.
 - list_payment_methods: the account's payment methods and their status.
