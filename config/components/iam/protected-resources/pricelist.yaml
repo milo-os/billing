@@ -1,0 +1,24 @@
+apiVersion: iam.miloapis.com/v1alpha1
+kind: ProtectedResource
+metadata:
+  name: billing.miloapis.com-pricelist
+spec:
+  serviceRef:
+    name: "billing.miloapis.com"
+  kind: PriceList
+  plural: pricelists
+  singular: pricelist
+  permissions:
+    - list
+    - get
+    - create
+    - update
+    - patch
+    - delete
+    - watch
+  subresources:
+    - name: status
+      permissions:
+        - get
+        - update
+        - patch

@@ -46,6 +46,25 @@ const (
 	PaymentMethodInstrumentTypeUSBankAccount PaymentMethodInstrumentType = "usBankAccount"
 )
 
+// PaymentMethodCollection is how the person enters the payment
+// instrument.
+// +kubebuilder:validation:Enum=Embedded;Hosted
+type PaymentMethodCollection string
+
+const (
+	// PaymentMethodCollectionEmbedded collects the instrument in the
+	// client's own UI, with the provider's embeddable form (for Stripe,
+	// Stripe Elements confirming a SetupIntent).
+	PaymentMethodCollectionEmbedded PaymentMethodCollection = "Embedded"
+
+	// PaymentMethodCollectionHosted collects the instrument on a page the
+	// provider hosts (for Stripe, a Checkout session in setup mode). The
+	// page's link is on the PaymentMethodSetupLink of the same name, so a
+	// client with no browser integration, such as a CLI, can hand the link
+	// to the person.
+	PaymentMethodCollectionHosted PaymentMethodCollection = "Hosted"
+)
+
 // PaymentMethodSpec defines the desired state of a PaymentMethod.
 type PaymentMethodSpec struct {
 	// BillingAccountRef references the BillingAccount this payment method
@@ -71,6 +90,16 @@ type PaymentMethodSpec struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="paymentMethodClassRef is immutable once set"
 	PaymentMethodClassRef *PaymentMethodClassRef `json:"paymentMethodClassRef,omitempty"`
+
+	// Collection is how the person enters the instrument: Embedded (the
+	// default) in the client's own UI, or Hosted on a page the provider
+	// hosts, whose link is on the PaymentMethodSetupLink of the same name.
+	// Immutable; to switch, create another payment method.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:default=Embedded
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="collection can't be changed; create another payment method instead"
+	Collection PaymentMethodCollection `json:"collection,omitempty"`
 }
 
 // PaymentMethodClassRef references a cluster-scoped PaymentMethodClass.
@@ -300,6 +329,7 @@ type PaymentMethodStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="Account",type=string,JSONPath=`.spec.billingAccountRef.name`
 // +kubebuilder:printcolumn:name="Class",type=string,JSONPath=`.spec.paymentMethodClassRef.name`
+// +kubebuilder:printcolumn:name="Collection",type=string,JSONPath=`.spec.collection`,priority=1
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Brand",type=string,JSONPath=`.status.details.card.brand`
 // +kubebuilder:printcolumn:name="Last4",type=string,JSONPath=`.status.details.card.last4`

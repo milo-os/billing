@@ -21,6 +21,8 @@ resources:
   - offer-viewer.yaml
   - payment-method-class-admin.yaml
   - payment-method-class-viewer.yaml
+  - price-list-admin.yaml
+  - price-list-viewer.yaml
   - service-pricing-admin.yaml
   - service-pricing-creator.yaml
   - service-pricing-viewer.yaml

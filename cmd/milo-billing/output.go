@@ -9,8 +9,20 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/spf13/cobra"
 	"sigs.k8s.io/yaml"
 )
+
+// outputFormat is the --output flag, refused unless it is a format emit
+// knows.
+func outputFormat(cmd *cobra.Command) (string, error) {
+	format, _ := cmd.Flags().GetString("output")
+	switch format {
+	case "table", "json", "yaml":
+		return format, nil
+	}
+	return "", usageErrorf("unknown output format %q; use table, json or yaml", format)
+}
 
 // emit prints v as JSON or YAML, or calls table for the default format.
 // The billing account commands print their summaries, not the API objects:

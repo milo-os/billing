@@ -95,8 +95,8 @@ export function TopAccounts({ accounts, currency }: { accounts?: AccountRow[]; c
       title="Top accounts"
       description={
         showCycle
-          ? "Ranked by money, in the fleet's main currency. This cycle is the provider's estimate so far, before credits."
-          : "Ranked by money, in the fleet's main currency."
+          ? "Ranked by money, in the main currency across all accounts. This cycle is the provider's estimate so far, before credits."
+          : "Ranked by money, in the main currency across all accounts."
       }
       action={<Segmented label="Rank top accounts by" value={sort} options={SORTS} onChange={setSort} />}>
       {!accounts || !currency ? (

@@ -38,3 +38,4 @@ cover.out
 ui/**/node_modules/
 ui/**/dist/
 ui/**/.mf/
+/internal/controller/testdata/crd/services.miloapis.com_*.yaml

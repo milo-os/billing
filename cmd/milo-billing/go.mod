@@ -2,7 +2,7 @@ module go.miloapis.com/billing/cmd/milo-billing
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 // The plugin builds against this repo's API types. It is its own module so
 // the datumctl SDK's dependencies don't move the operator's.
@@ -31,7 +31,7 @@ require (
 	gopkg.in/inf.v0 v0.9.1 // indirect
 	k8s.io/klog/v2 v2.140.0 // indirect
 	k8s.io/kube-openapi v0.0.0-20260721132016-d427ff9ee9ad // indirect
-	k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab // indirect
+	k8s.io/utils v0.0.0-20261209134722-0fdc4ec4e9cd // indirect
 	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 // indirect
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect

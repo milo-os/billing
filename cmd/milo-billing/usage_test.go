@@ -43,6 +43,11 @@ type fakeAPI struct {
 	balanceErr, grantsErr error
 	// read records the organization and account the last account read was for.
 	read [2]string
+	// priceList is the public PriceList (nil: not published), and
+	// priceListErr fails reading it. priceListReads counts the reads.
+	priceList      *billingv1alpha1.PriceList
+	priceListErr   error
+	priceListReads int
 }
 
 func (f *fakeAPI) queryUsage(_ context.Context, s usagereport.Scope, spec usagev1alpha1.UsageQuerySpec) (*usagev1alpha1.UsageQuery, error) {

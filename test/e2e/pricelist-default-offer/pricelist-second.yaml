@@ -1,0 +1,19 @@
+# The same Offer laid out another way: shows egress, hides the rest.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: e2e-pl-second
+spec:
+  sections:
+    - name: network
+      title: Network
+      items:
+        - name: egress
+          kind: Priced
+          title: Egress data
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/egress
+  hiddenPrices:
+    - metric: e2e.billing.miloapis.com/pricelist/cpu
+    - metric: e2e.billing.miloapis.com/pricelist/storage
+    - servicePricing: e2e-pl-support-plan

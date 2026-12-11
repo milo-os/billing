@@ -1,0 +1,14 @@
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: e2e-pl-duplicate-item
+spec:
+  sections:
+    - name: a
+      title: A
+      items:
+        - {name: ingress, kind: Free, title: Ingress}
+    - name: b
+      title: B
+      items:
+        - {name: ingress, kind: Free, title: Ingress again}

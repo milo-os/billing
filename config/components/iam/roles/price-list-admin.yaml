@@ -1,0 +1,16 @@
+apiVersion: iam.miloapis.com/v1alpha1
+kind: Role
+metadata:
+  name: billing.miloapis.com-price-list-admin
+  annotations:
+    kubernetes.io/display-name: Price List Admin
+    kubernetes.io/description: "Edit the price lists' layout and wording. It can't change a price: prices come from Offers."
+spec:
+  launchStage: Alpha
+  inheritedRoles:
+    - name: billing.miloapis.com-price-list-viewer
+  includedPermissions:
+    - billing.miloapis.com/pricelists.create
+    - billing.miloapis.com/pricelists.update
+    - billing.miloapis.com/pricelists.patch
+    - billing.miloapis.com/pricelists.delete

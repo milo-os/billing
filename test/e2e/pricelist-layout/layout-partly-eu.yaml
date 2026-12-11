@@ -1,0 +1,23 @@
+# Storage has a rate for us, for eu and for everything else. The only item
+# shows eu.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: e2e-pl-layout
+spec:
+  sections:
+    - name: main
+      title: Main
+      items:
+        - name: storage-eu
+          kind: Priced
+          title: Storage in the EU
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/storage
+            match:
+              dimension: region
+              value: eu
+  hiddenPrices:
+    - metric: e2e.billing.miloapis.com/pricelist/cpu
+    - metric: e2e.billing.miloapis.com/pricelist/egress
+    - servicePricing: e2e-pl-support-plan

@@ -1,0 +1,1020 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: pricelist-validation
+spec:
+  # Admission only: nothing here reads the default Offer, so this may run
+  # beside other tests. A refused PriceList is never stored.
+  timeouts:
+    apply: 30s
+    assert: 60s
+    cleanup: 60s
+    delete: 60s
+    error: 60s
+    exec: 60s
+  description: |
+    What the API server and the webhook accept and refuse on a PriceList:
+    - a valid list using every kind and field is accepted
+    - the CEL rules on an item (price, announcedPrice, freeLabel,
+      contactUsAbove, priceDisplay by kind) and on a price selector
+      (exactly one of metric or servicePricing)
+    - the schema: contactUsAbove is a decimal, the kind enum, names, lengths,
+      match, duplicate map keys
+    - the webhook: an item name repeated across sections, and a price both
+      shown and hidden, on create and on update
+    Not covered: the lists' MaxItems (32 sections, 64 items a section, 256
+    hidden prices), which are plain schema limits.
+
+  steps:
+    - name: valid-list-is-accepted
+      description: Every kind, every wording field, a decimal contactUsAbove, a match, both selectors in hiddenPrices.
+      try:
+        - create:
+            file: valid.yaml
+        - assert:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-valid
+                generation: 1
+              spec:
+                (length(sections)): 1
+                (length(sections[0].items)): 6
+                (length(hiddenPrices)): 2
+
+    - name: cel-priced-needs-price
+      description: "Rule: a Priced item needs price."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-priced-no-price
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"price is required for a Priced item and not allowed otherwise\"`))": true
+
+    - name: cel-price-only-on-priced
+      description: "Rule: price is not allowed on a Free or an Announced item."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-free-price
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Free
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"price is required for a Priced item and not allowed otherwise\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-announced-price
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Announced
+                    title: Title
+                    announcedPrice: $1
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"price is required for a Priced item and not allowed otherwise\"`))": true
+
+    - name: cel-price-selector
+      description: "Rule: a price (and a hidden price) names exactly one of metric or servicePricing."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-price-both
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                      servicePricing: sp
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"exactly one of metric or servicePricing must be set\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-price-neither
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price: {}
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"exactly one of metric or servicePricing must be set\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-price-match-only
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      match:
+                        dimension: region
+                        value: us
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"exactly one of metric or servicePricing must be set\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-hidden-both
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items: []
+                hiddenPrices:
+                - metric: e2e.billing.miloapis.com/pricelist/cpu
+                  servicePricing: sp
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"exactly one of metric or servicePricing must be set\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-hidden-neither
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items: []
+                hiddenPrices:
+                - {}
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"exactly one of metric or servicePricing must be set\"`))": true
+
+    - name: cel-announced-needs-announced-price
+      description: "Rule: an Announced item needs announcedPrice, and no other kind may have one."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-announced-none
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Announced
+                    title: Title
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"announcedPrice is required for an Announced item and not allowed otherwise\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-announced-empty
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Announced
+                    title: Title
+                    announcedPrice: ''
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].announcedPrice\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-free-announced-price
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Free
+                    title: Title
+                    announcedPrice: $1
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"announcedPrice is required for an Announced item and not allowed otherwise\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-priced-announced-price
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                    announcedPrice: $1
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"announcedPrice is required for an Announced item and not allowed otherwise\"`))": true
+
+    - name: cel-free-label-only-on-free
+      description: "Rule: freeLabel is only allowed on a Free item."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-priced-free-label
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                    freeLabel: Included
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"freeLabel is only allowed on a Free item\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-announced-free-label
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Announced
+                    title: Title
+                    announcedPrice: $1
+                    freeLabel: Included
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"freeLabel is only allowed on a Free item\"`))": true
+
+    - name: cel-contact-us-above-only-on-priced
+      description: "Rule: contactUsAbove is only allowed on a Priced item."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-free-contact
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Free
+                    title: Title
+                    contactUsAbove: "10"
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"contactUsAbove is only allowed on a Priced item\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-announced-contact
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Announced
+                    title: Title
+                    announcedPrice: $1
+                    contactUsAbove: "10"
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"contactUsAbove is only allowed on a Priced item\"`))": true
+
+    - name: cel-price-display-only-on-priced
+      description: "Rule: priceDisplay is only allowed on a Priced item."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-free-display
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Free
+                    title: Title
+                    priceDisplay: From $1
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"priceDisplay is only allowed on a Priced item\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-announced-display
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Announced
+                    title: Title
+                    announcedPrice: $1
+                    priceDisplay: From $1
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"priceDisplay is only allowed on a Priced item\"`))": true
+
+    - name: schema-contact-us-above-is-a-decimal
+      description: "contactUsAbove must be a non-negative decimal without a sign, an exponent or a leading zero."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-contact-0
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                    contactUsAbove: abc
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].contactUsAbove\"`))": true
+                  "(contains($error, `\"should match\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-contact-1
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                    contactUsAbove: "-5"
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].contactUsAbove\"`))": true
+                  "(contains($error, `\"should match\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-contact-2
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                    contactUsAbove: "1e3"
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].contactUsAbove\"`))": true
+                  "(contains($error, `\"should match\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-contact-3
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                    contactUsAbove: "5."
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].contactUsAbove\"`))": true
+                  "(contains($error, `\"should match\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-contact-4
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                    contactUsAbove: "05"
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].contactUsAbove\"`))": true
+                  "(contains($error, `\"should match\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-contact-5
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                    contactUsAbove: ".5"
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].contactUsAbove\"`))": true
+                  "(contains($error, `\"should match\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-contact-6
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                    contactUsAbove: "1,000"
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].contactUsAbove\"`))": true
+                  "(contains($error, `\"should match\"`))": true
+
+    - name: schema-enum-names-and-lengths
+      description: "kind is an enum; item and section names are DNS-label like; titles are required; lengths are bounded."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-kind
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Bogus
+                    title: Title
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"Unsupported value\"`))": true
+                  "(contains($error, `\"Bogus\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-item-name-upper
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: Bad_Name
+                    kind: Free
+                    title: Title
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].name\"`))": true
+                  "(contains($error, `\"should match\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-item-name-empty
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: ''
+                    kind: Free
+                    title: Title
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].name\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-item-name-long
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+                    kind: Free
+                    title: Title
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].name\"`))": true
+                  "(contains($error, `\"63\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-item-title-empty
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Free
+                    title: ''
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].title\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-badge-long
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Free
+                    title: Title
+                    badge: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].badge\"`))": true
+                  "(contains($error, `\"32\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-free-label-long
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Free
+                    title: Title
+                    freeLabel: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].items[0].freeLabel\"`))": true
+                  "(contains($error, `\"64\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-section-name
+              spec:
+                sections:
+                - name: Bad Section
+                  title: T
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].name\"`))": true
+                  "(contains($error, `\"should match\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-section-title
+              spec:
+                sections:
+                - name: ok
+                  title: ''
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"spec.sections[0].title\"`))": true
+
+    - name: schema-match-needs-dimension-and-value
+      description: "A price's match needs both a dimension and a value."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-match-no-value
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                      match:
+                        dimension: region
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"match.value\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-match-no-dimension
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                      match:
+                        value: us
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"match.dimension\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-match-empty-value
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                      match:
+                        dimension: region
+                        value: ''
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"match.value\"`))": true
+
+    - name: schema-names-are-map-keys
+      description: "Section names are unique, and so are item names within a section (both lists are maps)."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-dup-section
+              spec:
+                sections:
+                - name: same
+                  title: A
+                - name: same
+                  title: B
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"Duplicate value\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-dup-item-in-section
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: same
+                    kind: Free
+                    title: Title
+                  - name: same
+                    kind: Free
+                    title: Title
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"Duplicate value\"`))": true
+
+    - name: webhook-item-name-unique-across-sections
+      description: "The webhook: an item name repeated in another section is refused (the CRD only checks within a section)."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-dup-item
+              spec:
+                sections:
+                - name: a
+                  title: A
+                  items:
+                  - name: ingress
+                    kind: Free
+                    title: Title
+                - name: b
+                  title: B
+                  items:
+                  - name: ingress
+                    kind: Free
+                    title: Title
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"Duplicate value\"`))": true
+                  "(contains($error, `\"ingress (also at spec.sections[0].items[0])\"`))": true
+
+    - name: webhook-shown-and-hidden
+      description: "The webhook: a price an item shows can't also be hidden, by metric, by ServicePricing name, or when the item narrows it with a match."
+      try:
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-shown-hidden-metric
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                hiddenPrices:
+                - metric: e2e.billing.miloapis.com/pricelist/cpu
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"this price is in spec.hiddenPrices; an item can't show a price that's hidden from the page\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-shown-hidden-fee
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      servicePricing: e2e-pl-support-plan
+                hiddenPrices:
+                - servicePricing: e2e-pl-support-plan
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"this price is in spec.hiddenPrices; an item can't show a price that's hidden from the page\"`))": true
+        - create:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-shown-hidden-match
+              spec:
+                sections:
+                - name: main
+                  title: Main
+                  items:
+                  - name: i
+                    kind: Priced
+                    title: Title
+                    price:
+                      metric: e2e.billing.miloapis.com/pricelist/cpu
+                      match:
+                        dimension: region
+                        value: us
+                hiddenPrices:
+                - metric: e2e.billing.miloapis.com/pricelist/cpu
+            expect:
+              - check:
+                  ($error != null): true
+                  "(contains($error, `\"this price is in spec.hiddenPrices; an item can't show a price that's hidden from the page\"`))": true
+
+    - name: updates-are-refused-the-same-way
+      description: |
+        The webhook and the CRD rules run on update too, and a refused update
+        leaves the stored list as it was.
+      try:
+        - create:
+            file: update.yaml
+        # The item name ingress, repeated in the other section.
+        - script:
+            content: |
+              kubectl patch pricelist e2e-pl-v-update --type=json --patch '[{"op":"add","path":"/spec/sections/1/items/-","value":{"name":"ingress","kind":"Free","title":"Again"}}]'
+            check:
+              ($error != null): true
+              (contains($stderr, 'Duplicate value')): true
+              (contains($stderr, 'also at spec.sections[0].items[0]')): true
+        # The price vcpu shows, hidden as well.
+        - script:
+            content: |
+              kubectl patch pricelist e2e-pl-v-update --type=json --patch '[{"op":"add","path":"/spec/hiddenPrices","value":[{"metric":"e2e.billing.miloapis.com/pricelist/cpu"}]}]'
+            check:
+              ($error != null): true
+              (contains($stderr, 'this price is in spec.hiddenPrices')): true
+        # A CRD rule on update, a Free item given a price.
+        - script:
+            content: |
+              kubectl patch pricelist e2e-pl-v-update --type=json --patch '[{"op":"add","path":"/spec/sections/0/items/0/price","value":{"metric":"e2e.billing.miloapis.com/pricelist/cpu"}}]'
+            check:
+              ($error != null): true
+              (contains($stderr, 'price is required for a Priced item and not allowed otherwise')): true
+        - assert:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-update
+                generation: 1
+              spec:
+                (length(sections[0].items)): 1
+                (length(sections[1].items)): 1
+                (length(hiddenPrices || `[]`)): 0
+
+    - name: valid-update-is-accepted
+      description: An update that breaks no rule goes through, and bumps the generation.
+      try:
+        - script:
+            content: |
+              kubectl patch pricelist e2e-pl-v-update --type=json --patch '[{"op":"add","path":"/spec/sections/1/items/-","value":{"name":"backups","kind":"Free","title":"Backups"}},{"op":"add","path":"/spec/hiddenPrices","value":[{"metric":"e2e.billing.miloapis.com/pricelist/egress"}]}]'
+        - assert:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-v-update
+                generation: 2
+              spec:
+                (length(sections[1].items)): 2
+                (length(hiddenPrices)): 1

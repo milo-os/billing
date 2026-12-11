@@ -1,0 +1,65 @@
+# Meters the PriceList e2e tests price. The services.miloapis.com/service
+# label is set by service-catalog's meter fan-out; a Usage ServicePricing's
+# serviceRef must match it.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: MeterDefinition
+metadata:
+  name: e2e-pl-cpu
+  labels:
+    services.miloapis.com/service: compute.datumapis.com
+spec:
+  meterName: e2e.billing.miloapis.com/pricelist/cpu
+  displayName: E2E PriceList CPU
+  description: Flat usage price.
+  phase: Published
+  measurement:
+    aggregation: Average
+    unit: "{vcpu}"
+    dimensions:
+      - tier
+  billing:
+    consumedUnit: "{vcpu}"
+  monitoredResourceTypes:
+    - instance
+---
+apiVersion: billing.miloapis.com/v1alpha1
+kind: MeterDefinition
+metadata:
+  name: e2e-pl-egress
+  labels:
+    services.miloapis.com/service: compute.datumapis.com
+spec:
+  meterName: e2e.billing.miloapis.com/pricelist/egress
+  displayName: E2E PriceList Egress
+  description: Tiered usage price.
+  phase: Published
+  measurement:
+    aggregation: Sum
+    unit: GBy
+    dimensions:
+      - tier
+  billing:
+    consumedUnit: GBy
+  monitoredResourceTypes:
+    - instance
+---
+apiVersion: billing.miloapis.com/v1alpha1
+kind: MeterDefinition
+metadata:
+  name: e2e-pl-storage
+  labels:
+    services.miloapis.com/service: compute.datumapis.com
+spec:
+  meterName: e2e.billing.miloapis.com/pricelist/storage
+  displayName: E2E PriceList Storage
+  description: Usage price with a rate per region.
+  phase: Published
+  measurement:
+    aggregation: Average
+    unit: GBy
+    dimensions:
+      - region
+  billing:
+    consumedUnit: GBy
+  monitoredResourceTypes:
+    - instance

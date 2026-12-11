@@ -1,0 +1,21 @@
+# Shows the CPU meter. Hides the egress and storage meters by metric and the
+# support plan by its ServicePricing name, so nothing in the GA Offer is
+# unlisted.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: e2e-pl-seq
+spec:
+  sections:
+    - name: main
+      title: Main
+      items:
+        - name: vcpu
+          kind: Priced
+          title: vCPU
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/cpu
+  hiddenPrices:
+    - metric: e2e.billing.miloapis.com/pricelist/egress
+    - metric: e2e.billing.miloapis.com/pricelist/storage
+    - servicePricing: e2e-pl-support-plan

@@ -35,6 +35,9 @@ type api interface {
 	invoices(ctx context.Context, org, account string) ([]billingv1alpha1.Invoice, error)
 	creditGrants(ctx context.Context, org, account string) ([]billingv1alpha1.CreditGrant, error)
 	balance(ctx context.Context, org, account string) (*usagev1alpha1.BillingAccountBalance, error)
+	// publicPriceList returns the public PriceList, or nil when it isn't
+	// published yet.
+	publicPriceList(ctx context.Context) (*billingv1alpha1.PriceList, error)
 }
 
 // datumClient reads through Milo as the datumctl session that runs the
@@ -52,10 +55,18 @@ func newDatumClient() (api, error) {
 		return nil, fmt.Errorf("no Datum Cloud session found; run this as `datumctl billing`")
 	}
 	return &datumClient{client: &usagereport.Client{
-		BaseURL: strings.TrimRight(ensureScheme(ctx.APIHost), "/"),
-		HTTP:    &http.Client{Timeout: 90 * time.Second},
-		Token:   plugin.Token,
+		BaseURL:   strings.TrimRight(ensureScheme(ctx.APIHost), "/"),
+		HTTP:      &http.Client{Timeout: 90 * time.Second},
+		Token:     plugin.Token,
+		UserAgent: userAgent(pluginVersion),
 	}}, nil
+}
+
+// userAgent is the User-Agent of every request to Datum Cloud. The platform
+// attributes a request to the CLI by its first product token, which must stay
+// "datumctl-<plugin>".
+func userAgent(version string) string {
+	return usagereport.UserAgent("datumctl-"+pluginName, version)
 }
 
 // ensureScheme prepends https:// when datumctl provides a bare host.
@@ -123,6 +134,26 @@ func (c *datumClient) balance(ctx context.Context, org, account string) (*usagev
 		return nil, fmt.Errorf("no balance is available for this account")
 	}
 	return balance, describeBillingError(err, org)
+}
+
+// publicPriceList reads the public PriceList, or nil when it isn't published
+// yet. The list belongs to no organization, so a 403 gets its own advice;
+// every other failure is described as any billing read is.
+func (c *datumClient) publicPriceList(ctx context.Context) (*billingv1alpha1.PriceList, error) {
+	pl, err := c.client.GetPriceList(ctx, billingv1alpha1.PublicPriceListName)
+	if apiErr, ok := err.(*usagereport.APIError); ok {
+		switch apiErr.Status {
+		case http.StatusNotFound:
+			return nil, nil
+		case http.StatusForbidden:
+			return nil, fmt.Errorf("you can't read the public price list; it's readable by anyone signed in, " +
+				"so check `datumctl auth` and your session")
+		}
+	}
+	if err != nil {
+		return nil, describeBillingError(err, "")
+	}
+	return pl, nil
 }
 
 // describeBillingError turns a failure to read an organization's billing
