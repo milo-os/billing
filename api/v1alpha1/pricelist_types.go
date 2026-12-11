@@ -11,6 +11,10 @@ import (
 // list.
 const PublicPriceListName = "public"
 
+// PriceListConditionComplete is False on a PriceList while one of the
+// Offer's prices is neither shown nor hidden, or an item has no price.
+const PriceListConditionComplete = "Complete"
+
 // PriceListItemKind says where an item's price comes from.
 // +kubebuilder:validation:Enum=Priced;Announced;Free
 type PriceListItemKind string

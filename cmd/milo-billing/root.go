@@ -33,6 +33,9 @@ account.`
   datumctl billing prices
   datumctl billing credits
 
+  # Datum's public price list, with no account needed
+  datumctl billing prices --public
+
   # Invoices and payment methods
   datumctl billing invoices
   datumctl billing payment-methods

@@ -83,11 +83,9 @@ discount took something off, the table also shows the amount before it.`,
 func resolveCommon(cmd *cobra.Command) (usagereport.Scope, string, error) {
 	org, _ := cmd.Flags().GetString("org")
 	project, _ := cmd.Flags().GetString("project")
-	format, _ := cmd.Flags().GetString("output")
-	switch format {
-	case "table", "json", "yaml":
-	default:
-		return usagereport.Scope{}, "", usageErrorf("unknown output format %q; use table, json or yaml", format)
+	format, err := outputFormat(cmd)
+	if err != nil {
+		return usagereport.Scope{}, "", err
 	}
 	// datumctl pre-fills both flags from the active context. Naming another
 	// organization without a project means that whole organization, not the

@@ -15,7 +15,7 @@ datumctl plugin install billing
 | `datumctl billing usage` | Usage and spend per meter, for a billing cycle or date range |
 | `datumctl billing meters` | The meters usage is reported for, with units and dimensions |
 | `datumctl billing account` | The billing account: status, payment terms, discounts and contract |
-| `datumctl billing prices` | What the account is charged: usage rates, fees and discounts |
+| `datumctl billing prices` | What the account is charged: usage rates, fees and discounts; `--public` for Datum's public price list |
 | `datumctl billing credits` | Credits and balance, and the current billing period so far |
 | `datumctl billing invoices` | Invoices, with what is due and a link to each |
 | `datumctl billing payment-methods` | Payment methods and which is the default |
@@ -99,6 +99,9 @@ datumctl billing prices
 datumctl billing prices --search egress
 datumctl billing prices --type usage   # or: fees
 
+# Datum's public price list; needs no organization or account
+datumctl billing prices --public
+
 # Credit left, what is owed, and the current period so far
 datumctl billing credits
 datumctl billing credits --all         # include expired and voided credits
@@ -148,6 +151,23 @@ Networking   ALB Egress         0 – 200 GB: Free                              
                                 200 GB+: $0.05 per GB
 
 Discounts on 2 of the account's 3 prices.
+
+Your prices are the standard prices.
+```
+
+```text
+$ datumctl billing prices --public
+Public prices in USD, before discounts and taxes
+
+SECTION           ITEM              PRICE
+Networking        Data transfer     0 – 100 GB: Free
+                                    100 GB+: $0.10 per GB
+                  Private links     $0.20 per GB (announced, not billed yet)
+Compute           CPU               $0.036 per vCPU per hour
+                  Requests          $2.00 per million requests
+Not on the page   Legacy transfer   $0.08 per GB
+
+Above 100 TB a month: contact us for volume pricing.
 ```
 
 ```text
@@ -173,6 +193,21 @@ welcome   Promotional   $500.00   $420.00   $80.00      2027-01-01   Active   We
   list, and are before discounts and taxes. Fees that are part of a contract
   show under `Contract`. An account whose plan isn't published has no prices
   to list.
+- **STANDARD** appears beside any of the account's usage rates or plan fees
+  that differ from the public price for the same meter or fee, whether the
+  public price is higher or lower. Only the rates that differ are shown, and
+  never for a discount alone or a contract's fees. When every price that has
+  a public price matches it, the table ends with "Your prices are the standard
+  prices." If the public price list can't be read, the account's prices are
+  still listed, with a note.
+- **`--public`** lists Datum's public price list in place of the account's:
+  what a new customer pays, in the pricing page's sections and order, with
+  every tier and the pricing page's "contact us" thresholds as notes. Prices
+  left off the pricing page but still billed are listed under `Not on the
+  page`; announced items aren't billed yet. It works with no organization,
+  project or billing account, `--search` and `--type` narrow it, and
+  `-o json|yaml` gives every rate as an exact decimal string with its
+  currency. Before staff publish the list, it says so.
 - **The contract** shows when the account has one: its fees, the day it bills
   on, its term and what happens when the term ends. From 90 days before the
   end it adds a reminder to talk to your account manager; contracts aren't

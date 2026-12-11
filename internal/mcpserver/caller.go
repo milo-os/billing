@@ -42,15 +42,21 @@ const (
 type caller struct {
 	client  *usagereport.Client
 	project string
+	// projectErr is why project can't be used: the header is missing or
+	// isn't a plain name. Only tools that read a project fail on it.
+	projectErr error
 }
 
 // resolver returns the request's caller, built once on first use.
 type resolver func(context.Context) (*caller, error)
 
-// resolverFromRequest reads the caller's bearer token and project from r.
+// resolversFromRequest reads the caller's bearer token and project from r.
 // Nothing is checked until a tool needs it, so an MCP handshake (initialize,
-// tools/list) works without them.
-func resolverFromRequest(r *http.Request, base *rest.Config, version string) resolver {
+// tools/list) works without them. withProject is for tools that read the
+// project or its billing account and fails without a valid project;
+// anyProject is for tools that read only the platform, such as the public
+// price list, and needs just the token.
+func resolversFromRequest(r *http.Request, base *rest.Config, version string) (withProject, anyProject resolver) {
 	token := bearerToken(r)
 	project := strings.TrimSpace(r.Header.Get(ProjectHeader))
 
@@ -59,10 +65,21 @@ func resolverFromRequest(r *http.Request, base *rest.Config, version string) res
 		c    *caller
 		err  error
 	)
-	return func(context.Context) (*caller, error) {
+	anyProject = func(context.Context) (*caller, error) {
 		once.Do(func() { c, err = newCaller(base, token, project, version) })
 		return c, err
 	}
+	withProject = func(ctx context.Context) (*caller, error) {
+		c, err := anyProject(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if c.projectErr != nil {
+			return nil, c.projectErr
+		}
+		return c, nil
+	}
+	return withProject, anyProject
 }
 
 func newCaller(base *rest.Config, token, project, version string) (*caller, error) {
@@ -70,14 +87,18 @@ func newCaller(base *rest.Config, token, project, version string) (*caller, erro
 		return nil, fmt.Errorf("no credentials on this request: the client that called this tool did not "+
 			"forward the user's identity. %s", misconfiguredClientNote)
 	}
+	var projectErr error
 	if project == "" {
-		return nil, fmt.Errorf("no project on this request: the client that called this tool did not set "+
+		projectErr = fmt.Errorf("no project on this request: the client that called this tool did not set "+
 			"the %s header. %s", ProjectHeader, misconfiguredClientNote)
-	}
-	// The project ends up in a URL path, so it must be a plain name.
-	if errs := validation.IsDNS1123Label(project); len(errs) > 0 {
-		return nil, fmt.Errorf("invalid project %q on the %s header: %s. %s",
+	} else if errs := validation.IsDNS1123Label(project); len(errs) > 0 {
+		// The project ends up in a URL path, so it must be a plain name.
+		projectErr = fmt.Errorf("invalid project %q on the %s header: %s. %s",
 			project, ProjectHeader, strings.Join(errs, "; "), misconfiguredClientNote)
+	}
+	if projectErr != nil {
+		// Never let a bad name reach a path, even by mistake.
+		project = ""
 	}
 
 	// Only the endpoint and CA come from the base config. Every credential
@@ -88,7 +109,8 @@ func newCaller(base *rest.Config, token, project, version string) (*caller, erro
 		return nil, fmt.Errorf("building HTTP client: %w", err)
 	}
 	return &caller{
-		project: project,
+		project:    project,
+		projectErr: projectErr,
 		client: &usagereport.Client{
 			BaseURL:   strings.TrimRight(withScheme(base.Host), "/"),
 			HTTP:      httpClient,

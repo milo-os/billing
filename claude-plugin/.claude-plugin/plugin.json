@@ -1,7 +1,7 @@
 {
   "name": "milo-billing",
   "description": "Explain what you're spending on Datum Cloud and what drives it, and sort out invoices, payment problems, contract terms, prices and credits",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": {
     "name": "Datum Cloud",
     "url": "https://github.com/datum-cloud"
