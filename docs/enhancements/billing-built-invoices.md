@@ -25,7 +25,7 @@ latest-milestone: "v0"
   - [Credits](#credits)
   - [Locations and Tax](#locations-and-tax)
   - [Upcoming Invoices and Previews](#upcoming-invoices-and-previews)
-  - [Rev Share Partners](#rev-share-partners)
+  - [Amounts Reported After the Month](#amounts-reported-after-the-month)
   - [Dates and Times](#dates-and-times)
   - [User Stories](#user-stories)
 - [Design Details](#design-details)
@@ -75,8 +75,6 @@ other two into billing.
   Stripe.
 - **Stripe** issues the invoice and calculates tax, as now.
 
-Nobody is billed in production yet, so this is the cheapest time to change.
-
 ## Motivation
 
 ### What Subscriptions Cost Us
@@ -109,10 +107,10 @@ that started any time in the past.
 [#358](https://github.com/milo-os/billing/issues/358) tested the two risky
 parts on staging:
 
-- **Pricing usage outside OpenMeter's invoices.** Every staging invoice with
-  metered usage was priced again from the meter and the plan's prices, with
-  OpenMeter's rating library. All 711 lines on 68 invoices matched to the
-  cent, including tiered prices and 100% discounts.
+- **Pricing usage outside OpenMeter's invoices.** Invoices with metered
+  usage were priced again from the meter and the plan's prices, with
+  OpenMeter's rating library. Every repriced line matched OpenMeter's to the
+  cent, including tiered prices and discounts.
 - **An invoice run.** A contract account was run through three invoice
   dates on the rules below and written to the Stripe sandbox with the same
   Products as today's writer. Where both systems bill the same period, the
@@ -397,17 +395,12 @@ Offer, written to Stripe as a preview draft for tax, as `InvoiceRequest`
 previews are today. A separate invoice staff are preparing is previewed the
 same way before they send it.
 
-### Rev Share Partners
+### Amounts Reported After the Month
 
-Rev share partners are invoiced on the 1st, in arrears, for the prior
-calendar month, once their revenue report arrives. A partner account has no
-services. Staff enter the month's share as a line with the month as its
-service period, on an invoice they send straight away. The line names the service,
-region and month, with the agreed share in its description. Resale
-exemption is a setting on the Stripe customer.
-
-This needs little beyond what the run already does, and comes after the
-rest.
+Some amounts are only known after a month ends, from a figure reported to
+us, such as a revenue share. Staff enter the amount as a staff line with
+the month as its service period, on an invoice they send straight away.
+This needs nothing beyond staff lines, and comes after the rest.
 
 ### Dates and Times
 
@@ -572,8 +565,8 @@ Events, following the [billing activity](billing-activity.md) contract:
 6. **Removal** of [what goes away](#what-goes-away), including the `Charge`
    and `ChargeDraft` APIs once no account uses them.
 
-Credits, holds that need inventory data, child services and rev share can
-follow step 5.
+Credits, holds that need inventory data and child services can follow
+step 5.
 
 ## Testing
 
@@ -655,8 +648,8 @@ billing to one invoicing provider. Rejected.
 
 - 2026-12-11: Epic [#357](https://github.com/milo-os/billing/issues/357)
   opened. Spike [#358](https://github.com/milo-os/billing/issues/358)
-  matched OpenMeter's usage pricing on 711 lines and ran a contract account
-  through three invoice dates on these rules.
+  matched OpenMeter's usage pricing and ran a contract account through
+  three invoice dates on these rules.
 - 2026-12-11: First draft of this document.
 - 2026-12-11: Staff lines on invoices replace `Charge` and `ChargeDraft`.
 
