@@ -1,0 +1,114 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.16.4
+    discovery.miloapis.com/parent-contexts: Organization
+  name: paymentmethodsetuplinks.billing.miloapis.com
+spec:
+  group: billing.miloapis.com
+  names:
+    kind: PaymentMethodSetupLink
+    listKind: PaymentMethodSetupLinkList
+    plural: paymentmethodsetuplinks
+    singular: paymentmethodsetuplink
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.paymentMethodRef.name
+      name: Payment Method
+      type: string
+    - jsonPath: .status.expiresAt
+      name: Expires
+      type: date
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          PaymentMethodSetupLink holds the link to a provider-hosted page where
+          the person enters a Hosted payment method's instrument (for Stripe, a
+          Checkout session in setup mode).
+
+          It's a resource of its own, rather than a field on PaymentMethod,
+          because anyone holding the link can attach an instrument. Reading it is
+          granted with the permission to create payment methods, not with the
+          permission to view billing, so a read-only billing user can't use it.
+
+          Billing creates one, named after the payment method and owned by it,
+          when a Hosted payment method is created, and deletes it once the payment
+          method is Active or Failed, so a used link doesn't linger. The provider
+          writes the link and its expiry to status.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              PaymentMethodSetupLinkSpec defines which payment method a setup link is
+              for.
+            properties:
+              paymentMethodRef:
+                description: |-
+                  PaymentMethodRef names the Hosted PaymentMethod, in the same
+                  namespace, whose instrument the link collects.
+                properties:
+                  name:
+                    description: Name is the name of the PaymentMethod.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+                x-kubernetes-validations:
+                - message: paymentMethodRef can't be changed
+                  rule: self == oldSelf
+            required:
+            - paymentMethodRef
+            type: object
+          status:
+            description: |-
+              PaymentMethodSetupLinkStatus is the provider-hosted page, once the
+              provider has one.
+            properties:
+              expiresAt:
+                description: |-
+                  ExpiresAt is when the link stops working. While the payment method
+                  is still waiting for an instrument, the provider replaces an expired
+                  link with a new one.
+                format: date-time
+                type: string
+              url:
+                description: |-
+                  URL is the page's link. Anyone holding it can add an instrument to
+                  the payment method until it expires, so clients show it only to the
+                  person adding the instrument. It can't charge anything or show
+                  anything about the account beyond what the provider's page shows.
+                maxLength: 4096
+                type: string
+                x-kubernetes-validations:
+                - message: url must be an https link
+                  rule: self.startsWith('https://')
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
