@@ -33,7 +33,7 @@ const (
 var Tools = []string{
 	ToolUsageSummary, ToolUsageBreakdown, ToolUsageDaily, ToolListMeters,
 	ToolGetBillingAccount, ToolListPaymentMethods, ToolListInvoices,
-	ToolListPrices, ToolListPublicPrices, ToolGetBalance,
+	ToolListPrices, ToolListPublicPrices, ToolEstimateCost, ToolGetBalance,
 }
 
 // ToolCallTimeout bounds one tool call end to end. It sits below the 60
@@ -131,6 +131,7 @@ func registerTools(server *mcp.Server, t *tools) {
 
 	registerAccountTools(server, t)
 	registerPublicPriceTools(server, t)
+	registerEstimateTools(server, t)
 }
 
 func (t *tools) usageSummary(ctx context.Context, _ *mcp.CallToolRequest, args UsageSummaryArgs) (*mcp.CallToolResult, any, error) {

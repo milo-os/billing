@@ -34,6 +34,7 @@ var billingCommands = map[string]bool{
 	"invoices":        true,
 	"payment-methods": true,
 	"prices":          true,
+	"estimate":        true,
 	"credits":         true,
 }
 

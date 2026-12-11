@@ -36,6 +36,9 @@ account.`
   # Datum's public price list, with no account needed
   datumctl billing prices --public
 
+  # What a month of expected usage would cost
+  datumctl billing estimate --usage 'egress=800GB' --usage 'vcpu=4380h'
+
   # Invoices and payment methods
   datumctl billing invoices
   datumctl billing payment-methods
@@ -52,6 +55,7 @@ account.`
 		newMetersCommand(out, newAPI),
 		newAccountCommand(out, newAPI),
 		newPricesCommand(out, newAPI),
+		newEstimateCommand(out, newAPI),
 		newCreditsCommand(out, newAPI),
 		newInvoicesCommand(out, newAPI),
 		newPaymentMethodsCommand(out, newAPI),

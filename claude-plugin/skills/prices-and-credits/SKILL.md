@@ -1,6 +1,6 @@
 ---
 name: prices-and-credits
-description: Use when someone asks what they will pay on Datum Cloud, what a service or unit costs on their account or on Datum's public price list, how their prices compare with the standard ones, what discount they get, how much credit they have left or when it expires, or wants to estimate a bill. Reads the account's own prices, discounts and credits with datumctl billing prices and datumctl billing credits, and the public prices with datumctl billing prices --public.
+description: Use when someone asks what they will pay on Datum Cloud, what a service or unit costs on their account or on Datum's public price list, how their prices compare with the standard ones, what discount they get, how much credit they have left or when it expires, or wants to estimate a bill or a month of usage. Reads the account's own prices, discounts and credits with datumctl billing prices and datumctl billing credits, the public prices with datumctl billing prices --public, and estimates a month's cost with datumctl billing estimate.
 ---
 
 # What will I pay
@@ -49,8 +49,46 @@ public price list applies.
    for the current billing cycle, already after discounts. A contract's fees
    are on `datumctl billing account` (see `contract`).
 
-5. Answer the question asked. For an estimate, show the arithmetic and call
-   it an estimate.
+5. **An estimate for a month.** For "what would a month of this cost", a
+   design, or "if I used N of something", run:
+
+   ```sh
+   datumctl billing estimate --usage 'egress=800GB' --usage 'vcpu=4380h'
+   datumctl billing estimate --usage 'memory[region=eu]=730h' -o json
+   datumctl billing estimate --usage 'egress=600TB' --public
+   ```
+
+   Name each kind of usage by its price list item (its key, the `item`
+   field of `datumctl billing prices --public -o json`, or its title), its
+   meter, or its price's name; a free or announced item counts only with
+   `--public`. Give the quantity in the price's unit: data units work at
+   1,024 a step (a TB is 1,024 GB, as on the bill). For a price over time, a
+   time unit means the thing times hours: `4380h` of a per-second vCPU price
+   is 4,380 vCPU-hours, six vCPUs running a 730-hour month, so for three
+   2-vCPU instances give `4380h`, never `730h`. K, M, B and T, in capitals,
+   work for counts (`50M`). Where a rate depends on a dimension such as
+   region or model, name the value in brackets. The account's prices apply,
+   with the standard public price beside any that differ, unless `--public`
+   is passed, which uses Datum's public prices (say so when quoting them).
+
+   If datumctl says `estimate` is unknown, run
+   `datumctl plugin upgrade billing`. If it's still unknown, the command
+   isn't released yet: work the figure out from `datumctl billing prices`,
+   tier by tier, and say it was worked out by hand.
+
+   Don't do the arithmetic yourself. The command splits usage into tiers,
+   applies free allowances and discounts, and rounds each tier the way the
+   invoice does; usage of the same rate is added together, so it shares one
+   allowance. Fixed fees are left out unless `--include-fees` is passed: use
+   it only when asked what the whole month comes to.
+
+   If `complete` is false, the figure is a subtotal, never a total: give the
+   subtotal, list what it couldn't price and why, and don't call it a total.
+   Pass on the notes as they are: how it rounds, where an invoice can
+   differ, and that it is before tax and credits and isn't a quote.
+
+6. Answer the question asked. For an estimate, show the working and call it
+   an estimate.
 
 ## Reading prices
 

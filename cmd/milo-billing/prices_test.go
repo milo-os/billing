@@ -268,7 +268,7 @@ func TestPricesSayWhenTheyAreTheStandardPrices(t *testing.T) {
 func TestPricesStandardColumn(t *testing.T) {
 	client := billingAPI()
 	// The standard egress tiers differ, and the standard vCPU rate is lower.
-	client.priceList = testPublicList([]string{"100", "0", "10000", "0.05", "", "0.04"}, "0.00001")
+	client.priceList = testPublicList([]string{"100", "0", "10240", "0.05", "", "0.04"}, "0.00001")
 
 	out := mustBilling(t, client, "prices", "--org", "acme")
 	wantAll(t, out, "SERVICE", "NAME", "PRICE", "STANDARD", "DISCOUNT", standardColumnNote)

@@ -40,9 +40,9 @@ func TestTierRangeDisplay(t *testing.T) {
 	}{
 		{"first band starts at zero", "", "200", true, "GB", "0 – 200 GB"},
 		{"first band ignores from", "999", "200", true, "GB", "0 – 200 GB"},
-		{"middle band in two units", "200", "10000", false, "GB", "200 GB – 10 TB"},
-		{"middle band sharing a unit", "10000", "150000", false, "GB", "10 – 150 TB"},
-		{"open last band", "150000", "", false, "GB", "150 TB+"},
+		{"middle band in two units", "200", "10240", false, "GB", "200 GB – 10 TB"},
+		{"middle band sharing a unit", "10240", "153600", false, "GB", "10 – 150 TB"},
+		{"open last band", "153600", "", false, "GB", "150 TB+"},
 		{"single open band", "", "", true, "GB", "All usage"},
 		{"counted things", "", "1000000", true, "request", "0 – 1M requests"},
 	}
@@ -57,7 +57,7 @@ func TestTierRangeDisplay(t *testing.T) {
 
 func TestQuantityDisplay(t *testing.T) {
 	tests := []struct{ name, quantity, unit, want string }{
-		{"data scales up", "250000", "GB", "250 TB"},
+		{"data scales up", "256000", "GB", "250 TB"},
 		{"data below the next unit", "500", "GB", "500 GB"},
 		{"counted things", "2000000", "request", "2M requests"},
 		{"not a number is passed through", "lots", "GB", "lots GB"},

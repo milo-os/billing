@@ -29,7 +29,7 @@ spec:
     - tiered:
         - upTo: "100"
           rate: "0"
-        - upTo: "10000"
+        - upTo: "10240"
           rate: "0.08"
         - rate: "0.04"
 ---
