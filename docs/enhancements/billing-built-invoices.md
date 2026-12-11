@@ -197,6 +197,22 @@ charge a stub at the daily rate:
   service is charged a stub up to the account's invoice date and renews with
   the account from then on.
 
+**Changing a service.** Staff change a service's quantity or amount from a
+date, by publishing a new Offer version that keeps the line's key. Moving a
+service to another location isn't a change: it ends the line and starts a
+new one. For the period the change falls in:
+
+| Change | Period not billed yet (in arrears) | Period already billed (in advance) |
+|---|---|---|
+| Increase (2 racks to 3, or a higher amount) | Split at the change: each part at its own values, at the daily rate | The difference, from the change to the end of the period at the daily rate, on the next invoice |
+| Decrease (3 racks to 2, or a lower amount) | Split at the change: each part at its own values, at the daily rate | Nothing back. The decrease applies from the next renewal, as an ending service gets no partial refund |
+
+So an extra rack added on the 10th of a period billed in advance on the 1st
+is billed for the 10th to the end of that period on the next invoice, then
+at three racks from the next renewal. It's never free, and it's never billed
+twice. A decrease never refunds part of a period already billed. Staff can
+add a credit line when that's been agreed.
+
 **Ending a service.** Notice before the next renewal date ends the service at
 the end of its paid period, with no partial refund. Usage up to the end
 bills on the next invoice. When the period after the end has already been
@@ -266,11 +282,24 @@ separate invoice for just those lines. Lines moved off the upcoming invoice
 leave it, and a service period billed this way is skipped by the next
 account invoice, because it's already billed.
 
-**Never twice, never skipped.** Each account invoice is named after its
-account and date, and records every period it covers. A run that's
-repeated, interrupted or retried finds the invoice it already made and the
-periods already billed. Once an invoice is frozen, nothing rebuilds it. A
-service period is billed on exactly one invoice that hasn't been voided.
+**Never twice, never skipped.** Every line billing writes names what it bills
+for: a service and one of its periods, or a usage price and a usage period.
+A period can end up on more than one invoice, when a service changes
+mid-period or late usage arrives. So the rule is about amounts, not
+invoices:
+
+> For each service period and each usage period, a run bills what's owed
+> for it, minus everything already billed for it on invoices that aren't
+> voided, earlier corrections included.
+
+What's owed for a service period follows [Changing a
+service](#services), and is never less than what was billed in advance.
+What's owed for a usage period is its usage priced again in full. A
+difference of zero bills nothing, so a repeated run bills nothing new.
+
+Each account invoice is also named after its account and date. A run that's
+repeated, interrupted or retried finds the invoice it already made. Once an
+invoice is frozen, nothing rebuilds it.
 
 ### Usage
 
@@ -292,8 +321,19 @@ Offer's own prices, the way it prices spend for the portals today.
   every day in the period complete, up to a configured limit, and then holds
   the invoice instead of sending it short.
 - **Late usage.** The pipeline accepts late events for 30 days. Each run
-  prices the previous usage periods inside that window again, and bills any
-  increase as a line for the earlier period.
+  prices every earlier usage period inside that window again, in full, for
+  each usage price. It bills the repriced amount minus everything already
+  invoiced for that price and period, on every invoice and earlier
+  correction, as a line for the earlier period. A period is repriced on
+  more than one run, and a correction is never billed twice: the second run
+  subtracts the first correction too. An example:
+
+  | Run | Repriced December usage | Already billed for December | Line |
+  |---|---|---|---|
+  | 1 Jan | $100.00 | $0.00 | $100.00 for December |
+  | 1 Feb | $112.00 (late events) | $100.00 | $12.00 for December |
+  | 1 Feb, run again | $112.00 | $112.00 | none |
+  | 1 Mar | not repriced: December is outside the 30-day window | | |
 
 ### Child Services
 
@@ -576,6 +616,13 @@ step 5.
   service now, an Offer change mid-period, a cancellation after the next
   period was invoiced, a repeated run, and staff lines kept while billing
   rebuilds a draft.
+- **Changes mid-period**, each run twice: an increase and a decrease in
+  quantity and in amount, on a period billed in advance and on one billed in
+  arrears. The increase bills its difference once. The decrease refunds
+  nothing on a period billed in advance.
+- **Late usage over repeated runs:** the example in [Usage](#usage), with a
+  second batch of late events, run on each invoice date and run again. Each
+  correction is billed once, and nothing is repriced outside the window.
 - **The spike's comparison** kept as a staging check: usage priced by the
   priced `UsageQuery` against OpenMeter's invoices, until OpenMeter stops
   invoicing.
@@ -624,6 +671,10 @@ billing to one invoicing provider. Rejected.
 
 - **Late usage that goes down.** An increase bills as a line for the earlier
   period. Does a decrease become a credit line, or wait for staff?
+- **Changes mid-period.** The rules in [Changing a service](#services)
+  bill an increase from the day of the change and give nothing back for a
+  decrease, as for an ending service. They need finance's sign-off with the
+  rest.
 - **Credits and tax.** Does credit come off before tax or after?
 - **Server checks.** Where billing reads which servers an account has and
   when they ran, for the physical maximum and zero-usage checks.
@@ -652,5 +703,7 @@ billing to one invoicing provider. Rejected.
   three invoice dates on these rules.
 - 2026-12-11: First draft of this document.
 - 2026-12-11: Staff lines on invoices replace `Charge` and `ChargeDraft`.
+- 2026-12-11: What a period owes, minus what's already billed for it, for
+  changes mid-period and late usage.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953
