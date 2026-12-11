@@ -16,7 +16,7 @@ jobs:
       skip: docker,test
       run: |
         mkdir -p internal/controller/testdata/crd
-        curl -sfL "https://raw.githubusercontent.com/milo-os/milo/refs/tags/v0.36.9/config/crd/bases/resourcemanager/resourcemanager.miloapis.com_projects.yaml" \
+        curl -sfL "https://raw.githubusercontent.com/milo-os/milo/refs/tags/v0.36.29/config/crd/bases/resourcemanager/resourcemanager.miloapis.com_projects.yaml" \
           -o internal/controller/testdata/crd/resourcemanager.miloapis.com_projects.yaml
         # The PriceList controller reads Service and ServiceConfiguration
         # unstructured. Same release as SERVICE_CATALOG_REF in Taskfile.yaml.
