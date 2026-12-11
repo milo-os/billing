@@ -64,6 +64,10 @@ Every Datum service reports what a project consumes on meters, and
 
 ## Showing the working
 
+If datumctl says `estimate` is unknown, run `datumctl plugin upgrade
+billing`; if it's still unknown, the command isn't released yet, so explain
+the charge from the rate and tiers `datumctl billing prices` gives instead.
+
 To show how a meter's spend came about (the usage in each tier and what each
 came to), run `datumctl billing estimate` with that meter's usage for the
 period, in the price's unit:

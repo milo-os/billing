@@ -71,6 +71,11 @@ public price list applies.
    with the standard public price beside any that differ, unless `--public`
    is passed, which uses Datum's public prices (say so when quoting them).
 
+   If datumctl says `estimate` is unknown, run
+   `datumctl plugin upgrade billing`. If it's still unknown, the command
+   isn't released yet: work the figure out from `datumctl billing prices`,
+   tier by tier, and say it was worked out by hand.
+
    Don't do the arithmetic yourself. The command splits usage into tiers,
    applies free allowances and discounts, and rounds each tier the way the
    invoice does; usage of the same rate is added together, so it shares one
