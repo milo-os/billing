@@ -171,6 +171,19 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 			} else if err = (&controller.ProjectBillingBinder{}).SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating project billing binder: %w", err)
 			}
+			switch mode := serverConfig.OrganizationBillingAccounts; mode {
+			case "", config.OrganizationBillingAccountsOff:
+				setupLog.Info("organization billing account creation off; billing accounts are created by clients only")
+			default:
+				if err = mode.Validate(); err != nil {
+					return err
+				}
+				dryRun := mode == config.OrganizationBillingAccountsDryRun
+				setupLog.Info("creating organizations' billing accounts", "dryRun", dryRun)
+				if err = (&controller.OrganizationBillingAccountReconciler{DryRun: dryRun}).SetupWithManager(mgr); err != nil {
+					return fmt.Errorf("creating organization billing account controller: %w", err)
+				}
+			}
 			if err = (&controller.MeterDefinitionReconciler{}).SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating MeterDefinition controller: %w", err)
 			}
