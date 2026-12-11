@@ -384,3 +384,25 @@ func TestEstimateRefusesAmbiguousQuantities(t *testing.T) {
 	_, err = billing(t, estimateAPI(), "estimate", "--org", "acme", "--usage", "egress=10Gb")
 	wantUsageError(t, err, "reads as bits")
 }
+
+// In a currency without cents, an estimate with no discount has no
+// Discounts row, as in dollars.
+func TestEstimateInYen(t *testing.T) {
+	client := billingAPI()
+	acme := &client.accounts["acme"][0]
+	acme.Spec.CurrencyCode = "JPY"
+	acme.Status.Prices = []billingv1alpha1.BillingAccountPrice{{
+		Name: "egress-jp", DisplayName: "Egress", ChargeType: billingv1alpha1.ChargeTypeUsage, Currency: "JPY",
+		Metric: estEgressMeter, PricingUnit: "GB", Rates: []billingv1alpha1.PricingRate{{Flat: "7.5"}},
+	}}
+	out := mustBilling(t, client, "estimate", "--org", "acme", "--usage", estEgressMeter+"=3GB")
+	wantAll(t, out, "in JPY", "23 JPY", "Total before discounts:")
+	if strings.Contains(out, "Discounts") || strings.Contains(out, "after discounts") {
+		t.Errorf("a discount row with no discount:\n%s", out)
+	}
+
+	// With a discount, it's there.
+	acme.Status.Prices[0].DiscountPercentage = 10
+	out = mustBilling(t, client, "estimate", "--org", "acme", "--usage", estEgressMeter+"=3GB")
+	wantAll(t, out, "Discounts:", "-2 JPY", "Total after discounts:", "21 JPY")
+}

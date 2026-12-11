@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"regexp"
 	"sort"
 	"strings"
@@ -259,7 +260,9 @@ func renderEstimate(out io.Writer, format string, result estimateResult, heading
 			kind = "Subtotal"
 		}
 		totals := [][2]string{{kind + " before discounts", est.SubtotalDisplay}}
-		if est.Discounts != "0.00" {
+		// Discounts are in the currency's own precision ("0" for yen), so
+		// compare the amount, not its text.
+		if discounts, ok := new(big.Rat).SetString(est.Discounts); ok && discounts.Sign() != 0 {
 			totals = append(totals,
 				[2]string{"Discounts", "-" + est.DiscountsDisplay},
 				[2]string{kind + " after discounts", est.AfterDiscountsDisplay})
