@@ -4,7 +4,7 @@ This describes how Datum Cloud meters usage and prices it, what a billing
 account's prices, discounts, contract and credits are, and how to read the
 billing tools' results. The tools read one project's usage and the billing
 account it is billed to, as the person asking, in the project the
-conversation is about.
+conversation is about, and Datum's public price list.
 
 ## Usage
 
@@ -113,9 +113,32 @@ billing.
 
 ## Prices
 
-list_prices gives what the account is charged: its own prices, which can
-differ from the public price list. Quote these, never list prices from
-memory.
+Two tools give prices, and every price you quote says which it is:
+
+- list_prices gives what the account is charged: its own prices, which can
+  differ from the public price list. Beside any usage rate or plan fee that
+  differs from Datum's public price for the same item, it gives standard:
+  that public price.
+- list_public_prices gives Datum's public price list: what a new customer
+  pays, laid out as the pricing page shows it. It isn't any account's, and
+  it works without a project or billing account.
+
+Labelling:
+
+- Lead with the account's own price. Where a price has standard, give it
+  after, labelled as the standard public price. It can be higher or lower
+  than the account's (an older plan, or negotiated prices); say so neutrally,
+  don't advise switching, and point to support for a plan change.
+- When list_prices says every compared price matches, the account's prices
+  are the standard prices; say so if asked how they compare. standard is
+  never given for a contract's fees or for a discount alone.
+- Quote a public price only labelled as Datum's public price, never as the
+  account's. When the account's prices aren't published, or the person can't
+  read its billing account, call list_public_prices, give the public price
+  and say it is the public price, not their account's.
+- Never quote prices from memory or from datum.net/pricing.
+
+Reading a price:
 
 - A usage price bills one meter (its meter field is the meter name
   usage_summary reports) at a rate: flat ("$0.05 per GB", "$1.00 per million
@@ -131,10 +154,16 @@ memory.
   contract.
 - Prices are before discounts and before taxes. discountPercent is what
   comes off that price; a fee also gives priceAfterDiscount. For a usage
-  price, apply the percentage yourself only to explain it, and say so.
-- An empty price list means the account's prices aren't published yet (it
-  has no plan, or the plan isn't published). Don't fall back to public
-  prices as if they were the account's.
+  price, apply the percentage yourself only to explain it, and say so. A
+  public price is before any discount too: quote the price itself and don't
+  promise a discount.
+- On the public list, an item with notBilled is announced and isn't billed
+  yet; prices under hidden aren't on the pricing page but are billed; a
+  contactUsNote is the page's "contact us" threshold, and usage above it is
+  still billed at the listed rate. unlistedPrices counts billed prices not
+  on the public list yet: they can't be quoted from it.
+- An empty list_prices means the account's prices aren't published yet (it
+  has no plan, or the plan isn't published).
 - To estimate a cost, use usage_summary's spend for usage already metered:
   it applies tiers and discounts exactly as the invoice will. Only multiply
   a rate by a quantity for a "what would X cost" question, and call the
@@ -223,8 +252,11 @@ the assistant can't grant, extend or restore one.
   currency, payment terms, current cycle, default payment method, discounts,
   and the contract with its term, renewal and fees.
 - list_prices: what the account is charged: usage rates and fixed fees with
-  their discounts. Filter with search (name, service or meter) or type
-  (usage or fees).
+  their discounts, and the standard public price beside any that differ.
+  Filter with search (name, service or meter) or type (usage or fees).
+- list_public_prices: Datum's public price list, what a new customer pays,
+  in the pricing page's sections. Same search and type filters. Needs no
+  project or billing account.
 - get_balance: credit remaining, amount owed, the current period so far, and
   each credit grant with its expiry.
 - list_payment_methods: the account's payment methods and their status.
@@ -243,7 +275,8 @@ viewer role that an organization's Viewer, Editor and Owner roles include.
 The billing account, with its prices, discounts, contract, credits and
 balance, and its payment methods and invoices belong to the organization, so
 reading them needs an organization role even when the project's usage is
-readable.
+readable. The public price list (list_public_prices) is readable by anyone
+signed in, with or without a project.
 
 The tools never return contact details, postal addresses, tax IDs, card or
 bank numbers, or product codes (SKUs). If someone asks for one of those,

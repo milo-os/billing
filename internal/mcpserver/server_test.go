@@ -38,6 +38,13 @@ type fakeMilo struct {
 	// noBalance and noGrants fail the balance and credit grant reads.
 	noBalance, noGrants bool
 	entitlementReads    int
+	// unpublished serves the account with no prices and no contract.
+	unpublished bool
+	// priceList is the public PriceList's JSON; empty serves a 404.
+	// priceListStatus fails reading it with that status instead.
+	priceList       string
+	priceListStatus int
+	priceListReads  []string
 }
 
 func (f *fakeMilo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +53,22 @@ func (f *fakeMilo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case r.URL.Path == "/apis/billing.miloapis.com/v1alpha1/pricelists/public":
+		f.mu.Lock()
+		f.priceListReads = append(f.priceListReads, r.Header.Get("Authorization"))
+		f.mu.Unlock()
+		switch {
+		case f.priceListStatus != 0:
+			w.WriteHeader(f.priceListStatus)
+			_, _ = io.WriteString(w, `{"message":"failed"}`)
+		case f.priceList == "":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"pricelists.billing.miloapis.com \"public\" not found"}`)
+		default:
+			_, _ = io.WriteString(w, f.priceList)
+		}
+	case strings.HasSuffix(r.URL.Path, "/billingaccounts/acme-main") && f.unpublished:
+		_, _ = io.WriteString(w, `{"metadata":{"name":"acme-main"},"spec":{"currencyCode":"USD"},"status":{"phase":"Ready"}}`)
 	case r.URL.Path == "/apis/billing.miloapis.com/v1alpha1/meterdefinitions":
 		_, _ = io.WriteString(w, `{"items":[
 			{"metadata":{"name":"egress"},"spec":{"meterName":"networking.datumapis.com/gateway/egress-bytes","displayName":"ALB Egress","phase":"Published","measurement":{"unit":"By","aggregation":"Sum","dimensions":["region"]}},"status":{"systemDimensions":["project_name"]}},
