@@ -159,15 +159,15 @@ Your prices are the standard prices.
 $ datumctl billing prices --public
 Public prices in USD, before discounts and taxes
 
-SECTION            ITEM            PRICE
-Galactic VPC       Egress data     0 – 200 GB: Free
-                                   200 GB+: $0.05 per GB
-Hosted Resources   vCPU            $0.0504 per vCPU per hour
-                   ALB requests    $1.00 per million requests
-                   Private links   $0.10 per GB (announced, not billed yet)
-Not on the page    Legacy egress   $0.06 per GB
+SECTION           ITEM              PRICE
+Networking        Data transfer     0 – 100 GB: Free
+                                    100 GB+: $0.10 per GB
+                  Private links     $0.20 per GB (announced, not billed yet)
+Compute           CPU               $0.036 per vCPU per hour
+                  Requests          $2.00 per million requests
+Not on the page   Legacy transfer   $0.08 per GB
 
-Above 500 TB a month: contact us for volume pricing.
+Above 100 TB a month: contact us for volume pricing.
 ```
 
 ```text
