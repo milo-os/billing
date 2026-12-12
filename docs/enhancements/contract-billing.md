@@ -769,7 +769,9 @@ In the staff portal, on the customer's billing account:
    the contract bills, if any, with a discount or the customer's own rates for
    each. The portal creates the pricings the contract needs, an Offer with them
    and the usage pricings, publishes it and points the account's
-   `BillingEntitlement` at it, adding the contract's start date.
+   `BillingEntitlement` at it, adding the contract's start date. An optional
+   invoice memo (`contract.invoiceMemo`) prints on every invoice while the
+   contract is in force; see [Invoice Memos](invoice-memos.md).
 3. **Check.** Before the start date, create a `Preview` request and compare the
    first invoice's lines with the contract.
 

@@ -530,6 +530,12 @@ type BillingAccountContract struct {
 	//
 	// +kubebuilder:validation:Optional
 	Term *BillingAccountContractTerm `json:"term,omitempty"`
+	// InvoiceMemo is the contract's invoice memo, from its
+	// contract.invoiceMemo: printed in the memo of every invoice the
+	// contract is in force for.
+	//
+	// +kubebuilder:validation:Optional
+	InvoiceMemo string `json:"invoiceMemo,omitempty"`
 }
 
 // ContractTermPhase is where a contract is in its term.

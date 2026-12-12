@@ -123,6 +123,16 @@ spec:
                     maximum: 28
                     minimum: 1
                     type: integer
+                  invoiceMemo:
+                    description: |-
+                      InvoiceMemo is printed in the memo of every invoice the contract is
+                      in force for, for the customer to read (for example "Year 1 of 3,
+                      per order form 2026-118"). It's apart from the PO number and
+                      agreement on the account's payment terms. It can be changed at any
+                      time: invoices not yet sent take the new memo.
+                    maxLength: 500
+                    minLength: 1
+                    type: string
                   startsAt:
                     description: |-
                       StartsAt is when the contract starts, at midnight UTC. The Offer's

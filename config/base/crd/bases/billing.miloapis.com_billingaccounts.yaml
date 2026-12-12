@@ -489,6 +489,12 @@ spec:
                     x-kubernetes-list-map-keys:
                     - name
                     x-kubernetes-list-type: map
+                  invoiceMemo:
+                    description: |-
+                      InvoiceMemo is the contract's invoice memo, from its
+                      contract.invoiceMemo: printed in the memo of every invoice the
+                      contract is in force for.
+                    type: string
                   startsAt:
                     description: |-
                       StartsAt is when the contract starts, at midnight UTC: its one-time

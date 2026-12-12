@@ -602,6 +602,9 @@ func accountContract(entitlement *billingv1alpha1.BillingEntitlement, offer *bil
 		StartsAt:          startsAt,
 		BillingDayOfMonth: int32(startsAt.UTC().Day()),
 		BillingDay:        billingv1alpha1.ContractBillingDayStartDate,
+		// Kept after the contract stops, like its start and term: its
+		// last invoices still carry it.
+		InvoiceMemo: terms.InvoiceMemo,
 	}
 	if day, ok := validation.ContractSetBillingDay(terms, invoiceDay); ok {
 		contract.BillingDayOfMonth = day

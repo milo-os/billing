@@ -40,6 +40,7 @@ func ValidateBillingEntitlementCreate(
 	allErrs = append(allErrs, validateBillingContractDay(be.Spec.Contract, nil)...)
 	allErrs = append(allErrs, validateBackdatedContractFees(ctx, c, be, now)...)
 	allErrs = append(allErrs, validateContractTerm(ctx, c, nil, be, now)...)
+	allErrs = append(allErrs, validateContractInvoiceMemo(be.Spec.Contract)...)
 
 	return allErrs
 }
@@ -80,9 +81,24 @@ func ValidateBillingEntitlementUpdate(
 	if newContract != nil {
 		allErrs = append(allErrs, validateBillingContractDay(newContract, oldContract)...)
 		allErrs = append(allErrs, validateContractTerm(ctx, c, oldBE, newBE, now)...)
+		allErrs = append(allErrs, validateContractInvoiceMemo(newContract)...)
 	}
 
 	return allErrs
+}
+
+// validateContractInvoiceMemo checks a contract's invoice memo, when it has
+// one, has something to print. Unlike the rest of a contract, it can change
+// at any time.
+func validateContractInvoiceMemo(contract *billingv1alpha1.BillingContract) field.ErrorList {
+	if contract == nil {
+		return nil
+	}
+	if memo := contract.InvoiceMemo; memo != "" && strings.TrimSpace(memo) == "" {
+		return field.ErrorList{field.Invalid(field.NewPath("spec", "contract", "invoiceMemo"), memo,
+			"an invoice memo can't be blank; leave it out instead")}
+	}
+	return nil
 }
 
 // validateContractAmendment checks the Offer a started contract is amended

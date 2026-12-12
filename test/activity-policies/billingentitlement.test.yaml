@@ -75,6 +75,67 @@ tests:
   exp_rule: add-contract
   exp_summary: alice@example.com set up a contract for billing account acme on offer contract-acme-1, starting 24 November
     2026
+- name: change a contract's invoice memo
+  audit:
+    verb: patch
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: billingentitlements
+      name: acme-contract
+      namespace: organization-acme-corp
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme-corp/billingentitlements/acme-contract
+    responseStatus:
+      code: 200
+    requestObject:
+      spec:
+        contract:
+          invoiceMemo: Year 2 of 3
+    responseObject:
+      metadata:
+        name: acme-contract
+        namespace: organization-acme-corp
+      spec:
+        billingAccountRef:
+          name: acme
+        offerRef:
+          name: contract-acme-1
+        contract:
+          startsAt: '2026-11-24T00:00:00Z'
+          invoiceMemo: Year 2 of 3
+  exp_rule: change-contract-invoice-memo
+  exp_summary: alice@example.com changed the invoice memo on the contract for billing account acme
+- name: remove a contract's invoice memo
+  audit:
+    verb: patch
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: billingentitlements
+      name: acme-contract
+      namespace: organization-acme-corp
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme-corp/billingentitlements/acme-contract
+    responseStatus:
+      code: 200
+    requestObject:
+      spec:
+        contract:
+          invoiceMemo: null
+    responseObject:
+      metadata:
+        name: acme-contract
+        namespace: organization-acme-corp
+      spec:
+        billingAccountRef:
+          name: acme
+        offerRef:
+          name: contract-acme-1
+        contract:
+          startsAt: '2026-11-24T00:00:00Z'
+  exp_rule: change-contract-invoice-memo
+  exp_summary: alice@example.com changed the invoice memo on the contract for billing account acme
 - name: change a contract's fees
   audit:
     verb: patch

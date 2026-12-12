@@ -41,6 +41,13 @@ spec:
       match: "!audit.user.username.startsWith('system:') && audit.verb == 'create' && has(audit.responseStatus.code) && audit.responseStatus.code >= 200 && audit.responseStatus.code < 300 && !(has(audit.requestURI) && audit.requestURI.contains('dryRun='))"
       summary: "{{ actor }} created billing entitlement {{ link(audit.objectRef.name, audit.objectRef) }}"
 
+    # A merge patch changing only the contract's invoice memo, which staff
+    # can do at any time, including removing it (invoiceMemo: null).
+    # "Jo changed the invoice memo on the contract for billing account acme"
+    - name: change-contract-invoice-memo
+      match: "!audit.user.username.startsWith('system:') && audit.verb == 'patch' && !has(audit.objectRef.subresource) && type(audit.requestObject) == map && has(audit.requestObject.spec) && type(audit.requestObject.spec) == map && !has(audit.requestObject.spec.offerRef) && has(audit.requestObject.spec.contract) && type(audit.requestObject.spec.contract) == map && size(audit.requestObject.spec.contract) == 1 && 'invoiceMemo' in audit.requestObject.spec.contract && has(audit.objectRef.namespace) && has(audit.responseObject.spec) && has(audit.responseObject.spec.billingAccountRef) && has(audit.responseObject.spec.billingAccountRef.name) && has(audit.responseStatus.code) && audit.responseStatus.code >= 200 && audit.responseStatus.code < 300 && !(has(audit.requestURI) && audit.requestURI.contains('dryRun='))"
+      summary: "{{ actor }} changed the invoice memo on the contract for billing account {{ link(audit.responseObject.spec.billingAccountRef.name, {'apiGroup': 'billing.miloapis.com', 'apiVersion': 'v1alpha1', 'resource': 'billingaccounts', 'namespace': audit.objectRef.namespace, 'name': audit.responseObject.spec.billingAccountRef.name}) }}"
+
     # Moving an existing account onto a contract: a merge patch setting
     # spec.contract, with the contract's Offer in the same patch.
     # "Jo set up a contract for billing account acme on offer contract-acme-1, starting 24 November 2026"

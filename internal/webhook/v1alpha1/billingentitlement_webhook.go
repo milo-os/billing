@@ -48,6 +48,7 @@ func (r *billingEntitlementWebhook) ValidateCreate(ctx context.Context, obj *bil
 
 	errs := validation.ValidateBillingEntitlementCreate(ctx, r.client, obj, r.clock())
 	errs = append(errs, validateContractStopGate(nil, obj)...)
+	errs = append(errs, validateInvoiceMemoGate(field.NewPath("spec", "contract", "invoiceMemo"), "", contractInvoiceMemo(obj))...)
 	if len(errs) > 0 {
 		return nil, errors.NewInvalid(
 			obj.GetObjectKind().GroupVersionKind().GroupKind(),
@@ -65,6 +66,8 @@ func (r *billingEntitlementWebhook) ValidateUpdate(ctx context.Context, oldObj, 
 
 	errs := validation.ValidateBillingEntitlementUpdate(ctx, r.client, oldObj, newObj, r.clock())
 	errs = append(errs, validateContractStopGate(oldObj, newObj)...)
+	errs = append(errs, validateInvoiceMemoGate(field.NewPath("spec", "contract", "invoiceMemo"),
+		contractInvoiceMemo(oldObj), contractInvoiceMemo(newObj))...)
 	if len(errs) > 0 {
 		return nil, errors.NewInvalid(
 			newObj.GetObjectKind().GroupVersionKind().GroupKind(),
