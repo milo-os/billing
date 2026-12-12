@@ -38,6 +38,7 @@ latest-milestone: "v0"
   - [Activity](#activity)
 - [What Goes Away](#what-goes-away)
 - [Rollout](#rollout)
+  - [Carrying Over What OpenMeter Billed](#carrying-over-what-openmeter-billed)
 - [Testing](#testing)
 - [Alternatives](#alternatives)
 - [Open Questions](#open-questions)
@@ -248,11 +249,15 @@ An invoice holds:
    invoice date and hasn't been billed.
 2. **Services billed in arrears:** every period that has ended and hasn't
    been billed.
-3. **Usage, in arrears:** from the last invoice date to this one, including
-   [child services](#child-services).
-4. **One-time fees** from the Offer, and [staff
+3. **Usage, in arrears:** from the last invoice date to this one. Usage
+   under a [child service](#child-services) is left out: it bills on its
+   master's period instead, so the same meter is never billed under both
+   rules.
+4. **Child service overage:** for every master period that has ended and
+   hasn't been billed.
+5. **One-time fees** from the Offer, and [staff
    lines](#one-time-fees-and-staff-lines).
-5. **Credits** for periods already invoiced that a cancellation gave back,
+6. **Credits** for periods already invoiced that a cancellation gave back,
    and [credit grants](#credits).
 
 Each line records where it came from: a service, usage, a credit, or staff.
@@ -293,7 +298,10 @@ invoices:
 > voided, earlier corrections included.
 
 What's owed for a service period follows [Changing a
-service](#services), and is never less than what was billed in advance.
+service](#services), and is never less than what was billed in advance,
+with one exception: a period that hadn't started when its service
+[ended](#services) owes nothing, so everything billed for it comes back as
+a credit.
 What's owed for a usage period is its usage priced again in full. A
 difference of zero bills nothing, so a repeated run bills nothing new.
 
@@ -492,7 +500,7 @@ This needs nothing beyond staff lines, and comes after the rest.
 |---|---|
 | Offer line (`ServicePricingRef`) | `key`: the line's identity across Offer versions, defaulting to the price and location. `startsAt` (activation), `billingStartsAt`, `endsAt`, `alignToInvoiceDate` and `parentKey` (for a child service). `location` and `note` come from [Pricing by Location][location-pricing]. `periods` stays, as another way to set `endsAt`. |
 | `BillingEntitlement` | `spec.invoiceDay` (1 to 28), set by billing at first use and changeable by staff. It replaces `contract.billingDay` and `billingDayOfMonth`. `status.services`: each line's last billed period and next renewal date. `contract.term` stays: at its end, `Stop` ends the lines and moves the account to `offerAfterRef`, as today. |
-| `Invoice` | Billing creates the account's invoices, and staff create separate ones. `spec.date`, `spec.send` (now, or on the date) and `spec.release` (for a held invoice). `spec.lines`, each with a `source` (`Service`, `Usage`, `Credit` or `Staff`), description, service key, location, period, quantity, unit amount, unit, amount, discount, `servicePricingRef`, SKU and tax code. New phases `Draft`, `Frozen` and `Held`, before the provider's. Account invoices are named `<account>-<date>`. |
+| `Invoice` | Billing creates the account's invoices, and staff create separate ones. `spec.date`, `spec.send` (now, or on the date) and `spec.release` (for a held invoice). `spec.lines`, each with a `source` (`Service`, `Usage`, `Credit`, `Staff` or `CarriedOver`), description, service key, location, period, quantity, unit amount, unit, amount, discount, `servicePricingRef`, SKU and tax code. New phases `Draft`, `Frozen` and `Held`, before the provider's. Account invoices are named `<account>-<date>`. |
 | `Charge`, `ChargeDraft` | Removed. See [One-Time Fees and Staff Lines](#one-time-fees-and-staff-lines). |
 | `UsageQuery` | A priced mode: an account, a period split by Offer, and the start of the usage period for tiers. It returns one line per usage price, with metered quantity, amount before discounts and discount. |
 | `InvoiceRequest` | Previews of an Offer change call the run as a dry run instead of the provider. Charge-draft previews go: a draft invoice previews itself. |
@@ -552,8 +560,10 @@ stripe-provider.
   same account that drops a key while its service has unbilled periods is
   refused, unless the line has ended.
 - `spec.invoiceDay` is 1 to 28. Only staff can change it once set.
-- Only billing's controller can write lines whose source isn't `Staff`.
-  Staff can add, change and remove `Staff` lines while the invoice is a
+- Only billing's controller can write lines whose source is `Service`,
+  `Usage` or `Credit`, and only openmeter-provider can write `CarriedOver`
+  lines, once, while it carries an account over.
+- Staff can add, change and remove `Staff` lines while the invoice is a
   `Draft`, and set `spec.release` on a held invoice.
 - A staff line has the same limits as a `Charge` today: quantity, unit
   amount precision, USD only, a service period of whole days, and a tax
@@ -609,10 +619,10 @@ Events, following the [billing activity](billing-activity.md) contract:
    are never sent, next to OpenMeter's, and reports every difference.
 3. **Staging switches**, a few accounts at a time, by configuration. For a
    switched account, openmeter-provider stops writing its OpenMeter invoices
-   to Stripe and removes its subscription. Billing marks every period
-   OpenMeter already invoiced as billed. Charges still waiting become staff
-   lines on the account's upcoming invoice. The staff portal adds lines to
-   invoices instead of making charges.
+   to Stripe and removes its subscription. Charges still waiting become
+   staff lines on the account's upcoming invoice. Before the switch, the
+   account's history is [carried over](#carrying-over-what-openmeter-billed).
+   The staff portal adds lines to invoices instead of making charges.
 4. **Two or three staging cycles** checked against invoices worked out by
    hand.
 5. **Production,** carrying over any accounts already billed there, with no
@@ -622,6 +632,33 @@ Events, following the [billing activity](billing-activity.md) contract:
 
 Credits, holds that need inventory data and child services can follow
 step 5.
+
+### Carrying Over What OpenMeter Billed
+
+The never-twice rule subtracts what's already been billed, so billing needs
+OpenMeter's invoices as lines before it bills anything for an account.
+Today an `Invoice` only has its account and period, with no lines.
+
+When an account switches, openmeter-provider copies the lines of every
+invoice OpenMeter issued for it into the matching `Invoice`, as lines with
+the source `CarriedOver`: what each line billed (a service and period, or a
+usage price and period), its quantity and its amount. It copies every
+invoice that has a service period still running or not yet started, and
+every usage period still inside the 30-day late usage window. Older
+invoices can't affect a run, so they're left as they are.
+
+- `CarriedOver` lines are written once, by the provider, and never sent:
+  the invoice already went out.
+- Billing doesn't switch an account until the provider reports the copy is
+  complete, as a condition on the `BillingEntitlement`.
+- The first usage period billing invoices starts where OpenMeter's last
+  invoiced usage period ended, so no usage falls between the two.
+- A charge OpenMeter already put on an issued invoice is copied the same
+  way. One still waiting becomes a staff line.
+
+So the first run on a switched account finds OpenMeter's last periods
+already billed, and bills only what's changed since: late usage, or
+nothing.
 
 ## Testing
 
@@ -635,6 +672,13 @@ step 5.
   quantity and in amount, on a period billed in advance and on one billed in
   arrears. The increase bills its difference once. The decrease refunds
   nothing on a period billed in advance.
+- **Carrying over:** an account switched mid-period, with OpenMeter's last
+  invoice copied in. The first run bills nothing OpenMeter already billed,
+  and a late event for OpenMeter's last usage period bills only itself.
+- **Child services:** overage bills once, on the master's period, and the
+  same meter never appears in the account's usage lines.
+- **Ending before an invoiced period starts:** the whole period comes back
+  as a credit.
 - **Late usage over repeated runs:** the example in [Usage](#usage), with a
   second batch of late events, run on each invoice date and run again. Each
   correction is billed once, and nothing is repriced outside the window.
@@ -713,5 +757,7 @@ billing to one invoicing provider. Rejected.
   changes mid-period and late usage.
 - 2026-12-12: Lower late usage credited, credit before tax, overage over
   the master's period. Implementable.
+- 2026-12-12: Carrying over OpenMeter's invoices, child overage kept out
+  of account usage, and the cancellation credit as an exception.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953
