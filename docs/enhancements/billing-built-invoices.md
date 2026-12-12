@@ -1,5 +1,5 @@
 ---
-status: provisional
+status: implementable
 stage: alpha
 latest-milestone: "v0"
 ---
@@ -335,6 +335,12 @@ Offer's own prices, the way it prices spend for the portals today.
   | 1 Feb, run again | $112.00 | $112.00 | none |
   | 1 Mar | not repriced: December is outside the 30-day window | | |
 
+  When a corrected total comes out lower, the same rule gives a negative
+  difference, and the next invoice credits it as a line for the earlier
+  period. A credit never takes a period below zero. The usage change check
+  in [Review Holds](#review-holds) holds an invoice whose correction is
+  large, either way, for staff to look at first.
+
 ### Child Services
 
 A **child service** is usage that only makes sense against a commitment:
@@ -342,8 +348,11 @@ power above a power reservation, or bandwidth above a committed port. It
 belongs to a **master** service.
 
 - It takes its master's account, location and renewal dates.
-- It's billed in arrears, measured against the master's commitment for the
-  master's period.
+- It's billed in arrears, measured against the master's commitment over
+  the master's own period, not the account's invoice period. Commitment and
+  overage always cover the same days. A master that renews on the 1st, on
+  an account invoiced on the 15th, measures overage from the 1st to the
+  1st, and it goes on the first invoice after that period ends.
 - On the invoice, its lines sit under the master's.
 - Ending the master ends its children.
 
@@ -393,7 +402,7 @@ the exceptions.
 
 | Check | Holds when |
 |---|---|
-| Usage change | Usage for a meter changed by more than a set share from the previous period |
+| Usage change | Usage for a meter changed by more than a set share from the previous period, or a late usage correction for an earlier period is over a set amount |
 | Physical maximum | Usage is above what the account's servers could use in the hours they ran |
 | Zero on an active server | A server is active and its usage is zero |
 | Missing days | A day in the period isn't complete in the usage pipeline |
@@ -412,6 +421,12 @@ building invoices, the run applies credit itself:
 
 - Available credit comes off the invoice as a credit line, oldest grant
   first, up to what the invoice would otherwise charge.
+- **Credit comes off before tax.** Credit grants are given by us (a signup
+  credit, a goodwill credit), so they lower the price, and tax is worked
+  out on what's left: a $100.00 invoice with $20.00 of credit is taxed on
+  $80.00. That's the usual treatment of a discount the seller pays for, and
+  the order Stripe applies its own billing credits in: discounts, then
+  credits, then tax.
 - A grant limited to certain services applies only to their lines.
 - Billing serves the balance from its grants and the credit lines on
   invoices.
@@ -669,21 +684,12 @@ billing to one invoicing provider. Rejected.
 
 ## Open Questions
 
-- **Late usage that goes down.** An increase bills as a line for the earlier
-  period. Does a decrease become a credit line, or wait for staff?
-- **Changes mid-period.** The rules in [Changing a service](#services)
-  bill an increase from the day of the change and give nothing back for a
-  decrease, as for an ending service. They need finance's sign-off with the
-  rest.
-- **Credits and tax.** Does credit come off before tax or after?
 - **Server checks.** Where billing reads which servers an account has and
   when they ran, for the physical maximum and zero-usage checks.
 - **Keys across amendments.** The staff portal must carry each line's `key`
   into a new Offer version. Contract fees today are per-account prices with
   new names on each amendment, so the key can't default to the price name
   for those.
-- **Child service periods.** A bandwidth commitment measured over the
-  master's period or the account's invoice period, when they differ.
 - **Staff notes.** Staff-only activity for each line, or a small staff-only
   record next to the invoice? Either way, it can't be a field customers can
   read.
@@ -705,5 +711,7 @@ billing to one invoicing provider. Rejected.
 - 2026-12-11: Staff lines on invoices replace `Charge` and `ChargeDraft`.
 - 2026-12-11: What a period owes, minus what's already billed for it, for
   changes mid-period and late usage.
+- 2026-12-12: Lower late usage credited, credit before tax, overage over
+  the master's period. Implementable.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953
