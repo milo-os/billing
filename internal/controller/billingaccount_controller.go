@@ -639,6 +639,7 @@ func accountContract(entitlement *billingv1alpha1.BillingEntitlement, offer *bil
 				fee.EndsAt = &endsAt
 			}
 			fee.Description = sp.Spec.Description
+			fee.Tax = sp.Spec.Tax.DeepCopy()
 			if sp.Spec.ChargeType == billingv1alpha1.ChargeTypeOneTime && sp.ServicePeriod != nil {
 				fee.ServicePeriod = sp.ServicePeriod.DeepCopy()
 			}

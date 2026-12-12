@@ -192,6 +192,81 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              creditNotes:
+                description: |-
+                  CreditNotes are the credit notes issued against the invoice, oldest
+                  first. A credit note reduces what the invoice charged: before it's
+                  paid, by lowering amountDue; after, by refunding the customer or
+                  crediting their balance.
+                items:
+                  description: |-
+                    InvoiceCreditNote is a credit note against an invoice: a document that
+                    reduces what the invoice charged.
+                  properties:
+                    amount:
+                      description: |-
+                        Amount is what the credit note takes off the invoice, tax included,
+                        as a decimal string.
+
+                        Where the money went is reported separately: as a refund in refunds,
+                        as credit on the customer's balance, or as less due on an unpaid
+                        invoice. A part settled outside the provider, such as a refund made
+                        by bank transfer, is reported as a Succeeded refund with this credit
+                        note's ID as its CreditNoteID and no PaymentID. Without that refund
+                        the account would show credit it doesn't hold.
+                      pattern: ^[0-9]+(\.[0-9]+)?$
+                      type: string
+                    id:
+                      description: ID is the provider's identifier for the credit
+                        note.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    issuedAt:
+                      description: IssuedAt is when it was issued.
+                      format: date-time
+                      type: string
+                    memo:
+                      description: Memo is the note shown to the customer on the credit
+                        note.
+                      maxLength: 500
+                      type: string
+                    number:
+                      description: Number is the credit note's number as the customer
+                        sees it.
+                      maxLength: 64
+                      type: string
+                    reason:
+                      description: Reason is why it was issued.
+                      enum:
+                      - Duplicate
+                      - Fraudulent
+                      - OrderChange
+                      - ProductUnsatisfactory
+                      - RequestedByCustomer
+                      - Other
+                      type: string
+                    status:
+                      description: Status is Issued or Void.
+                      enum:
+                      - Issued
+                      - Void
+                      type: string
+                    voidedAt:
+                      description: VoidedAt is when a Void credit note was voided.
+                      format: date-time
+                      type: string
+                  required:
+                  - amount
+                  - id
+                  - issuedAt
+                  - status
+                  type: object
+                maxItems: 50
+                type: array
+                x-kubernetes-list-map-keys:
+                - id
+                x-kubernetes-list-type: map
               creditsApplied:
                 description: |-
                   CreditsApplied is the total amount of credits applied to this invoice,
@@ -205,6 +280,70 @@ spec:
                   a mismatch surface Ready=False with reason CurrencyMismatch.
                 pattern: ^[A-Z]{3}$
                 type: string
+              discount:
+                description: |-
+                  Discount is the sum of the discounts on the lines, as a decimal
+                  string.
+                pattern: ^-?[0-9]+(\.[0-9]+)?$
+                type: string
+              disputes:
+                description: |-
+                  Disputes are the chargebacks and inquiries the customer's bank opened
+                  against the invoice's payments, oldest first.
+                items:
+                  description: |-
+                    InvoiceDispute is a chargeback, or an inquiry that may become one,
+                    against one of the invoice's payments.
+                  properties:
+                    amount:
+                      description: Amount is what's disputed, as a decimal string.
+                      pattern: ^[0-9]+(\.[0-9]+)?$
+                      type: string
+                    closedAt:
+                      description: ClosedAt is when it was decided or closed.
+                      format: date-time
+                      type: string
+                    id:
+                      description: ID is the provider's identifier for the dispute.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    openedAt:
+                      description: OpenedAt is when the customer's bank opened it.
+                      format: date-time
+                      type: string
+                    paymentId:
+                      description: PaymentID is the id, in payments, of the disputed
+                        payment.
+                      maxLength: 253
+                      type: string
+                    reason:
+                      description: |-
+                        Reason is the bank's reason, as the provider gives it (e.g.
+                        "fraudulent", "product_not_received"). Treat it as a display string.
+                      maxLength: 64
+                      type: string
+                    status:
+                      description: |-
+                        Status is Inquiry, Open, Won or Lost. An inquiry that's closed
+                        without a chargeback stays Inquiry with closedAt set.
+                      enum:
+                      - Inquiry
+                      - Open
+                      - Won
+                      - Lost
+                      type: string
+                  required:
+                  - amount
+                  - id
+                  - openedAt
+                  - status
+                  type: object
+                maxItems: 20
+                type: array
+                x-kubernetes-list-map-keys:
+                - id
+                x-kubernetes-list-type: map
               documentUri:
                 description: |-
                   DocumentUri is a provider-hosted link to the human-readable
@@ -214,6 +353,149 @@ spec:
                 description: DueDate is when payment is due.
                 format: date-time
                 type: string
+              issuedAt:
+                description: |-
+                  IssuedAt is when the provider issued the invoice: finalized it, gave
+                  it its number, and charged or sent it. Unset on an invoice projected
+                  before the provider reported it.
+                format: date-time
+                type: string
+              lines:
+                description: |-
+                  Lines are the charges on the invoice, in the invoice's order. Empty
+                  when the provider didn't report them.
+                items:
+                  description: |-
+                    InvoiceLine is one charge on an issued invoice: what a previewed line
+                    has, plus what it bills and how it was taxed.
+                  properties:
+                    amount:
+                      description: |-
+                        Amount is the charge after discounts and before tax, as a decimal
+                        string (e.g. "1500.00").
+                      pattern: ^-?[0-9]+(\.[0-9]+)?$
+                      type: string
+                    description:
+                      description: Description names the charge, as it appears on
+                        the invoice.
+                      maxLength: 512
+                      type: string
+                    discount:
+                      description: |-
+                        Discount is what discounts take off the charge, as a decimal string.
+                        Amount is already after it.
+                      pattern: ^-?[0-9]+(\.[0-9]+)?$
+                      type: string
+                    key:
+                      description: |-
+                        Key identifies the line within the invoice. It's the provider's, and
+                        stays the same for as long as the line is on the invoice.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    period:
+                      description: |-
+                        Period is the service period the charge covers. Unset for a one-time
+                        charge.
+                      properties:
+                        end:
+                          description: End is the inclusive end of the billing period.
+                          format: date-time
+                          type: string
+                        start:
+                          description: Start is the inclusive start of the billing
+                            period.
+                          format: date-time
+                          type: string
+                      required:
+                      - end
+                      - start
+                      type: object
+                      x-kubernetes-validations:
+                      - message: period.start must be less than or equal to period.end
+                        rule: self.start <= self.end
+                    quantity:
+                      description: |-
+                        Quantity is how many are charged, as a decimal string. Unset when
+                        the provider didn't say.
+                      pattern: ^[0-9]+(\.[0-9]+)?$
+                      type: string
+                    source:
+                      description: |-
+                        Source is what the line bills. Unset when the provider can't say,
+                        such as on an invoice it didn't write.
+                      properties:
+                        chargeRef:
+                          description: |-
+                            ChargeRef names the Charge behind a Charge line, in the invoice's
+                            namespace.
+                          properties:
+                            name:
+                              description: Name of the Charge.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        servicePricingRef:
+                          description: |-
+                            ServicePricingRef names the pricing the line was billed at. Unset for
+                            a custom charge, which has no pricing of its own.
+                          properties:
+                            name:
+                              description: Name of the ServicePricing.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            namespace:
+                              default: milo-system
+                              description: Namespace of the ServicePricing.
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type:
+                          description: Type is Usage, Fee or Charge.
+                          enum:
+                          - Usage
+                          - Fee
+                          - Charge
+                          type: string
+                      required:
+                      - type
+                      type: object
+                      x-kubernetes-validations:
+                      - message: chargeRef can only be set on a Charge line
+                        rule: '!has(self.chargeRef) || self.type == ''Charge'''
+                    tax:
+                      description: |-
+                        Tax is the tax on the charge, as a decimal string. Unset when the
+                        provider didn't work out tax.
+                      pattern: ^-?[0-9]+(\.[0-9]+)?$
+                      type: string
+                    taxCode:
+                      description: |-
+                        TaxCode is the tax engine's code the line was taxed under: its
+                        pricing's, the charge's own, or the billing profile's default.
+                      maxLength: 64
+                      type: string
+                    unitAmount:
+                      description: |-
+                        UnitAmount is the price of one, before discounts, as a decimal
+                        string. Unset when the provider didn't say.
+                      pattern: ^-?[0-9]+(\.[0-9]+)?$
+                      type: string
+                  required:
+                  - amount
+                  - description
+                  - key
+                  type: object
+                maxItems: 500
+                type: array
+                x-kubernetes-list-map-keys:
+                - key
+                x-kubernetes-list-type: map
               number:
                 description: |-
                   Number is the invoice's number as the customer sees it, on the
@@ -233,6 +515,115 @@ spec:
                 description: PaidAt is set once amountDue reaches zero.
                 format: date-time
                 type: string
+              payments:
+                description: |-
+                  Payments are the payments of the invoice, oldest first: the ones
+                  that succeeded, failed, are pending or were canceled. A payment is
+                  one entry however many times it's tried, so one that's declined and
+                  later succeeds goes from Failed to Succeeded. AmountPaid is the
+                  provider's total of the ones that succeeded.
+                items:
+                  description: |-
+                    InvoicePayment is one payment of an invoice, as it stands now. It isn't a
+                    history of tries: a payment that fails and is tried again stays one
+                    entry.
+                  properties:
+                    amount:
+                      description: |-
+                        Amount is what was paid, or what the payment is for while it hasn't
+                        succeeded, as a decimal string.
+                      pattern: ^[0-9]+(\.[0-9]+)?$
+                      type: string
+                    failureReason:
+                      description: |-
+                        FailureReason is why a Failed payment failed, as a DeclineReason
+                        (e.g. "InsufficientFunds").
+                      type: string
+                    id:
+                      description: |-
+                        ID is the provider's identifier for the payment. Treat it as opaque:
+                        it keys the list and is what support quotes to the provider.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    method:
+                      description: |-
+                        Method is how the customer paid. Unset when the provider doesn't
+                        know.
+                      properties:
+                        bankName:
+                          description: BankName is the bank a bank account is with.
+                          maxLength: 128
+                          type: string
+                        brand:
+                          description: Brand is a card's network (e.g. "visa").
+                          maxLength: 64
+                          type: string
+                        last4:
+                          description: Last4 is the last four digits of the card or
+                            bank account.
+                          maxLength: 4
+                          type: string
+                        paymentMethodRef:
+                          description: |-
+                            PaymentMethodRef names the account's PaymentMethod that was charged,
+                            in the invoice's namespace. Unset when the payment wasn't made with
+                            one, such as a bank transfer.
+                          properties:
+                            name:
+                              description: Name of the PaymentMethod.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type:
+                          description: Type is Card, BankAccount, BankTransfer, OutOfBand
+                            or Other.
+                          enum:
+                          - Card
+                          - BankAccount
+                          - BankTransfer
+                          - OutOfBand
+                          - Other
+                          type: string
+                      required:
+                      - type
+                      type: object
+                    reference:
+                      description: |-
+                        Reference is what the payer quoted with the payment, so it can be
+                        matched to a bank statement: a bank transfer's remittance reference,
+                        or the reference given when a payment made outside the provider was
+                        recorded. Unset for a card or debit, or when none was given.
+                      maxLength: 253
+                      type: string
+                    status:
+                      description: Status is Succeeded, Failed, Pending or Canceled.
+                      enum:
+                      - Succeeded
+                      - Failed
+                      - Pending
+                      - Canceled
+                      type: string
+                    time:
+                      description: |-
+                        Time is when the payment reached its status: when it was collected,
+                        when it failed, or when it started.
+                      format: date-time
+                      type: string
+                  required:
+                  - amount
+                  - id
+                  - status
+                  - time
+                  type: object
+                maxItems: 50
+                type: array
+                x-kubernetes-list-map-keys:
+                - id
+                x-kubernetes-list-type: map
               phase:
                 description: Phase represents the current payment lifecycle phase.
                 enum:
@@ -241,11 +632,177 @@ spec:
                 - PastDue
                 - Void
                 type: string
+              refunds:
+                description: |-
+                  Refunds are the money returned to the customer from the invoice's
+                  payments, oldest first, whether or not a credit note was issued with
+                  them.
+                items:
+                  description: |-
+                    InvoiceRefund is money returned to the customer from one of the
+                    invoice's payments.
+                  properties:
+                    amount:
+                      description: Amount is what was returned, as a decimal string.
+                      pattern: ^[0-9]+(\.[0-9]+)?$
+                      type: string
+                    creditNoteId:
+                      description: |-
+                        CreditNoteID is the id, in creditNotes, of the credit note the refund
+                        was issued with. Unset for a refund made on its own, which leaves the
+                        invoice as charged: the ledger then takes the refund off what the
+                        invoice charged, as a credit note would have.
+                      maxLength: 253
+                      type: string
+                    id:
+                      description: ID is the provider's identifier for the refund.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    paymentId:
+                      description: |-
+                        PaymentID is the id, in payments, of the payment it returns money
+                        from. Unset for a refund made outside the provider.
+                      maxLength: 253
+                      type: string
+                    reason:
+                      description: Reason is why the money was returned.
+                      enum:
+                      - Duplicate
+                      - Fraudulent
+                      - OrderChange
+                      - ProductUnsatisfactory
+                      - RequestedByCustomer
+                      - Other
+                      type: string
+                    status:
+                      description: Status is Succeeded, Pending, Failed or Canceled.
+                      enum:
+                      - Succeeded
+                      - Pending
+                      - Failed
+                      - Canceled
+                      type: string
+                    time:
+                      description: Time is when the refund reached its status.
+                      format: date-time
+                      type: string
+                  required:
+                  - amount
+                  - id
+                  - status
+                  - time
+                  type: object
+                maxItems: 50
+                type: array
+                x-kubernetes-list-map-keys:
+                - id
+                x-kubernetes-list-type: map
+              startingBalance:
+                description: |-
+                  StartingBalance is the account's balance the provider carried onto
+                  the invoice, as a decimal string: positive for what the customer
+                  already owed, negative for credit. Unset when there was none.
+                pattern: ^-?[0-9]+(\.[0-9]+)?$
+                type: string
+              subtotal:
+                description: |-
+                  Subtotal is the sum of the lines before discounts and tax, as a
+                  decimal string.
+                pattern: ^-?[0-9]+(\.[0-9]+)?$
+                type: string
+              tax:
+                description: |-
+                  Tax is the tax charged on the invoice, as a decimal string: total is
+                  subtotal, less discount, plus tax. Unset when the provider didn't
+                  work out tax. Taxes breaks it down.
+                pattern: ^-?[0-9]+(\.[0-9]+)?$
+                type: string
+              taxes:
+                description: |-
+                  Taxes break tax down by what was charged and where. An entry with a
+                  zero amount says why nothing was charged.
+                items:
+                  description: 'InvoiceTax is one tax on an invoice: what was charged,
+                    where, and why.'
+                  properties:
+                    amount:
+                      description: Amount is the tax, as a decimal string.
+                      pattern: ^-?[0-9]+(\.[0-9]+)?$
+                      type: string
+                    country:
+                      description: Country is the jurisdiction's ISO 3166-1 alpha-2
+                        country code.
+                      pattern: ^[A-Z]{2}$
+                      type: string
+                    jurisdiction:
+                      description: |-
+                        Jurisdiction is where the tax is charged, as the invoice shows it,
+                        such as "California" or "United Kingdom".
+                      maxLength: 128
+                      type: string
+                    name:
+                      description: |-
+                        Name is what the invoice calls the tax, such as "Sales Tax" or
+                        "VAT".
+                      maxLength: 128
+                      type: string
+                    rate:
+                      description: |-
+                        Rate is the percentage charged, as a decimal string (e.g. "8.25").
+                        Unset when no rate applied.
+                      pattern: ^[0-9]+(\.[0-9]+)?$
+                      type: string
+                    reason:
+                      description: Reason is why the amount is what it is.
+                      enum:
+                      - Taxed
+                      - ReducedRate
+                      - ZeroRated
+                      - ReverseCharge
+                      - CustomerExempt
+                      - ProductExempt
+                      - NotCollecting
+                      - NotSubjectToTax
+                      - Unknown
+                      type: string
+                    state:
+                      description: |-
+                        State is the jurisdiction's ISO 3166-2 subdivision code, without the
+                        country, such as "CA".
+                      maxLength: 8
+                      type: string
+                    taxableAmount:
+                      description: TaxableAmount is what the rate was applied to,
+                        as a decimal string.
+                      pattern: ^-?[0-9]+(\.[0-9]+)?$
+                      type: string
+                  required:
+                  - amount
+                  type: object
+                maxItems: 50
+                type: array
+                x-kubernetes-list-type: atomic
               total:
                 description: |-
                   Total is the invoice total as computed by the provider, expressed
                   as a decimal string (e.g. "482.19").
                 pattern: ^-?[0-9]+(\.[0-9]+)?$
+                type: string
+              voidReason:
+                description: |-
+                  VoidReason says why a Void invoice is no longer collectible: Voided
+                  for one that was cancelled, Uncollectible for one written off as bad
+                  debt.
+                enum:
+                - Voided
+                - Uncollectible
+                type: string
+              voidedAt:
+                description: |-
+                  VoidedAt is when the invoice was voided or written off. Set with
+                  voidReason, on an invoice whose phase is Void.
+                format: date-time
                 type: string
             type: object
         type: object

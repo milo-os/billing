@@ -126,8 +126,26 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.InvoiceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceArrangementTerms"):
 		return &apiv1alpha1.InvoiceArrangementTermsApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceChargeRef"):
+		return &apiv1alpha1.InvoiceChargeRefApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceCreditNote"):
+		return &apiv1alpha1.InvoiceCreditNoteApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDispute"):
+		return &apiv1alpha1.InvoiceDisputeApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceLine"):
+		return &apiv1alpha1.InvoiceLineApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceLineSource"):
+		return &apiv1alpha1.InvoiceLineSourceApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoicePayment"):
+		return &apiv1alpha1.InvoicePaymentApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoicePaymentMethod"):
+		return &apiv1alpha1.InvoicePaymentMethodApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoicePaymentMethodRef"):
+		return &apiv1alpha1.InvoicePaymentMethodRefApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoicePeriod"):
 		return &apiv1alpha1.InvoicePeriodApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRefund"):
+		return &apiv1alpha1.InvoiceRefundApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRequest"):
 		return &apiv1alpha1.InvoiceRequestApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRequestContractDraft"):
@@ -146,6 +164,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.InvoiceSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceStatus"):
 		return &apiv1alpha1.InvoiceStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceTax"):
+		return &apiv1alpha1.InvoiceTaxApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("LatestInvoiceRef"):
 		return &apiv1alpha1.LatestInvoiceRefApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("MeterBilling"):
