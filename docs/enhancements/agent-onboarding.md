@@ -143,17 +143,22 @@ each Organization:
 4. Create the account named after the organization (below), with
    `spec.contactInfo` copied from the Organization's `spec.contactInfo`
    (email, name, business name and address map one to one) and
-   `defaultForNewProjects: true`, leaving everything else to the usual
-   defaults. Annotate it `billing.miloapis.com/auto-created=true`.
+   `defaultForNewProjects: true`, in US dollars, leaving everything else
+   to the usual defaults. Annotate it `billing.miloapis.com/auto-created=true`,
+   and give it the organization's display name.
 5. On failure, return the error so the controller backs off and retries.
-   Milo reports the organization as `BillingAccountMissing` meanwhile.
+   Milo reports the organization as `BillingAccountMissing` meanwhile. The
+   exception is billing refusing the contact details themselves (an email
+   address it won't accept, say): retrying can't fix that, so the
+   controller logs it and tries again when the organization changes.
 
 Contact details are copied once. Later changes go on the billing account,
 as they do today.
 
-A dry-run mode logs the organizations the controller would create an
-account for and creates nothing, so operators can see the effect before
-turning it on.
+The operator config's `organizationBillingAccounts` turns it `Off` (the
+default), `On`, or `DryRun`, which logs the organizations the controller
+would create an account for and creates nothing, so operators can see the
+effect before turning it on.
 
 ### The account's name
 
