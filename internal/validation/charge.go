@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
@@ -530,28 +529,12 @@ func ValidateChargeDelete(ctx context.Context, c client.Reader, charge *billingv
 	if !invoiced && !ChargeOnInvoice(charge) {
 		return nil
 	}
-	if c != nil && charge.Namespace != "" {
-		var ns corev1.Namespace
-		if err := c.Get(ctx, client.ObjectKey{Name: charge.Namespace}, &ns); err == nil && !ns.DeletionTimestamp.IsZero() {
-			return nil
+	if c != nil {
+		torn, err := DeletedWithParent(ctx, c, charge, charge.Spec.BillingAccountRef.Name)
+		if err != nil {
+			return field.ErrorList{field.InternalError(field.NewPath("metadata"), err)}
 		}
-	}
-	if c != nil && charge.Spec.BillingAccountRef.Name != "" {
-		var account billingv1alpha1.BillingAccount
-		key := client.ObjectKey{Namespace: charge.Namespace, Name: charge.Spec.BillingAccountRef.Name}
-		if err := c.Get(ctx, key, &account); err != nil {
-			if apierrors.IsNotFound(err) {
-				return nil
-			}
-			return field.ErrorList{field.InternalError(field.NewPath("spec", "billingAccountRef", "name"),
-				fmt.Errorf("reading billing account: %w", err))}
-		}
-		for _, ref := range charge.GetOwnerReferences() {
-			if ref.Kind == "BillingAccount" && ref.UID != "" && ref.UID != account.UID {
-				return nil
-			}
-		}
-		if !account.DeletionTimestamp.IsZero() {
+		if torn {
 			return nil
 		}
 	}
