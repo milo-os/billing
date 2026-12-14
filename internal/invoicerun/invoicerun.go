@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package invoicerun works out what an account's invoice bills on an
-// invoice date: every service period due and not yet billed, every usage
-// period priced again, less everything already billed for each.
+// invoice date: every service period due and the usage period just ended,
+// less everything already billed for each.
 //
 // It's plain date and money logic, with no clock, API calls or provider:
 // the caller passes in the date, the account's services, its usage priced
@@ -46,22 +46,19 @@ const (
 	KindStub Kind = "Stub"
 	// KindOnce is a one-time fee.
 	KindOnce Kind = "Once"
-	// KindChange is the difference a change to a service makes to a period
-	// already billed.
+	// KindChange is the difference a later change makes to a period
+	// already billed, such as terms corrected back to before it.
 	KindChange Kind = "Change"
 	// KindEnded gives back a period billed in advance that the service
 	// ended before.
 	KindEnded Kind = "Ended"
 	// KindUsage is a usage period's usage.
 	KindUsage Kind = "Usage"
-	// KindUsageCorrection is the difference late usage makes to a usage
-	// period already billed.
+	// KindUsageCorrection is the difference to a usage period already
+	// billed, when a run for the same date is repeated with usage that
+	// changed before the invoice was frozen.
 	KindUsageCorrection Kind = "UsageCorrection"
 )
-
-// LateUsageWindow is how long after a usage period ends its usage can
-// still change: the usage pipeline accepts events up to 30 days late.
-const LateUsageWindow = 30 * 24 * time.Hour
 
 // Period is a span of time: from Start, up to but not including End.
 type Period struct {
@@ -102,7 +99,8 @@ type Service struct {
 	// the stub runs to the first invoice date on or after BillingStartsAt.
 	AlignToInvoiceDate bool
 	// Terms is what the service charges over time, oldest first. The first
-	// applies from the start.
+	// applies from the start, and each change from the first period that
+	// starts on or after it.
 	Terms []Terms
 }
 

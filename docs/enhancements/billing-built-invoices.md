@@ -198,21 +198,16 @@ charge a stub at the daily rate:
   service is charged a stub up to the account's invoice date and renews with
   the account from then on.
 
-**Changing a service.** Staff change a service's quantity or amount from a
-date, by publishing a new Offer version that keeps the line's key. Moving a
-service to another location isn't a change: it ends the line and starts a
-new one. For the period the change falls in:
+**Adding to an account.** More of something is a new service with its own
+start date, not a change to an existing one. A customer with two racks who
+takes a third on the 10th gets a third rack service starting on the 10th,
+billed and renewed on its own dates. Nothing is prorated, and the first two
+racks are untouched. Taking something away is ending a service, below.
 
-| Change | Period not billed yet (in arrears) | Period already billed (in advance) |
-|---|---|---|
-| Increase (2 racks to 3, or a higher amount) | Split at the change: each part at its own values, at the daily rate | The difference, from the change to the end of the period at the daily rate, on the next invoice |
-| Decrease (3 racks to 2, or a lower amount) | Split at the change: each part at its own values, at the daily rate | Nothing back. The decrease applies from the next renewal, as an ending service gets no partial refund |
-
-So an extra rack added on the 10th of a period billed in advance on the 1st
-is billed for the 10th to the end of that period on the next invoice, then
-at three racks from the next renewal. It's never free, and it's never billed
-twice. A decrease never refunds part of a period already billed. Staff can
-add a credit line when that's been agreed.
+**Changing a service.** A change to a service's quantity or amount takes
+effect from its next renewal, never part way through a period, by
+publishing a new Offer version that keeps the line's key. Moving a service
+to another location isn't a change: it ends the line and starts a new one.
 
 **Ending a service.** Notice before the next renewal date ends the service at
 the end of its paid period, with no partial refund. Usage up to the end
@@ -257,8 +252,9 @@ An invoice holds:
    hasn't been billed.
 5. **One-time fees** from the Offer, and [staff
    lines](#one-time-fees-and-staff-lines).
-6. **Credits** for periods already invoiced that a cancellation gave back,
-   and [credit grants](#credits).
+6. **Credits** for periods already invoiced that a cancellation gave back.
+   [Credit grants](#credits) aren't lines: they're applied to the total,
+   tax included, like a payment.
 
 Each line records where it came from: a service, usage, a credit, or staff.
 Billing rebuilds its own lines whenever it updates a draft. It never changes
@@ -289,21 +285,21 @@ account invoice, because it's already billed.
 
 **Never twice, never skipped.** Every line billing writes names what it bills
 for: a service and one of its periods, or a usage price and a usage period.
-A period can end up on more than one invoice, when a service changes
-mid-period or late usage arrives. So the rule is about amounts, not
+A period can be billed on one invoice and looked at again by the next run,
+when staff invoiced it straight away, when a service ended after it was
+billed, or when a run is repeated. So the rule is about amounts, not
 invoices:
 
 > For each service period and each usage period, a run bills what's owed
 > for it, minus everything already billed for it on invoices that aren't
 > voided, earlier corrections included.
 
-What's owed for a service period follows [Changing a
-service](#services), and is never less than what was billed in advance,
-with one exception: a period that hadn't started when its service
-[ended](#services) owes nothing, so everything billed for it comes back as
-a credit.
-What's owed for a usage period is its usage priced again in full. A
-difference of zero bills nothing, so a repeated run bills nothing new.
+What's owed for a service period is its amount at the terms in force when
+it starts, and is never less than what was billed in advance, with one
+exception: a period that hadn't started when its service [ended](#services)
+owes nothing, so everything billed for it comes back as a credit.
+What's owed for a usage period is its usage priced in full. A difference of
+zero bills nothing, so a repeated run bills nothing new.
 
 Each account invoice is also named after its account and date. A run that's
 repeated, interrupted or retried finds the invoice it already made. Once an
@@ -328,29 +324,10 @@ Offer's own prices, the way it prices spend for the portals today.
 - **Complete days only.** The run waits until the usage pipeline reports
   every day in the period complete, up to a configured limit, and then holds
   the invoice instead of sending it short.
-- **Late usage.** The pipeline accepts late events for 30 days. Each run
-  prices every earlier usage period inside that window again, in full, for
-  each usage price. A period stays in the window until the first run after
-  its 30 days are up, so events that arrive after the run before that are
-  still billed: January's usage, open until 3 March, is priced on 1 February,
-  1 March and 1 April. It bills the repriced amount minus everything already
-  invoiced for that price and period, on every invoice and earlier
-  correction, as a line for the earlier period. A period is repriced on
-  more than one run, and a correction is never billed twice: the second run
-  subtracts the first correction too. An example:
-
-  | Run | Repriced December usage | Already billed for December | Line |
-  |---|---|---|---|
-  | 1 Jan | $100.00 | $0.00 | $100.00 for December |
-  | 1 Feb | $112.00 (late events) | $100.00 | $12.00 for December |
-  | 1 Feb, run again | $112.00 | $112.00 | none |
-  | 1 Mar | not repriced: December is outside the 30-day window | | |
-
-  When a corrected total comes out lower, the same rule gives a negative
-  difference, and the next invoice credits it as a line for the earlier
-  period. A credit never takes a period below zero. The usage change check
-  in [Review Holds](#review-holds) holds an invoice whose correction is
-  large, either way, for staff to look at first.
+- **Billed once.** Usage is metered and billed in arrears, once, on the
+  invoice for its period. Once that invoice is frozen, the period's usage is
+  never priced again. If usage has to be adjusted afterwards, because of a
+  system issue, staff apply a service credit as a manual adjustment.
 
 ### Child Services
 
@@ -413,7 +390,7 @@ the exceptions.
 
 | Check | Holds when |
 |---|---|
-| Usage change | Usage for a meter changed by more than a set share from the previous period, or a late usage correction for an earlier period is over a set amount |
+| Usage change | Usage for a meter changed by more than a set share from the previous period |
 | Physical maximum | Usage is above what the account's servers could use in the hours they ran |
 | Zero on an active server | A server is active and its usage is zero |
 | Missing days | A day in the period isn't complete in the usage pipeline |
@@ -430,16 +407,14 @@ Questions](#open-questions).
 design has OpenMeter hold the balance and apply it to invoices. With billing
 building invoices, the run applies credit itself:
 
-- Available credit comes off the invoice as a credit line, oldest grant
-  first, up to what the invoice would otherwise charge.
-- **Credit comes off before tax.** Credit grants are given by us (a signup
-  credit, a goodwill credit), so they lower the price, and tax is worked
-  out on what's left: a $100.00 invoice with $20.00 of credit is taxed on
-  $80.00. That's the usual treatment of a discount the seller pays for, and
-  the order Stripe applies its own billing credits in: discounts, then
-  credits, then tax.
+- **Credit is applied after tax, like any payment.** Account credit, a card
+  payment, a cheque received or an overpayment are all applied to an
+  invoice and its lines, and tax is just another line. Credit applies to
+  each line as far as it can, in order: an invoice with $125.00 to pay and
+  $100.00 of credit has $100.00 applied and $25.00 left outstanding.
+- Oldest grant first, up to what the invoice leaves to pay.
 - A grant limited to certain services applies only to their lines.
-- Billing serves the balance from its grants and the credit lines on
+- Billing serves the balance from its grants and what it applied to
   invoices.
 
 ### Locations and Tax
@@ -647,8 +622,8 @@ invoice OpenMeter issued for it into the matching `Invoice`, as lines with
 the source `CarriedOver`: what each line billed (a service and period, or a
 usage price and period), its quantity and its amount. It copies every
 invoice that has a service period still running or not yet started, and
-every usage period still inside the 30-day late usage window. Older
-invoices can't affect a run, so they're left as they are.
+its last usage period. Older invoices can't affect a run, so they're left
+as they are.
 
 - `CarriedOver` lines are written once, by the provider, and never sent:
   the invoice already went out.
@@ -660,8 +635,7 @@ invoices can't affect a run, so they're left as they are.
   way. One still waiting becomes a staff line.
 
 So the first run on a switched account finds OpenMeter's last periods
-already billed, and bills only what's changed since: late usage, or
-nothing.
+already billed, and bills nothing for them again.
 
 ## Testing
 
@@ -671,20 +645,17 @@ nothing.
   service now, an Offer change mid-period, a cancellation after the next
   period was invoiced, a repeated run, and staff lines kept while billing
   rebuilds a draft.
-- **Changes mid-period**, each run twice: an increase and a decrease in
-  quantity and in amount, on a period billed in advance and on one billed in
-  arrears. The increase bills its difference once. The decrease refunds
-  nothing on a period billed in advance.
+- **Changes:** a third rack added mid-period as its own service, billed on
+  its own dates; a change of quantity or amount taking effect from the next
+  renewal, in advance and in arrears; each run twice.
 - **Carrying over:** an account switched mid-period, with OpenMeter's last
-  invoice copied in. The first run bills nothing OpenMeter already billed,
-  and a late event for OpenMeter's last usage period bills only itself.
+  invoice copied in. The first run bills nothing OpenMeter already billed.
 - **Child services:** overage bills once, on the master's period, and the
   same meter never appears in the account's usage lines.
 - **Ending before an invoiced period starts:** the whole period comes back
   as a credit.
-- **Late usage over repeated runs:** the example in [Usage](#usage), with a
-  second batch of late events, run on each invoice date and run again. Each
-  correction is billed once, and nothing is repriced outside the window.
+- **Usage billed once:** a period's usage on its invoice, and never priced
+  again by a later run.
 - **The spike's comparison** kept as a staging check: usage priced by the
   priced `UsageQuery` against OpenMeter's invoices, until OpenMeter stops
   invoicing.
@@ -762,5 +733,9 @@ billing to one invoicing provider. Rejected.
   the master's period. Implementable.
 - 2026-12-12: Carrying over OpenMeter's invoices, child overage kept out
   of account usage, and the cancellation credit as an exception.
+- 2026-12-14: Finance's answers. More of something is a new service, and a
+  change applies from the next renewal, with no proration. Usage is billed
+  once, with manual credits for corrections. Credit is applied after tax,
+  like a payment.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953

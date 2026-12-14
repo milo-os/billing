@@ -189,47 +189,47 @@ func TestInvoicedNow(t *testing.T) {
 	a.expect("2027-02-01", "Service Period rack 1 Feb 2027..28 Feb 2027 100.00")
 }
 
-// An extra rack added on the 10th of a period billed in advance bills the
-// 10th to the end of the period on the next invoice, then three from the
-// next renewal. Run twice, it bills the difference once.
-func TestIncreaseInAdvance(t *testing.T) {
-	svc := monthly("rack", "2027-01-01", 2, "310")
-	svc.Terms = append(svc.Terms, Terms{From: d("2027-01-10"), Quantity: 3, UnitAmount: rat("310")})
-	a := &account{t: t, invoiceDay: 1, services: []Service{svc}}
-	a.billed = []BilledLine{{Key: "rack", Period: Period{d("2027-01-01"), d("2027-02-01")}, Amount: rat("620")}}
-	// 22 days of one rack at $10 a day.
+// A third rack taken on the 10th is a new service with its own start date:
+// billed in full from the 10th and renewing on the 10th, with nothing
+// prorated and the first two racks untouched.
+func TestThirdRackIsANewService(t *testing.T) {
+	a := &account{t: t, invoiceDay: 1, services: []Service{monthly("racks", "2027-01-01", 2, "310")}}
+	a.expect("2027-01-01", "Service Period racks 1 Jan 2027..31 Jan 2027 620.00")
+	a.services = append(a.services, monthly("rack-3", "2027-01-10", 1, "310"))
 	a.expect("2027-02-01",
-		"Service Change rack 1 Jan 2027..31 Jan 2027 220.00",
-		"Service Period rack 1 Feb 2027..28 Feb 2027 930.00")
+		"Service Period rack-3 10 Jan 2027..9 Feb 2027 310.00",
+		"Service Period rack-3 10 Feb 2027..9 Mar 2027 310.00",
+		"Service Period racks 1 Feb 2027..28 Feb 2027 620.00")
 	a.expect("2027-02-01")
 }
 
-// A decrease on a period billed in advance gives nothing back, and applies
-// from the next renewal.
-func TestDecreaseInAdvance(t *testing.T) {
-	svc := monthly("rack", "2027-01-01", 3, "310")
-	svc.Terms = append(svc.Terms, Terms{From: d("2027-01-10"), Quantity: 2, UnitAmount: rat("310")})
-	a := &account{t: t, invoiceDay: 1, services: []Service{svc}}
-	a.billed = []BilledLine{{Key: "rack", Period: Period{d("2027-01-01"), d("2027-02-01")}, Amount: rat("930")}}
-	a.expect("2027-02-01", "Service Period rack 1 Feb 2027..28 Feb 2027 620.00")
-}
-
-// In arrears, a change splits the period: each part at its own terms.
-func TestChangeInArrears(t *testing.T) {
+// A change of quantity or amount takes effect from the next renewal, never
+// part way through a period, in advance or in arrears.
+func TestChangeFromTheNextRenewal(t *testing.T) {
 	for _, tt := range []struct {
-		name, to, want string
+		name      string
+		inArrears bool
+		quantity  int64
+		want      []string
 	}{
-		{"an increase", "3", "Service Period rack 1 Jan 2027..31 Jan 2027 840.00"},
-		{"a decrease", "1", "Service Period rack 1 Jan 2027..31 Jan 2027 400.00"},
+		{"an increase, in advance", false, 3, []string{
+			"Service Period rack 1 Feb 2027..28 Feb 2027 930.00"}},
+		{"a decrease, in advance", false, 1, []string{
+			"Service Period rack 1 Feb 2027..28 Feb 2027 310.00"}},
+		{"an increase, in arrears", true, 3, []string{
+			"Service Period rack 1 Jan 2027..31 Jan 2027 620.00"}},
+		{"a decrease, in arrears", true, 1, []string{
+			"Service Period rack 1 Jan 2027..31 Jan 2027 620.00"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := monthly("rack", "2027-01-01", 2, "310")
-			svc.InArrears = true
-			q, _ := new(big.Int).SetString(tt.to, 10)
-			svc.Terms = append(svc.Terms, Terms{From: d("2027-01-10"), Quantity: q.Int64(), UnitAmount: rat("310")})
+			svc.InArrears = tt.inArrears
+			svc.Terms = append(svc.Terms, Terms{From: d("2027-01-10"), Quantity: tt.quantity, UnitAmount: rat("310")})
 			a := &account{t: t, invoiceDay: 1, services: []Service{svc}}
-			// 9 days at 2 racks, 22 at the new quantity, $10 a rack a day.
-			a.expect("2027-02-01", tt.want)
+			if !tt.inArrears {
+				a.billed = []BilledLine{{Key: "rack", Period: Period{d("2027-01-01"), d("2027-02-01")}, Amount: rat("620")}}
+			}
+			a.expect("2027-02-01", tt.want...)
 			a.expect("2027-02-01")
 		})
 	}
@@ -280,41 +280,25 @@ func usage(key, from, to, amount string) PricedUsage {
 	return PricedUsage{Key: key, Period: Period{d(from), d(to)}, Quantity: "1", AmountBeforeDiscounts: rat(amount), Discount: new(big.Rat)}
 }
 
-// The design doc's late usage example: December is priced again on each
-// run while late events can still arrive, and each correction is billed
-// once.
-func TestLateUsage(t *testing.T) {
+// Usage is billed once, on the invoice for its period, and a repeated run
+// bills nothing new.
+func TestUsageBilledOnce(t *testing.T) {
 	a := &account{t: t, invoiceDay: 1}
 	a.expectWithUsage("2027-01-01", []PricedUsage{usage("cpu", "2026-12-01", "2027-01-01", "100")},
 		"Usage Usage cpu 1 Dec 2026..31 Dec 2026 100.00")
-	a.expectWithUsage("2027-02-01", []PricedUsage{
-		usage("cpu", "2026-12-01", "2027-01-01", "112"),
-		usage("cpu", "2027-01-01", "2027-02-01", "90"),
-	},
-		"Usage UsageCorrection cpu 1 Dec 2026..31 Dec 2026 12.00",
+	a.expectWithUsage("2027-01-01", []PricedUsage{usage("cpu", "2026-12-01", "2027-01-01", "100")})
+	a.expectWithUsage("2027-02-01", []PricedUsage{usage("cpu", "2027-01-01", "2027-02-01", "90")},
 		"Usage Usage cpu 1 Jan 2027..31 Jan 2027 90.00")
-	// Run again: nothing new.
-	a.expectWithUsage("2027-02-01", []PricedUsage{
-		usage("cpu", "2026-12-01", "2027-01-01", "112"),
-		usage("cpu", "2027-01-01", "2027-02-01", "90"),
-	})
-	// Late usage that comes in lower is credited, for its period.
-	a.expectWithUsage("2027-03-01", []PricedUsage{
-		usage("cpu", "2027-01-01", "2027-02-01", "85"),
-		usage("cpu", "2027-02-01", "2027-03-01", "70"),
-	},
-		"Usage Usage cpu 1 Feb 2027..28 Feb 2027 70.00",
-		"Credit UsageCorrection cpu 1 Jan 2027..31 Jan 2027 -5.00")
 }
 
-// A price that had usage billed and has none when priced again is credited
-// in full, and no further.
+// A run repeated before its invoice is frozen, after usage it billed has
+// gone, credits it.
 func TestUsageGone(t *testing.T) {
 	a := &account{t: t, invoiceDay: 1}
 	a.expectWithUsage("2027-01-01", []PricedUsage{usage("cpu", "2026-12-01", "2027-01-01", "40")},
 		"Usage Usage cpu 1 Dec 2026..31 Dec 2026 40.00")
-	periods := []Period{{d("2026-12-01"), d("2027-01-01")}, {d("2027-01-01"), d("2027-02-01")}}
-	lines, err := Lines(Input{Date: d("2027-02-01"), InvoiceDay: 1, UsagePeriods: periods, Billed: a.billed})
+	periods := []Period{{d("2026-12-01"), d("2027-01-01")}}
+	lines, err := Lines(Input{Date: d("2027-01-01"), InvoiceDay: 1, UsagePeriods: periods, Billed: a.billed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,14 +314,7 @@ func TestUsagePeriods(t *testing.T) {
 	}{
 		{"the first invoice", "2026-12-15", "2026-12-15", nil},
 		{"usage from mid-period", "2027-01-15", "2026-12-20", []string{"2026-12-20/2027-01-15"}},
-		{"a month still open to late usage", "2027-02-01", "2026-01-01",
-			[]string{"2026-12-01/2027-01-01", "2027-01-01/2027-02-01"}},
-		// January ended on 1 February, and late events for it can arrive
-		// until 3 March, after the 1 March run, so 1 April prices it again.
-		{"January's last late events", "2027-04-01", "2026-01-01",
-			[]string{"2027-01-01/2027-02-01", "2027-02-01/2027-03-01", "2027-03-01/2027-04-01"}},
-		{"January open past the 1 March run", "2027-03-01", "2026-01-01",
-			[]string{"2027-01-01/2027-02-01", "2027-02-01/2027-03-01"}},
+		{"only the period just ended", "2027-03-01", "2026-01-01", []string{"2027-02-01/2027-03-01"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

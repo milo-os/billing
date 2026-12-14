@@ -7,31 +7,24 @@ import (
 	"time"
 )
 
-// UsagePeriods returns the usage periods a run on date prices, oldest
-// first: the one ending on date, and every earlier one still open to late
-// usage. A period is open while late events for it could have arrived
-// since the last invoice date: until LateUsageWindow after it ends.
-// Nothing before usageStartsAt, where billing's usage starts, is priced.
+// UsagePeriods returns the usage periods a run on date prices: the one
+// ending on date, from the invoice date before it, or from usageStartsAt,
+// where billing's usage starts, when that's later. Usage is billed once,
+// in arrears: an earlier period is never priced again.
 func UsagePeriods(date, usageStartsAt time.Time) []Period {
 	date = date.UTC()
-	previous := date.AddDate(0, -1, 0)
-	var out []Period
-	for end := date; end.After(usageStartsAt); end = end.AddDate(0, -1, 0) {
-		if end.Before(date) && !end.Add(LateUsageWindow).After(previous) {
-			break
-		}
-		start := end.AddDate(0, -1, 0)
-		if start.Before(usageStartsAt) {
-			start = usageStartsAt
-		}
-		out = append([]Period{{start, end}}, out...)
+	if !date.After(usageStartsAt) {
+		return nil
 	}
-	return out
+	start := date.AddDate(0, -1, 0)
+	if start.Before(usageStartsAt) {
+		start = usageStartsAt
+	}
+	return []Period{{start, date}}
 }
 
-// usageLines bills each usage price's repriced usage for each period less
-// what's been billed for it. A lower total is credited, which never takes
-// a period below zero: the repriced usage never is.
+// usageLines bills each usage price's usage for each period less what's
+// been billed for it, so a repeated run bills nothing new.
 func usageLines(usage []PricedUsage, periods []Period, billed ledger) []Line {
 	// A price that had usage billed for a period and has none now owes
 	// nothing for it: the usage provider leaves prices without usage out.
