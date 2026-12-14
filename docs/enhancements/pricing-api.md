@@ -304,11 +304,14 @@ Amounts are given the way usage and spend already are:
   account's currency. An estimate is in the currency of the prices it used,
   and never adds amounts in two currencies together.
 - **Exact amounts.** For programs, a rate or an amount is a decimal written
-  as text ("0.000014", "20060.40"), never a floating-point number, with the
-  display form ("$20,060.40") beside it.
-- **Rounding.** A rate is never rounded. An estimate works each line out
-  exactly, rounds it to the cent, half up, and adds up the rounded lines, so
-  the lines always come to the total.
+  as text ("0.000014", "19590.00"), never a floating-point number, with the
+  display form ("$19,590.00") beside it.
+- **Rounding.** A rate is never rounded. An estimate prices usage the way
+  an invoice line does: each tier is worked out exactly and rounded to the
+  currency's smallest unit (the cent, for US dollars), half away from zero,
+  and a percentage discount is taken off each tier as that percentage of its
+  rounded amount, rounded the same way. A line is the sum of its tiers and
+  the total the sum of its lines, so everything adds up.
 
 ### datumctl
 
@@ -432,17 +435,17 @@ Estimate for one month at public prices in USD
 
 ITEM          USAGE         RATE            AMOUNT
 Egress data   200 GB        Free            $0.00
-              10,040 GB     $0.05 per GB    $502.00
-              143,360 GB    $0.04 per GB    $5,734.40
-              460,800 GB    $0.03 per GB    $13,824.00
+              9,800 GB      $0.05 per GB    $490.00
+              140 TB        $0.04 per GB    $5,600.00
+              450 TB        $0.03 per GB    $13,500.00
 
-Total before discounts:   $20,060.40
+Total before discounts:   $19,590.00
 
 Egress above 500 TB a month: contact us for volume pricing.
 ```
 
 The total is complete, because the Offer prices all 600 TB. (A TB is
-1,024 GB, as on the bill.) The last line is the page's note, passed on.
+1,000 GB, as in the price tables; a TiB is 1,024 GiB.) The last line is the page's note, passed on.
 Moving the "Contact us" amount, or removing it, changes that line and
 nothing above it.
 
@@ -509,8 +512,6 @@ Each step is useful without the next.
 
 - **Nearing a "Contact us" amount.** Should staff be told when an account is
   on course to pass one, so we can talk to them about a rate?
-- **Rounding.** Does an invoice round each line the way an estimate does?
-  If not, say by how much the two can differ.
 - **How long are revisions kept?** Long enough to undo a mistake noticed
   late. 90 days is a starting point.
 - **Galactic VPC egress.** When it's measured, is it billed at the same
@@ -520,6 +521,20 @@ Each step is useful without the next.
 ## Implementation History
 
 - 2026-12-01: Enhancement drafted.
+- 2026-12-11: Estimates (step 4). The rounding question is answered: invoices
+  are priced by OpenMeter's rating engine, which rounds each tier and takes
+  the discount per tier, and estimates do the same, so for the same usage in
+  one billing period, measured in each price's unit, the amounts agree. An
+  invoice differs when usage does, since allowances and tiers count all of
+  the account's usage, and when it splits a period's usage into more than
+  one line, each line rounded on its own (up to half a cent per tier per
+  line). An account's estimate uses the account's own prices, every one in
+  full. An estimate at public prices uses the prices the public price list
+  publishes: those its items show and its hidden prices. A price billed but
+  not yet on the list, or a rate no item shows, is listed as unpriced with
+  why, never guessed; staff are already alerted while the list is
+  incomplete. Fixed fees are counted only when asked for. datumctl's tables
+  differ in layout from the sketches above; their figures are the same.
 
 ## References
 

@@ -59,7 +59,11 @@ type PublicPriceSection struct {
 // PublicPriceItem is one item on the pricing page, or one hidden price.
 type PublicPriceItem struct {
 	// Name is the item's title, or a hidden price's display name.
-	Name        string `json:"name"`
+	Name string `json:"name"`
+	// Item is the item's key on the price list, e.g. "egress": what
+	// datumctl billing estimate and estimate_cost take to name its usage.
+	// Empty for a hidden price, which is named by its meter.
+	Item        string `json:"item,omitempty"`
 	Description string `json:"description,omitempty"`
 	Badge       string `json:"badge,omitempty"`
 	// Kind is Priced, Announced or Free; empty for a hidden price.
@@ -154,6 +158,7 @@ func SummarizePublicPrices(pl *billingv1alpha1.PriceList, filter PriceFilter) Pu
 func publicItem(item billingv1alpha1.PriceListItemStatus) PublicPriceItem {
 	p := PublicPriceItem{
 		Name:          item.Title,
+		Item:          item.Name,
 		Description:   item.Description,
 		Badge:         item.Badge,
 		Kind:          string(item.Kind),
