@@ -145,15 +145,15 @@ Dedicated server   $2,400 / month (2 × $1,200)   10% off: $2,160 / month   In a
 $ datumctl billing prices
 Prices for billing account acme-main (Acme), before discounts and taxes
 
-SERVICE      NAME               PRICE                                            DISCOUNT
-Contract     Dedicated server   $2,400 / month (2 × $1,200), billed in advance   10% off: $2,160 / month
-Compute      Compute vCPU       $0.0504 per vCPU per hour                        —
-Networking   ALB Egress         0 – 200 GB: Free                                 20% off
-                                200 GB+: $0.05 per GB
+SERVICE      NAME               PRICE                                            STANDARD                DISCOUNT
+Contract     Dedicated server   $2,400 / month (2 × $1,200), billed in advance   —                       10% off: $2,160 / month
+Compute      Compute vCPU       $0.036 per vCPU per hour                         —                       —
+Networking   ALB Egress         0 – 100 GB: Free                                 0 – 100 GB: Free        20% off
+                                100 GB+: $0.08 per GB                            100 GB+: $0.10 per GB
 
 Discounts on 2 of the account's 3 prices.
 
-Your prices are the standard prices.
+STANDARD is the public price for the same item, shown where it differs from yours.
 ```
 
 ```text
@@ -172,25 +172,25 @@ Above 100 TB a month: contact us for volume pricing.
 ```
 
 ```text
-$ datumctl billing estimate --usage 'egress=800GB' --usage 'vcpu=4380h'
+$ datumctl billing estimate --usage 'transfer=800GB' --usage 'cpu=4380h'
 Estimate for one month at the prices of billing account acme-main (Acme), in USD
 
-ITEM          USAGE                                        RATE                                                          STANDARD            AMOUNT
-Egress data   200 GB                                       Free                                                          From $0.03 per GB   $0.00
-              600 GB                                       $0.05 per GB                                                                      $30.00
-              800 GB                                       line total                                                                        $30.00
-                                                           less 20% discount                                                                 -$6.00
-                                                           at the standard price                                                             $30.00
-vCPU          15,768,000 vCPU-seconds (4,380 vCPU-hours)   $0.00001400 per vCPU per second ($0.0504 per vCPU per hour)   —                   $220.75
+ITEM            USAGE                                        RATE                                                         STANDARD            AMOUNT
+Data transfer   100 GB                                       Free                                                         From $0.10 per GB   $0.00
+                700 GB                                       $0.08 per GB                                                                     $56.00
+                800 GB                                       line total                                                                       $56.00
+                                                             less 20% discount                                                                -$11.20
+                                                             at the standard price                                                            $70.00
+CPU             15,768,000 vCPU-seconds (4,380 vCPU-hours)   $0.00001000 per vCPU per second ($0.036 per vCPU per hour)   —                   $157.68
 
-Total before discounts:  $250.75
-Discounts:               -$6.00
-Total after discounts:   $244.75
+Total before discounts:  $213.68
+Discounts:               -$11.20
+Total after discounts:   $202.48
 ```
 
-Name usage by its price list item (`egress`), its meter, or its price's name,
-in the price's unit. Data units work at 1,024 a step (a TB is 1,024 GB, as on
-the bill). For a price over time, a time unit means the thing times hours:
+Name usage by its price list item (`transfer`), its meter, or its price's name,
+in the price's unit. Data units work as the price tables count them: a TB is
+1,000 GB and a TiB 1,024 GiB. For a price over time, a time unit means the thing times hours:
 `4380h` of a per-second vCPU price is 4,380 vCPU-hours, six vCPUs for a
 730-hour month. K, M, B and T, in capitals, work for counts (`50M`); a
 lower-case `m` is refused, since it could be minutes or months, and so are
@@ -207,17 +207,16 @@ never a total, and lists what it couldn't price. `--public` estimates at
 Datum's public prices:
 
 ```text
-$ datumctl billing estimate --usage 'egress=600TB' --public
+$ datumctl billing estimate --usage 'transfer=5TB' --usage 'cpu=4380h' --public
 Estimate for one month at public prices, in USD
 
-ITEM          USAGE        RATE           AMOUNT
-Egress data   200 GB       Free           $0.00
-              10,040 GB    $0.05 per GB   $502.00
-              140 TB       $0.04 per GB   $5,734.40
-              450 TB       $0.03 per GB   $13,824.00
-              600 TB       line total     $20,060.40
+ITEM            USAGE                                        RATE                                                         AMOUNT
+Data transfer   100 GB                                       Free                                                         $0.00
+                4,900 GB                                     $0.10 per GB                                                 $490.00
+                5 TB                                         line total                                                   $490.00
+CPU             15,768,000 vCPU-seconds (4,380 vCPU-hours)   $0.00001000 per vCPU per second ($0.036 per vCPU per hour)   $157.68
 
-Total before discounts:  $20,060.40
+Total before discounts:  $647.68
 ```
 
 ```text
