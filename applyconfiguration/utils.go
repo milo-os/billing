@@ -184,6 +184,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.MonitoredResourceTypeStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("Offer"):
 		return &apiv1alpha1.OfferApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("OfferPeriod"):
+		return &apiv1alpha1.OfferPeriodApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("OfferReference"):
 		return &apiv1alpha1.OfferReferenceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("OfferSignupCredit"):

@@ -251,6 +251,42 @@ type BillingEntitlementStatus struct {
 	// +listType=map
 	// +listMapKey=key
 	Services []ServiceBillingStatus `json:"services,omitempty"`
+
+	// Offers is every Offer the account has been on, oldest first, and when
+	// each started applying. Billing adds one whenever offerRef changes.
+	// The invoice run reads it for each service's terms over time: a line
+	// whose key is on a later Offer is the same service, and a line dropped
+	// from a later Offer has ended.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=500
+	// +listType=atomic
+	Offers []OfferPeriod `json:"offers,omitempty"`
+}
+
+// OfferPeriod is an Offer an account was on, from when it started
+// applying.
+type OfferPeriod struct {
+	// Name of the Offer.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+
+	// From is when the Offer started applying to the account. It can be
+	// before MadeAt, for a contract that starts in the past.
+	//
+	// +kubebuilder:validation:Required
+	From metav1.Time `json:"from"`
+
+	// MadeAt is when offerRef changed to the Offer. A change to a service
+	// takes effect from its first renewal on or after both From and
+	// MadeAt, so a backdated change never reaches a period that had
+	// already started.
+	//
+	// +kubebuilder:validation:Optional
+	MadeAt *metav1.Time `json:"madeAt,omitempty"`
 }
 
 // ServiceBillingStatus is where billing has got to with one service.

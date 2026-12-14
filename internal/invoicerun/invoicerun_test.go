@@ -62,6 +62,21 @@ type account struct {
 	billed     []BilledLine
 }
 
+// runQuiet runs date, keeps what it billed, and returns its lines.
+func (a *account) runQuiet(date string) []string {
+	a.t.Helper()
+	lines, err := Lines(Input{Date: d(date), InvoiceDay: a.invoiceDay, Services: a.services, Billed: a.billed})
+	if err != nil {
+		a.t.Fatalf("run %s: %v", date, err)
+	}
+	var out []string
+	for _, l := range lines {
+		out = append(out, show(l))
+		a.billed = append(a.billed, BilledLine{Key: l.Key, Period: l.Period, Amount: l.Amount, Discount: l.Discount})
+	}
+	return out
+}
+
 // expect runs date and checks its lines.
 func (a *account) expect(date string, want ...string) {
 	a.t.Helper()
