@@ -330,7 +330,10 @@ Offer's own prices, the way it prices spend for the portals today.
   the invoice instead of sending it short.
 - **Late usage.** The pipeline accepts late events for 30 days. Each run
   prices every earlier usage period inside that window again, in full, for
-  each usage price. It bills the repriced amount minus everything already
+  each usage price. A period stays in the window until the first run after
+  its 30 days are up, so events that arrive after the run before that are
+  still billed: January's usage, open until 3 March, is priced on 1 February,
+  1 March and 1 April. It bills the repriced amount minus everything already
   invoiced for that price and period, on every invoice and earlier
   correction, as a line for the earlier period. A period is repriced on
   more than one run, and a correction is never billed twice: the second run
