@@ -16,6 +16,7 @@ spec:
     - patch
     - delete
     - watch
+    - writeBillingLines
   subresources:
     - name: status
       permissions:
