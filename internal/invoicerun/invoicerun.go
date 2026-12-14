@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package invoicerun works out what an account's invoice bills on an
-// invoice date: every service period due and the usage period just ended,
-// less everything already billed for each.
+// invoice date: every service period due, the usage period just ended and
+// usage that arrived late for earlier ones, less everything already billed
+// for each.
 //
 // It's plain date and money logic, with no clock, API calls or provider:
 // the caller passes in the date, the account's services, its usage priced
@@ -54,11 +55,14 @@ const (
 	KindEnded Kind = "Ended"
 	// KindUsage is a usage period's usage.
 	KindUsage Kind = "Usage"
-	// KindUsageCorrection is the difference to a usage period already
-	// billed, when a run for the same date is repeated with usage that
-	// changed before the invoice was frozen.
-	KindUsageCorrection Kind = "UsageCorrection"
+	// KindLateUsage is usage that arrived after its period was invoiced,
+	// billed on the next invoice for its own period.
+	KindLateUsage Kind = "LateUsage"
 )
+
+// LateUsageWindow is how long after a usage period ends its usage can
+// still arrive: the usage pipeline accepts events up to 30 days late.
+const LateUsageWindow = 30 * 24 * time.Hour
 
 // Period is a span of time: from Start, up to but not including End.
 type Period struct {
@@ -168,10 +172,8 @@ type Input struct {
 	// InvoiceDay is the account's invoice day, 1 to 28.
 	InvoiceDay int
 	Services   []Service
-	// UsagePeriods are the usage periods the run prices, from
-	// UsagePeriods, and Usage the usage priced for them.
-	UsagePeriods []Period
-	Usage        []PricedUsage
+	// Usage is the usage priced for every period UsagePeriods returns.
+	Usage []PricedUsage
 	// Billed is every line already billed on invoices that aren't voided.
 	Billed []BilledLine
 }
@@ -202,7 +204,7 @@ func Lines(in Input) ([]Line, error) {
 		}
 		lines = append(lines, got...)
 	}
-	lines = append(lines, usageLines(in.Usage, in.UsagePeriods, billed)...)
+	lines = append(lines, usageLines(in.Usage, billed)...)
 
 	order := map[Source]int{SourceService: 0, SourceUsage: 1, SourceCredit: 2}
 	slices.SortStableFunc(lines, func(a, b Line) int {

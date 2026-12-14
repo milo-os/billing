@@ -70,8 +70,7 @@ func (a *account) expect(date string, want ...string) {
 
 func (a *account) expectWithUsage(date string, usage []PricedUsage, want ...string) {
 	a.t.Helper()
-	lines, err := Lines(Input{Date: d(date), InvoiceDay: a.invoiceDay, Services: a.services, Usage: usage,
-		UsagePeriods: periodsOf(usage), Billed: a.billed})
+	lines, err := Lines(Input{Date: d(date), InvoiceDay: a.invoiceDay, Services: a.services, Usage: usage, Billed: a.billed})
 	if err != nil {
 		a.t.Fatalf("run %s: %v", date, err)
 	}
@@ -79,25 +78,13 @@ func (a *account) expectWithUsage(date string, usage []PricedUsage, want ...stri
 	for _, l := range lines {
 		got = append(got, show(l))
 		a.billed = append(a.billed, BilledLine{
-			Usage: l.Kind == KindUsage || l.Kind == KindUsageCorrection, Key: l.Key, Period: l.Period,
+			Usage: l.Source == SourceUsage, Key: l.Key, Period: l.Period,
 			Amount: l.Amount, Discount: l.Discount,
 		})
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		a.t.Errorf("invoice %s:\n%s\nwant:\n%s", date, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-}
-
-func periodsOf(usage []PricedUsage) []Period {
-	var out []Period
-	seen := map[Period]bool{}
-	for _, u := range usage {
-		if !seen[u.Period] {
-			seen[u.Period] = true
-			out = append(out, u.Period)
-		}
-	}
-	return out
 }
 
 // The design doc's example: an account invoiced on the 15th. Service 1
@@ -280,31 +267,30 @@ func usage(key, from, to, amount string) PricedUsage {
 	return PricedUsage{Key: key, Period: Period{d(from), d(to)}, Quantity: "1", AmountBeforeDiscounts: rat(amount), Discount: new(big.Rat)}
 }
 
-// Usage is billed once, on the invoice for its period, and a repeated run
-// bills nothing new.
-func TestUsageBilledOnce(t *testing.T) {
+// The design doc's late usage example: usage that arrives after December
+// was invoiced goes on the next invoice, as a line for December, once.
+func TestLateUsage(t *testing.T) {
 	a := &account{t: t, invoiceDay: 1}
 	a.expectWithUsage("2027-01-01", []PricedUsage{usage("cpu", "2026-12-01", "2027-01-01", "100")},
 		"Usage Usage cpu 1 Dec 2026..31 Dec 2026 100.00")
-	a.expectWithUsage("2027-01-01", []PricedUsage{usage("cpu", "2026-12-01", "2027-01-01", "100")})
-	a.expectWithUsage("2027-02-01", []PricedUsage{usage("cpu", "2027-01-01", "2027-02-01", "90")},
+	a.expectWithUsage("2027-02-01", []PricedUsage{
+		usage("cpu", "2026-12-01", "2027-01-01", "112"),
+		usage("cpu", "2027-01-01", "2027-02-01", "90"),
+	},
+		"Usage LateUsage cpu 1 Dec 2026..31 Dec 2026 12.00",
 		"Usage Usage cpu 1 Jan 2027..31 Jan 2027 90.00")
-}
-
-// A run repeated before its invoice is frozen, after usage it billed has
-// gone, credits it.
-func TestUsageGone(t *testing.T) {
-	a := &account{t: t, invoiceDay: 1}
-	a.expectWithUsage("2027-01-01", []PricedUsage{usage("cpu", "2026-12-01", "2027-01-01", "40")},
-		"Usage Usage cpu 1 Dec 2026..31 Dec 2026 40.00")
-	periods := []Period{{d("2026-12-01"), d("2027-01-01")}}
-	lines, err := Lines(Input{Date: d("2027-01-01"), InvoiceDay: 1, UsagePeriods: periods, Billed: a.billed})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(lines) != 1 || show(lines[0]) != "Credit UsageCorrection cpu 1 Dec 2026..31 Dec 2026 -40.00" {
-		t.Errorf("lines = %v, want December credited in full", lines)
-	}
+	// Run again: nothing new.
+	a.expectWithUsage("2027-02-01", []PricedUsage{
+		usage("cpu", "2026-12-01", "2027-01-01", "112"),
+		usage("cpu", "2027-01-01", "2027-02-01", "90"),
+	})
+	// Lower usage for an earlier period isn't credited: that's a manual
+	// credit.
+	a.expectWithUsage("2027-03-01", []PricedUsage{
+		usage("cpu", "2027-01-01", "2027-02-01", "85"),
+		usage("cpu", "2027-02-01", "2027-03-01", "70"),
+	},
+		"Usage Usage cpu 1 Feb 2027..28 Feb 2027 70.00")
 }
 
 func TestUsagePeriods(t *testing.T) {
@@ -314,7 +300,14 @@ func TestUsagePeriods(t *testing.T) {
 	}{
 		{"the first invoice", "2026-12-15", "2026-12-15", nil},
 		{"usage from mid-period", "2027-01-15", "2026-12-20", []string{"2026-12-20/2027-01-15"}},
-		{"only the period just ended", "2027-03-01", "2026-01-01", []string{"2027-02-01/2027-03-01"}},
+		{"a month still open to late usage", "2027-02-01", "2026-01-01",
+			[]string{"2026-12-01/2027-01-01", "2027-01-01/2027-02-01"}},
+		// January ended on 1 February, and late events for it can arrive
+		// until 3 March, after the 1 March run, so 1 April prices it again.
+		{"January's last late events", "2027-04-01", "2026-01-01",
+			[]string{"2027-01-01/2027-02-01", "2027-02-01/2027-03-01", "2027-03-01/2027-04-01"}},
+		{"December closed by 1 March", "2027-03-01", "2026-01-01",
+			[]string{"2027-01-01/2027-02-01", "2027-02-01/2027-03-01"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

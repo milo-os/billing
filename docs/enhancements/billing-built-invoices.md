@@ -324,10 +324,25 @@ Offer's own prices, the way it prices spend for the portals today.
 - **Complete days only.** The run waits until the usage pipeline reports
   every day in the period complete, up to a configured limit, and then holds
   the invoice instead of sending it short.
-- **Billed once.** Usage is metered and billed in arrears, once, on the
-  invoice for its period. Once that invoice is frozen, the period's usage is
-  never priced again. If usage has to be adjusted afterwards, because of a
-  system issue, staff apply a service credit as a manual adjustment.
+- **Late usage goes on the next invoice.** Usage is billed in arrears on
+  the invoice for its period. If some of it arrives after that invoice, say
+  the usage pipeline stalls on the 14th, the account is invoiced on the
+  15th, and the pipeline catches up on the 16th, it goes on the next
+  invoice, as a line for the period it was used in. The pipeline accepts
+  events up to 30 days late, so each run prices every earlier usage period
+  still open to them again, until the first run after its 30 days are up,
+  and bills only the usage not billed yet. An example:
+
+  | Run | December usage priced | Already billed for December | Line |
+  |---|---|---|---|
+  | 1 Jan | $100.00 | $0.00 | $100.00 for December |
+  | 1 Feb | $112.00 (late events) | $100.00 | $12.00 for December |
+  | 1 Feb, run again | $112.00 | $112.00 | none |
+  | 1 Mar | not priced: December's 30 days are up | | |
+
+- **No automatic credits.** Late events only add usage. If usage ever has
+  to be lowered, because of a system issue, staff apply a service credit as
+  a manual adjustment.
 
 ### Child Services
 
@@ -390,7 +405,7 @@ the exceptions.
 
 | Check | Holds when |
 |---|---|
-| Usage change | Usage for a meter changed by more than a set share from the previous period |
+| Usage change | Usage for a meter changed by more than a set share from the previous period, or late usage for an earlier period is over a set amount |
 | Physical maximum | Usage is above what the account's servers could use in the hours they ran |
 | Zero on an active server | A server is active and its usage is zero |
 | Missing days | A day in the period isn't complete in the usage pipeline |
@@ -622,8 +637,8 @@ invoice OpenMeter issued for it into the matching `Invoice`, as lines with
 the source `CarriedOver`: what each line billed (a service and period, or a
 usage price and period), its quantity and its amount. It copies every
 invoice that has a service period still running or not yet started, and
-its last usage period. Older invoices can't affect a run, so they're left
-as they are.
+every usage period still open to late events. Older invoices can't affect
+a run, so they're left as they are.
 
 - `CarriedOver` lines are written once, by the provider, and never sent:
   the invoice already went out.
@@ -654,8 +669,10 @@ already billed, and bills nothing for them again.
   same meter never appears in the account's usage lines.
 - **Ending before an invoiced period starts:** the whole period comes back
   as a credit.
-- **Usage billed once:** a period's usage on its invoice, and never priced
-  again by a later run.
+- **Late usage over repeated runs:** the example in [Usage](#usage), with a
+  second batch of late events, run on each invoice date and run again. Late
+  usage is billed once, never credited, and nothing is priced after its 30
+  days are up.
 - **The spike's comparison** kept as a staging check: usage priced by the
   priced `UsageQuery` against OpenMeter's invoices, until OpenMeter stops
   invoicing.
@@ -734,8 +751,8 @@ billing to one invoicing provider. Rejected.
 - 2026-12-12: Carrying over OpenMeter's invoices, child overage kept out
   of account usage, and the cancellation credit as an exception.
 - 2026-12-14: Finance's answers. More of something is a new service, and a
-  change applies from the next renewal, with no proration. Usage is billed
-  once, with manual credits for corrections. Credit is applied after tax,
-  like a payment.
+  change applies from the next renewal, with no proration. Late usage goes
+  on the next invoice, and lowering usage is a manual credit. Credit is
+  applied after tax, like a payment.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953
