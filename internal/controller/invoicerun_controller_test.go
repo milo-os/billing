@@ -167,6 +167,16 @@ func TestInvoiceRunSwitchesTheAccount(t *testing.T) {
 	}
 }
 
+// On its billing day itself, an account switches from the next one:
+// OpenMeter may already have invoiced today.
+func TestInvoiceRunSwitchesOnItsBillingDay(t *testing.T) {
+	cl := runWorld(t, 15)
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-15T09:00:00Z")
+	if got := getEntitlement(t, cl).Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; got != "2027-02-15" {
+		t.Errorf("switch date = %q, want 2027-02-15", got)
+	}
+}
+
 // An account isn't switched when billing's first invoice wouldn't follow
 // OpenMeter's last.
 func TestInvoiceRunDoesNotSwitch(t *testing.T) {

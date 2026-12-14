@@ -644,8 +644,9 @@ step 5.
 
 The never-twice rule subtracts what's already been billed. Rather than copy
 OpenMeter's past invoices in as lines, billing takes over from a **switch
-date**: the first invoice date it builds for the account, recorded on the
-`BillingEntitlement` when it switches.
+date**: the first invoice date after the day it switches, recorded on the
+`BillingEntitlement`. On the billing day itself, OpenMeter may already have
+invoiced, so it starts from the next one.
 
 - The account's invoice day is the day OpenMeter bills it on: its
   contract's billing day once the contract has started, or its invoice day.

@@ -216,7 +216,7 @@ func nextInvoiceDate(drafts []billingv1alpha1.InvoiceDraft, switchDate time.Time
 }
 
 // switchAccount moves an account onto invoices billing builds, from the
-// first invoice date from today, its switch date. Its invoice day has to
+// first invoice date after today, its switch date. Its invoice day has to
 // be the day OpenMeter bills it on, so billing's first invoice lands one
 // cycle after OpenMeter's last and nothing is billed twice or missed: it's
 // set from that day when unset, and an account whose days differ, or
@@ -249,9 +249,11 @@ func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1a
 			fmt.Sprintf("the invoice day is the %d and OpenMeter bills the account on the %d", be.Spec.InvoiceDay, day), 0)
 	}
 
+	// The first billing day after today: on the billing day itself,
+	// OpenMeter may already have invoiced it.
 	today := now.Truncate(24 * time.Hour)
 	switchDate := time.Date(today.Year(), today.Month(), int(day), 0, 0, 0, 0, time.UTC)
-	if switchDate.Before(today) {
+	if !switchDate.After(today) {
 		switchDate = switchDate.AddDate(0, 1, 0)
 	}
 	base := be.DeepCopy()
