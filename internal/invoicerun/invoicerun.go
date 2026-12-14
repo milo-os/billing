@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Package invoicerun works out what an account's invoice bills on an
+// invoice date: every service period due and not yet billed, every usage
+// period priced again, less everything already billed for each.
+//
+// It's plain date and money logic, with no clock, API calls or provider:
+// the caller passes in the date, the account's services, its usage priced
+// by the usage provider and the lines already on its invoices. See
+// docs/enhancements/billing-built-invoices.md.
+//
+// Dates are UTC. Periods start at midnight and are start-inclusive,
+// end-exclusive. Amounts are exact until each line is rounded to the cent
+// once.
+package invoicerun
+
+import (
+	"cmp"
+	"fmt"
+	"math/big"
+	"slices"
+	"time"
+)
+
+// Source is where a line comes from.
+type Source string
+
+const (
+	// SourceService is a line for a service's period.
+	SourceService Source = "Service"
+	// SourceUsage is a line for a usage price over a usage period.
+	SourceUsage Source = "Usage"
+	// SourceCredit gives back part of what was billed for a service or
+	// usage period.
+	SourceCredit Source = "Credit"
+)
+
+// Kind says what a line bills.
+type Kind string
+
+const (
+	// KindPeriod is a service's whole period.
+	KindPeriod Kind = "Period"
+	// KindStub is the days before a service's first whole period, at the
+	// daily rate.
+	KindStub Kind = "Stub"
+	// KindOnce is a one-time fee.
+	KindOnce Kind = "Once"
+	// KindChange is the difference a change to a service makes to a period
+	// already billed.
+	KindChange Kind = "Change"
+	// KindEnded gives back a period billed in advance that the service
+	// ended before.
+	KindEnded Kind = "Ended"
+	// KindUsage is a usage period's usage.
+	KindUsage Kind = "Usage"
+	// KindUsageCorrection is the difference late usage makes to a usage
+	// period already billed.
+	KindUsageCorrection Kind = "UsageCorrection"
+)
+
+// LateUsageWindow is how long after a usage period ends its usage can
+// still change: the usage pipeline accepts events up to 30 days late.
+const LateUsageWindow = 30 * 24 * time.Hour
+
+// Period is a span of time: from Start, up to but not including End.
+type Period struct {
+	Start, End time.Time
+}
+
+func (p Period) days() int64 {
+	return int64(p.End.Sub(p.Start) / (24 * time.Hour))
+}
+
+func (p Period) String() string {
+	return p.Start.UTC().Format(time.DateOnly) + "/" + p.End.UTC().Format(time.DateOnly)
+}
+
+// Service is one of the account's services, an Offer line, across Offer
+// versions.
+type Service struct {
+	// Key is the service's Offer line key.
+	Key string
+	// OneTime is a fee charged once, for OncePeriod.
+	OneTime bool
+	// OncePeriod is the period a one-time fee is for: its supply date.
+	OncePeriod Period
+	// IntervalMonths is how often a recurring service renews: 1, 3 or 12.
+	IntervalMonths int
+	// InArrears bills each period once it has ended, instead of before it
+	// starts.
+	InArrears bool
+	// StartsAt is when the customer gets the service.
+	StartsAt time.Time
+	// BillingStartsAt is when its periods start counting. The days from
+	// StartsAt to it are a stub.
+	BillingStartsAt time.Time
+	// EndsAt, when set, is when the service ends. It's billed to the end
+	// of the period EndsAt falls in, and nothing after.
+	EndsAt *time.Time
+	// AlignToInvoiceDate renews the service on the account's invoice date:
+	// the stub runs to the first invoice date on or after BillingStartsAt.
+	AlignToInvoiceDate bool
+	// Terms is what the service charges over time, oldest first. The first
+	// applies from the start.
+	Terms []Terms
+}
+
+// Terms is what a service charges from a moment on.
+type Terms struct {
+	// From is when the terms start applying.
+	From time.Time
+	// Quantity and UnitAmount make the amount for a whole period, or for a
+	// one-time fee.
+	Quantity   int64
+	UnitAmount *big.Rat
+	// DiscountPercent comes off the amount, 0 to 100.
+	DiscountPercent int64
+}
+
+func (t Terms) amount() *big.Rat {
+	return new(big.Rat).Mul(big.NewRat(t.Quantity, 1), t.UnitAmount)
+}
+
+// PricedUsage is one usage price's usage over a usage period, priced by
+// the usage provider and not rounded.
+type PricedUsage struct {
+	// Key names the usage price: the service key, and the rate it's for.
+	Key    string
+	Period Period
+	// Quantity is the usage, in the price's unit.
+	Quantity string
+	// AmountBeforeDiscounts and Discount are what the usage costs.
+	AmountBeforeDiscounts *big.Rat
+	Discount              *big.Rat
+}
+
+// BilledLine is what an invoice that isn't voided already billed for a
+// service or usage period, corrections and credits included.
+type BilledLine struct {
+	// Usage is true for a usage price, false for a service.
+	Usage  bool
+	Key    string
+	Period Period
+	// Amount and Discount are as billed: Amount before the discount,
+	// negative for a credit.
+	Amount   *big.Rat
+	Discount *big.Rat
+}
+
+// Line is a line to bill.
+type Line struct {
+	Source Source
+	Kind   Kind
+	// Key is the service's key, or the usage price's.
+	Key    string
+	Period Period
+	// Quantity is the service's quantity or the usage, for the line.
+	Quantity string
+	// Amount is before the discount, and Discount what comes off it, both
+	// rounded to the cent. Negative for a credit.
+	Amount   *big.Rat
+	Discount *big.Rat
+}
+
+// Input is everything a run needs.
+type Input struct {
+	// Date is the invoice date the run is for.
+	Date time.Time
+	// InvoiceDay is the account's invoice day, 1 to 28.
+	InvoiceDay int
+	Services   []Service
+	// UsagePeriods are the usage periods the run prices, from
+	// UsagePeriods, and Usage the usage priced for them.
+	UsagePeriods []Period
+	Usage        []PricedUsage
+	// Billed is every line already billed on invoices that aren't voided.
+	Billed []BilledLine
+}
+
+// NextInvoiceDate is the invoice date after date.
+func NextInvoiceDate(date time.Time) time.Time {
+	return date.AddDate(0, 1, 0)
+}
+
+// Lines returns what the invoice for in.Date bills, in order: services,
+// then usage, then credits. A run repeated for the same date returns no
+// lines once its lines are billed.
+func Lines(in Input) ([]Line, error) {
+	date := in.Date.UTC()
+	if in.InvoiceDay < 1 || in.InvoiceDay > 28 {
+		return nil, fmt.Errorf("invoice day %d isn't 1 to 28", in.InvoiceDay)
+	}
+	if date.Day() != in.InvoiceDay || !date.Equal(date.Truncate(24*time.Hour)) {
+		return nil, fmt.Errorf("%s isn't an invoice date for invoice day %d", date.Format(time.RFC3339), in.InvoiceDay)
+	}
+	billed := newLedger(in.Billed)
+
+	var lines []Line
+	for _, svc := range in.Services {
+		got, err := serviceLines(svc, date, in.InvoiceDay, billed)
+		if err != nil {
+			return nil, fmt.Errorf("service %s: %w", svc.Key, err)
+		}
+		lines = append(lines, got...)
+	}
+	lines = append(lines, usageLines(in.Usage, in.UsagePeriods, billed)...)
+
+	order := map[Source]int{SourceService: 0, SourceUsage: 1, SourceCredit: 2}
+	slices.SortStableFunc(lines, func(a, b Line) int {
+		return cmp.Or(
+			cmp.Compare(order[a.Source], order[b.Source]),
+			cmp.Compare(a.Key, b.Key),
+			a.Period.Start.Compare(b.Period.Start),
+		)
+	})
+	return lines, nil
+}
+
+// ledgerKey names a service or usage period.
+type ledgerKey struct {
+	usage      bool
+	key        string
+	start, end int64
+}
+
+// ledger is what's already been billed for each service and usage period.
+type ledger map[ledgerKey]money
+
+type money struct {
+	amount, discount *big.Rat
+}
+
+func zero() money { return money{new(big.Rat), new(big.Rat)} }
+
+func (m money) sub(o money) money {
+	return money{new(big.Rat).Sub(m.amount, o.amount), new(big.Rat).Sub(m.discount, o.discount)}
+}
+
+func (m money) net() *big.Rat { return new(big.Rat).Sub(m.amount, m.discount) }
+
+func (m money) isZero() bool { return m.amount.Sign() == 0 && m.discount.Sign() == 0 }
+
+func newLedger(lines []BilledLine) ledger {
+	l := ledger{}
+	for _, b := range lines {
+		k := keyOf(b.Usage, b.Key, b.Period)
+		m, ok := l[k]
+		if !ok {
+			m = zero()
+		}
+		if b.Amount != nil {
+			m.amount.Add(m.amount, b.Amount)
+		}
+		if b.Discount != nil {
+			m.discount.Add(m.discount, b.Discount)
+		}
+		l[k] = m
+	}
+	return l
+}
+
+func keyOf(usage bool, key string, p Period) ledgerKey {
+	return ledgerKey{usage, key, p.Start.UTC().Unix(), p.End.UTC().Unix()}
+}
+
+func (l ledger) billed(usage bool, key string, p Period) (money, bool) {
+	m, ok := l[keyOf(usage, key, p)]
+	if !ok {
+		return zero(), false
+	}
+	return m, true
+}
+
+// periodsBilled returns the periods of key that have been billed.
+func (l ledger) periodsBilled(usage bool, key string) []Period {
+	var out []Period
+	for k := range l {
+		if k.usage == usage && k.key == key {
+			out = append(out, Period{time.Unix(k.start, 0).UTC(), time.Unix(k.end, 0).UTC()})
+		}
+	}
+	return out
+}
+
+// roundCents rounds r to the nearest cent, halves away from zero.
+func roundCents(r *big.Rat) *big.Rat {
+	cents := new(big.Rat).Mul(r, big.NewRat(100, 1))
+	num, den := new(big.Int).Set(cents.Num()), cents.Denom()
+	neg := num.Sign() < 0
+	num.Abs(num)
+	q, rem := new(big.Int).QuoRem(num, den, new(big.Int))
+	if new(big.Int).Mul(rem, big.NewInt(2)).Cmp(den) >= 0 {
+		q.Add(q, big.NewInt(1))
+	}
+	if neg {
+		q.Neg(q)
+	}
+	return new(big.Rat).SetFrac(q, big.NewInt(100))
+}
+
+func roundMoney(m money) money {
+	return money{roundCents(m.amount), roundCents(m.discount)}
+}
