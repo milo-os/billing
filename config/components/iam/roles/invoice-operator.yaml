@@ -1,0 +1,11 @@
+apiVersion: iam.miloapis.com/v1alpha1
+kind: Role
+metadata:
+  name: billing.miloapis.com-invoice-operator
+  annotations:
+    kubernetes.io/display-name: Invoice Operator
+    kubernetes.io/description: "Allows the billing controller to write the lines it bills on invoice drafts."
+spec:
+  launchStage: Alpha
+  includedPermissions:
+    - billing.miloapis.com/invoicedrafts.writeBillingLines
