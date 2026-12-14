@@ -324,6 +324,12 @@ aren't tied to an invoice's amounts:
 | `BalanceAdjustment` | A change staff made: a goodwill credit, a debit, a balance brought over | signed, as the provider has it |
 | `Overpayment` | Money paid beyond what an invoice asked for, kept as credit | negative |
 
+A balance adjustment's entry has no description. The note staff write on
+it in Stripe isn't shown to the customer anywhere, and Billing Viewer,
+which every organization owner and editor has, can read the ledger. Staff
+read the note in Stripe. A credit note's memo is kept, because the
+customer already sees it on the credit note.
+
 The provider leaves out the balance moves an invoice or credit note
 already counts: credit applied to an invoice (its `amountDue` is already
 lower), an invoice too small to charge carried to the next one, and a

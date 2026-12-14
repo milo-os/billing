@@ -55,6 +55,9 @@ const (
 )
 
 // BalanceChange is one change to the customer's balance with the provider.
+// It has no description: the note staff write on a balance change isn't
+// shown to the customer anywhere, and everyone who can read invoices can
+// read the ledger.
 type BalanceChange struct {
 	// ID is the provider's identifier for the change.
 	ID string
@@ -66,8 +69,6 @@ type BalanceChange struct {
 	// ledger's amounts are: positive adds to what the customer owes,
 	// negative credits them.
 	Amount string
-	// Description is what staff wrote about it.
-	Description string
 	// InvoiceName names the Invoice an overpayment came from, when there
 	// is one.
 	InvoiceName string
@@ -360,7 +361,7 @@ func balanceEntry(c BalanceChange, numbers map[string]string) entry {
 	e := entry{
 		time: c.Time, invoice: c.InvoiceName, order: orderPayment,
 		kind: kind, amount: parse(c.Amount),
-		source: &usagev1alpha1.LedgerSource{ID: c.ID, Description: c.Description},
+		source: &usagev1alpha1.LedgerSource{ID: c.ID},
 	}
 	if c.InvoiceName != "" {
 		e.ref = usagev1alpha1.LedgerInvoiceRef{Name: c.InvoiceName, Number: numbers[c.InvoiceName]}

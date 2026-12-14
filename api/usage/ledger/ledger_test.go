@@ -543,8 +543,8 @@ func TestBuild_CustomerBalance(t *testing.T) {
 	}
 	changes := []BalanceChange{
 		{ID: "cbtxn_1", Kind: BalanceChangeOverpayment, Time: day(time.November, 2).Time, Amount: "-25.00", InvoiceName: "ba-p"},
-		{ID: "cbtxn_2", Kind: BalanceChangeAdjustment, Time: day(time.November, 15).Time, Amount: "-50.00", Description: "Goodwill credit for the outage"},
-		{ID: "cbtxn_3", Kind: BalanceChangeAdjustment, Time: day(time.November, 16).Time, Amount: "10.00", Description: "Wire fee"},
+		{ID: "cbtxn_2", Kind: BalanceChangeAdjustment, Time: day(time.November, 15).Time, Amount: "-50.00"},
+		{ID: "cbtxn_3", Kind: BalanceChangeAdjustment, Time: day(time.November, 16).Time, Amount: "10.00"},
 	}
 
 	got := Build(Account{Invoices: invoices, CustomerBalance: "0", BalanceChanges: changes}, now)
@@ -565,7 +565,7 @@ Dec 1 Invoice 1-0002 200.00 -> 135.00
 	if got.Totals.Paid != "125.00" || got.Totals.Adjusted != "-40.00" {
 		t.Errorf("totals %+v, want paid 125.00 and adjusted -40.00", got.Totals)
 	}
-	if s := got.Entries[3].Source; s == nil || s.ID != "cbtxn_2" || s.Description != "Goodwill credit for the outage" {
+	if s := got.Entries[3].Source; s == nil || s.ID != "cbtxn_2" || s.Description != "" {
 		t.Errorf("adjustment source %+v", s)
 	}
 }

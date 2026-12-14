@@ -376,8 +376,9 @@ type LedgerSource struct {
 	// +optional
 	Reason string `json:"reason,omitempty"`
 
-	// Description is the note given with it: a credit note's memo, or the
-	// description staff gave a balance change.
+	// Description is a credit note's memo, which the customer already sees
+	// on the credit note. A balance change's own note is staff-only in the
+	// provider, so the ledger never carries it.
 	//
 	// +optional
 	Description string `json:"description,omitempty"`

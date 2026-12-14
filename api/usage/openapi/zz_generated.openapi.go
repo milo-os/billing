@@ -849,7 +849,7 @@ func schema_billing_api_usage_v1alpha1_LedgerSource(ref common.ReferenceCallback
 					},
 					"description": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Description is the note given with it: a credit note's memo, or the description staff gave a balance change.",
+							Description: "Description is a credit note's memo, which the customer already sees on the credit note. A balance change's own note is staff-only in the provider, so the ledger never carries it.",
 							Type:        []string{"string"},
 							Format:      "",
 						},
