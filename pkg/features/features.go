@@ -26,6 +26,16 @@ import (
 )
 
 const (
+	// BillingBuiltInvoices lets Offer lines carry their own service dates
+	// (key, startsAt, billingStartsAt, endsAt, alignToInvoiceDate and
+	// parentKey) and a BillingEntitlement its invoiceDay. Billing's invoice
+	// run reads them; OpenMeter subscriptions don't, so it stays off where
+	// OpenMeter still invoices.
+	//
+	// owner: @datum-cloud/platform
+	// alpha: v0.19.0
+	BillingBuiltInvoices featuregate.Feature = "BillingBuiltInvoices"
+
 	// CreditGrants enables CreditGrant creation, Offer signupCredit
 	// configuration, and automated signup credit reconciliation.
 	//
@@ -50,6 +60,10 @@ func init() {
 // defaultFeatureGates defines the default state of Billing feature gates.
 // Features are listed in alphabetical order.
 var defaultFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
+	BillingBuiltInvoices: {
+		Default:    false,
+		PreRelease: featuregate.Alpha,
+	},
 	CreditGrants: {
 		Default:    false,
 		PreRelease: featuregate.Alpha,

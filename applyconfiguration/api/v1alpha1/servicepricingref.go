@@ -6,6 +6,7 @@ package v1alpha1
 
 import (
 	apiv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
+	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // ServicePricingRefApplyConfiguration represents a declarative configuration of the ServicePricingRef type for use
@@ -45,9 +46,43 @@ type ServicePricingRefApplyConfiguration struct {
 	Periods *int32 `json:"periods,omitempty"`
 	// ServicePeriod is the supply date of a OneTime fee: the days the
 	// service it charges for was supplied, such as a cage's installation
-	// date. Unset, the period is the day the fee is charged. Only allowed
-	// on a OneTime pricing.
+	// date. It's the period on the fee's invoice line, which Revenue
+	// Recognition spreads it over. Unset, the period is the day the fee is
+	// charged. It doesn't change when the fee is charged or how much. Only
+	// allowed on a OneTime pricing: a Recurring fee's period is the period
+	// it pays for, and a Usage pricing's is when it was used.
 	ServicePeriod *ServicePeriodApplyConfiguration `json:"servicePeriod,omitempty"`
+	// Key is the line's identity across versions of the account's Offer.
+	// A line with the same key on the next version is the same service,
+	// and keeps its billing history. Defaults to the pricing's name.
+	// Staff set it on contract fees, whose pricings get a new name on
+	// every amendment, so the fee keeps its key.
+	Key *string `json:"key,omitempty"`
+	// StartsAt is when the customer gets a Recurring service, at midnight
+	// UTC. It can be in the past. Unset, it's when the account moves onto
+	// the Offer.
+	StartsAt *v1.Time `json:"startsAt,omitempty"`
+	// BillingStartsAt is when a Recurring service starts billing, at
+	// midnight UTC, on or after startsAt. Its periods are counted from it.
+	// Unset, it's startsAt, or the 1st of the next month when startsAt is
+	// on the 29th to the 31st. The days from startsAt to it are charged as
+	// a stub at the daily rate. It must be the 1st to the 28th unless the
+	// service is aligned to the invoice date.
+	BillingStartsAt *v1.Time `json:"billingStartsAt,omitempty"`
+	// EndsAt is when a Recurring service stops, at midnight UTC, after it
+	// starts billing. Notice given mid-period ends it at the end of that
+	// period, with no partial refund. Unset, it runs until it's changed.
+	// Not allowed with periods, which is another way to set it.
+	EndsAt *v1.Time `json:"endsAt,omitempty"`
+	// AlignToInvoiceDate lines a Recurring service up with the account:
+	// it's charged a stub from billingStartsAt to the account's next
+	// invoice date, and renews on the invoice date after that.
+	AlignToInvoiceDate *bool `json:"alignToInvoiceDate,omitempty"`
+	// ParentKey makes a Usage line a child of a Recurring line on the same
+	// Offer, such as power used above a power reservation. The child is
+	// measured over its parent's periods, against its commitment, and ends
+	// when the parent does.
+	ParentKey *string `json:"parentKey,omitempty"`
 }
 
 // ServicePricingRefApplyConfiguration constructs a declarative configuration of the ServicePricingRef type for use with
@@ -109,5 +144,53 @@ func (b *ServicePricingRefApplyConfiguration) WithPeriods(value int32) *ServiceP
 // If called multiple times, the ServicePeriod field is set to the value of the last call.
 func (b *ServicePricingRefApplyConfiguration) WithServicePeriod(value *ServicePeriodApplyConfiguration) *ServicePricingRefApplyConfiguration {
 	b.ServicePeriod = value
+	return b
+}
+
+// WithKey sets the Key field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Key field is set to the value of the last call.
+func (b *ServicePricingRefApplyConfiguration) WithKey(value string) *ServicePricingRefApplyConfiguration {
+	b.Key = &value
+	return b
+}
+
+// WithStartsAt sets the StartsAt field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the StartsAt field is set to the value of the last call.
+func (b *ServicePricingRefApplyConfiguration) WithStartsAt(value v1.Time) *ServicePricingRefApplyConfiguration {
+	b.StartsAt = &value
+	return b
+}
+
+// WithBillingStartsAt sets the BillingStartsAt field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the BillingStartsAt field is set to the value of the last call.
+func (b *ServicePricingRefApplyConfiguration) WithBillingStartsAt(value v1.Time) *ServicePricingRefApplyConfiguration {
+	b.BillingStartsAt = &value
+	return b
+}
+
+// WithEndsAt sets the EndsAt field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the EndsAt field is set to the value of the last call.
+func (b *ServicePricingRefApplyConfiguration) WithEndsAt(value v1.Time) *ServicePricingRefApplyConfiguration {
+	b.EndsAt = &value
+	return b
+}
+
+// WithAlignToInvoiceDate sets the AlignToInvoiceDate field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the AlignToInvoiceDate field is set to the value of the last call.
+func (b *ServicePricingRefApplyConfiguration) WithAlignToInvoiceDate(value bool) *ServicePricingRefApplyConfiguration {
+	b.AlignToInvoiceDate = &value
+	return b
+}
+
+// WithParentKey sets the ParentKey field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ParentKey field is set to the value of the last call.
+func (b *ServicePricingRefApplyConfiguration) WithParentKey(value string) *ServicePricingRefApplyConfiguration {
+	b.ParentKey = &value
 	return b
 }
