@@ -98,11 +98,6 @@ func serviceLines(svc Service, date time.Time, invoiceDay int, billed ledger) ([
 		seen[keyOf(false, svc.Key, p.Period)] = true
 		already, wasBilled := billed.billed(false, svc.Key, p.Period)
 		owed := roundMoney(owedFor(svc, p))
-		// A period billed in advance never owes less than was billed for
-		// it: a decrease takes effect from the next renewal.
-		if wasBilled && !svc.InArrears && owed.net().Cmp(already.net()) < 0 {
-			owed = already
-		}
 		diff := owed.sub(already)
 		if diff.isZero() {
 			continue
@@ -145,59 +140,43 @@ func line(svc Service, p Period, kind Kind, m money) Line {
 	}
 }
 
-// owedFor is what a period owes at the terms in force over it: split at
-// every change, each part at the daily rate. A period that doesn't change
-// owes the whole amount.
+// owedFor is what a period owes: the amount at the terms in force when it
+// starts. A change of terms takes effect from a period's start, never part
+// way through one. A stub is charged at the daily rate.
 func owedFor(svc Service, p servicePeriod) money {
-	if svc.OneTime {
-		return withDiscount(termsAt(svc, p.Start).amount(), termsAt(svc, p.Start))
+	t := termsAt(svc, p.Start)
+	amount := t.amount()
+	if p.kind == KindStub {
+		amount.Mul(amount, big.NewRat(p.days(), p.rateDays))
 	}
-	total := zero()
-	for _, part := range parts(svc, p.Period) {
-		t := part.terms
-		amount := new(big.Rat).Mul(t.amount(), big.NewRat(part.days(), p.rateDays))
-		m := withDiscount(amount, t)
-		total.amount.Add(total.amount, m.amount)
-		total.discount.Add(total.discount, m.discount)
-	}
-	return total
+	return withDiscount(amount, t)
 }
 
 func withDiscount(amount *big.Rat, t Terms) money {
 	return money{amount, new(big.Rat).Mul(amount, big.NewRat(t.DiscountPercent, 100))}
 }
 
-// part is a span of a period under one set of terms.
-type part struct {
-	Period
-	terms Terms
-}
-
-// parts splits p at every change of terms inside it.
-func parts(svc Service, p Period) []part {
-	var out []part
-	start := p.Start
-	for start.Before(p.End) {
-		t, next := termsAt(svc, start), p.End
-		for _, later := range svc.Terms {
-			if later.From.After(start) && later.From.Before(next) {
-				next = later.From
-			}
-		}
-		out = append(out, part{Period{start, next}, t})
-		start = next
-	}
-	return out
-}
-
-// termsAt is the service's terms in force at t: the last that started by
-// then, or the first.
+// termsAt is the service's terms for a period starting at t: the last
+// change in effect by then, or the first terms.
 func termsAt(svc Service, t time.Time) Terms {
 	out := svc.Terms[0]
 	for _, terms := range svc.Terms[1:] {
-		if !terms.From.After(t) {
+		if !effectiveFrom(terms).After(t) {
 			out = terms
 		}
 	}
 	return out
+}
+
+// effectiveFrom is the day a change takes effect from: the later of the
+// day it's for and the day it was made. A period that has started when a
+// change is made keeps its terms, so there are no partial refunds and no
+// catch-up charges, while a period already invoiced but not started yet
+// takes the change, and the next invoice bills or credits the difference.
+func effectiveFrom(t Terms) time.Time {
+	from := t.From.UTC().Truncate(24 * time.Hour)
+	if made := t.MadeAt.UTC().Truncate(24 * time.Hour); made.After(from) {
+		from = made
+	}
+	return from
 }

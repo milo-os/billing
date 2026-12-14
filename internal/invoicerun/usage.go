@@ -29,42 +29,26 @@ func UsagePeriods(date, usageStartsAt time.Time) []Period {
 	return out
 }
 
-// usageLines bills each usage price's repriced usage for each period less
-// what's been billed for it. A lower total is credited, which never takes
-// a period below zero: the repriced usage never is.
-func usageLines(usage []PricedUsage, periods []Period, billed ledger) []Line {
-	// A price that had usage billed for a period and has none now owes
-	// nothing for it: the usage provider leaves prices without usage out.
-	priced := map[ledgerKey]bool{}
-	for _, u := range usage {
-		priced[keyOf(true, u.Key, u.Period)] = true
-	}
-	for _, p := range periods {
-		for k := range billed {
-			if k.usage && k.start == p.Start.UTC().Unix() && k.end == p.End.UTC().Unix() && !priced[k] {
-				usage = append(usage, PricedUsage{Key: k.key, Period: p, Quantity: "0"})
-				priced[k] = true
-			}
-		}
-	}
-
+// usageLines bills each usage price's usage for each period less what's
+// been billed for it: a period's usage on its own invoice, and usage that
+// arrived late for an earlier period on the next. Late events only add
+// usage, so less than was billed is never credited: lowering usage is a
+// manual credit. A repeated run bills nothing new.
+func usageLines(usage []PricedUsage, billed ledger) []Line {
 	var lines []Line
 	for _, u := range usage {
 		owed := roundMoney(money{ratOrZero(u.AmountBeforeDiscounts), ratOrZero(u.Discount)})
 		already, wasBilled := billed.billed(true, u.Key, u.Period)
 		diff := owed.sub(already)
-		if diff.isZero() {
+		if diff.net().Sign() <= 0 {
 			continue
 		}
-		kind, src := KindUsage, SourceUsage
+		kind := KindUsage
 		if wasBilled {
-			kind = KindUsageCorrection
-		}
-		if diff.net().Sign() < 0 {
-			src = SourceCredit
+			kind = KindLateUsage
 		}
 		lines = append(lines, Line{
-			Source:   src,
+			Source:   SourceUsage,
 			Kind:     kind,
 			Key:      u.Key,
 			Period:   u.Period,

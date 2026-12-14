@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package invoicerun works out what an account's invoice bills on an
-// invoice date: every service period due and not yet billed, every usage
-// period priced again, less everything already billed for each.
+// invoice date: every service period due, the usage period just ended and
+// usage that arrived late for earlier ones, less everything already billed
+// for each.
 //
 // It's plain date and money logic, with no clock, API calls or provider:
 // the caller passes in the date, the account's services, its usage priced
@@ -46,21 +47,21 @@ const (
 	KindStub Kind = "Stub"
 	// KindOnce is a one-time fee.
 	KindOnce Kind = "Once"
-	// KindChange is the difference a change to a service makes to a period
-	// already billed.
+	// KindChange is the difference a later change makes to a period
+	// already billed, such as terms corrected back to before it.
 	KindChange Kind = "Change"
 	// KindEnded gives back a period billed in advance that the service
 	// ended before.
 	KindEnded Kind = "Ended"
 	// KindUsage is a usage period's usage.
 	KindUsage Kind = "Usage"
-	// KindUsageCorrection is the difference late usage makes to a usage
-	// period already billed.
-	KindUsageCorrection Kind = "UsageCorrection"
+	// KindLateUsage is usage that arrived after its period was invoiced,
+	// billed on the next invoice for its own period.
+	KindLateUsage Kind = "LateUsage"
 )
 
 // LateUsageWindow is how long after a usage period ends its usage can
-// still change: the usage pipeline accepts events up to 30 days late.
+// still arrive: the usage pipeline accepts events up to 30 days late.
 const LateUsageWindow = 30 * 24 * time.Hour
 
 // Period is a span of time: from Start, up to but not including End.
@@ -102,14 +103,18 @@ type Service struct {
 	// the stub runs to the first invoice date on or after BillingStartsAt.
 	AlignToInvoiceDate bool
 	// Terms is what the service charges over time, oldest first. The first
-	// applies from the start.
+	// applies from the start, and each change from the first period that
+	// starts on or after both the day it's for and the day it was made.
 	Terms []Terms
 }
 
 // Terms is what a service charges from a moment on.
 type Terms struct {
-	// From is when the terms start applying.
+	// From is the date the terms are for.
 	From time.Time
+	// MadeAt is when staff made the change: when the Offer version with
+	// these terms was published. Unset, it's From.
+	MadeAt time.Time
 	// Quantity and UnitAmount make the amount for a whole period, or for a
 	// one-time fee.
 	Quantity   int64
@@ -170,10 +175,8 @@ type Input struct {
 	// InvoiceDay is the account's invoice day, 1 to 28.
 	InvoiceDay int
 	Services   []Service
-	// UsagePeriods are the usage periods the run prices, from
-	// UsagePeriods, and Usage the usage priced for them.
-	UsagePeriods []Period
-	Usage        []PricedUsage
+	// Usage is the usage priced for every period UsagePeriods returns.
+	Usage []PricedUsage
 	// Billed is every line already billed on invoices that aren't voided.
 	Billed []BilledLine
 }
@@ -204,7 +207,7 @@ func Lines(in Input) ([]Line, error) {
 		}
 		lines = append(lines, got...)
 	}
-	lines = append(lines, usageLines(in.Usage, in.UsagePeriods, billed)...)
+	lines = append(lines, usageLines(in.Usage, billed)...)
 
 	order := map[Source]int{SourceService: 0, SourceUsage: 1, SourceCredit: 2}
 	slices.SortStableFunc(lines, func(a, b Line) int {
