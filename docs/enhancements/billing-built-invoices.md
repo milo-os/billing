@@ -632,8 +632,8 @@ Events, following the [billing activity](billing-activity.md) contract:
    invoices instead of making charges.
 4. **Two or three staging cycles** checked against invoices worked out by
    hand.
-5. **Production.** Nobody is billed there yet, so it switches the same way
-   with nothing to take over.
+5. **Production** switches the same way, each account from its switch
+   date.
 6. **Removal** of [what goes away](#what-goes-away), including the `Charge`
    and `ChargeDraft` APIs once no account uses them.
 
@@ -644,8 +644,15 @@ step 5.
 
 The never-twice rule subtracts what's already been billed. Rather than copy
 OpenMeter's past invoices in as lines, billing takes over from a **switch
-date**: the first invoice date it builds for the account.
+date**: the first invoice date it builds for the account, recorded on the
+`BillingEntitlement` when it switches.
 
+- The account's invoice day is the day OpenMeter bills it on: its
+  contract's billing day once the contract has started, or its invoice day.
+  So billing's first invoice lands one cycle after OpenMeter's last. An
+  account whose invoice day differs, whose billing day is the 29th to the
+  31st, or whose contract hasn't started yet, isn't switched until that's
+  fixed; the entitlement's `InvoiceRun` condition says why.
 - A service period due on an invoice before the switch date was billed by
   OpenMeter, and billing doesn't bill it again. One due on the switch date
   or after is billing's.
@@ -761,7 +768,7 @@ billing to one invoicing provider. Rejected.
   on the next invoice, and lowering usage is a manual credit. Credit is
   applied after tax, like a payment.
 - 2026-12-14: No shadow mode: staging switches straight to invoices billing
-  builds, from a switch date per account instead of carrying OpenMeter's
-  invoices over. Nobody is billed in production yet.
+  builds, from a switch date per account, on OpenMeter's billing day,
+  instead of carrying OpenMeter's invoices over.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953

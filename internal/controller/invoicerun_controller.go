@@ -12,6 +12,7 @@ import (
 
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -52,10 +53,11 @@ type UsagePricer interface {
 // date, and freezes it on its date. Sending a frozen draft comes next.
 //
 // For each BillingEntitlement it:
-//  1. sets spec.invoiceDay from the account's first Offer, when unset;
+//  1. switches the account, once: its invoice day has to be the day
+//     OpenMeter bills it on, and its switch date, the first invoice date
+//     from then, is recorded on the entitlement;
 //  2. works out the next invoice date: a month after the last frozen
-//     draft's, or, for an account just switched, the first invoice date
-//     from today, its switch date;
+//     draft's, or the switch date before any;
 //  3. builds the lines due on it with internal/invoicerun, from the
 //     account's Offers over time, its usage priced by the usage provider,
 //     and the lines on its frozen drafts;
@@ -74,6 +76,8 @@ type InvoiceRunReconciler struct {
 }
 
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=billingentitlements,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=billing.miloapis.com,resources=billingentitlements/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=billing.miloapis.com,resources=billingaccounts,verbs=get;list;watch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=offers,verbs=get;list;watch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoicedrafts,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoicedrafts/status,verbs=get;update;patch
@@ -95,14 +99,13 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	now := nowFrom(r.now).UTC()
 	account := be.Spec.BillingAccountRef.Name
 
-	if be.Spec.InvoiceDay == 0 {
-		base := be.DeepCopy()
-		be.Spec.InvoiceDay = validation.InvoiceDayFor(be.Status.Offers[0].From.Time)
-		if err := r.client.Patch(ctx, &be, client.MergeFrom(base)); err != nil {
-			return ctrl.Result{}, fmt.Errorf("setting the invoice day: %w", err)
-		}
-		logger.Info("set the account's invoice day from its first use", "billingAccount", account, "invoiceDay", be.Spec.InvoiceDay)
-		return ctrl.Result{RequeueAfter: time.Second}, nil
+	switchDate, switched := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]
+	if !switched {
+		return r.switchAccount(ctx, &be, now)
+	}
+	first, err := time.Parse(time.DateOnly, switchDate)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("reading the account's switch date %q: %w", switchDate, err)
 	}
 	invoiceDay := int(be.Spec.InvoiceDay)
 
@@ -110,7 +113,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	first, date := invoiceDates(drafts, invoiceDay, now)
+	date := nextInvoiceDate(drafts, first)
 
 	offers, pricings, err := r.offerHistory(ctx, &be)
 	if err != nil {
@@ -198,27 +201,110 @@ func (r *InvoiceRunReconciler) accountDrafts(ctx context.Context, namespace, acc
 	return list.Items, nil
 }
 
-// invoiceDates returns the account's switch date, the first invoice date
-// billing built for it, and the date of the invoice to build now: the one
-// after the last frozen draft, or, before any, the first invoice date from
-// today.
-func invoiceDates(drafts []billingv1alpha1.InvoiceDraft, invoiceDay int, now time.Time) (first, next time.Time) {
-	today := now.Truncate(24 * time.Hour)
-	next = time.Date(today.Year(), today.Month(), invoiceDay, 0, 0, 0, 0, time.UTC)
-	if next.Before(today) {
-		next = next.AddDate(0, 1, 0)
-	}
-	if len(drafts) == 0 {
-		return next, next
-	}
-	first = drafts[0].Spec.Date.UTC()
-	next = first
+// nextInvoiceDate is the date of the invoice to build: a month after the
+// last frozen draft's, or the account's switch date before any.
+func nextInvoiceDate(drafts []billingv1alpha1.InvoiceDraft, switchDate time.Time) time.Time {
+	next := switchDate
 	for _, d := range drafts {
 		if d.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft && d.Status.Phase != "" {
-			next = invoicerun.NextInvoiceDate(d.Spec.Date.UTC())
+			if after := invoicerun.NextInvoiceDate(d.Spec.Date.UTC()); after.After(next) {
+				next = after
+			}
 		}
 	}
-	return first, next
+	return next
+}
+
+// switchAccount moves an account onto invoices billing builds, from the
+// first invoice date from today, its switch date. Its invoice day has to
+// be the day OpenMeter bills it on, so billing's first invoice lands one
+// cycle after OpenMeter's last and nothing is billed twice or missed: it's
+// set from that day when unset, and an account whose days differ, or
+// whose billing day isn't the 1st to the 28th, isn't switched.
+func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1alpha1.BillingEntitlement, now time.Time) (ctrl.Result, error) {
+	var account billingv1alpha1.BillingAccount
+	if err := r.client.Get(ctx, types.NamespacedName{Namespace: be.Namespace, Name: be.Spec.BillingAccountRef.Name}, &account); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	contract := be.Spec.Contract
+	if contract != nil && contract.StartsAt.After(now) {
+		return r.notSwitched(ctx, be, "ContractNotStarted",
+			fmt.Sprintf("the contract starts on %s; the account switches once it has", contract.StartsAt.UTC().Format(time.DateOnly)),
+			contract.StartsAt.Sub(now))
+	}
+	day := openMeterBillingDay(contract, &account)
+	switch {
+	case day > validation.MaxServiceBillingDay:
+		return r.notSwitched(ctx, be, "BillingDayNotSupported",
+			fmt.Sprintf("OpenMeter bills the account on the %d, and invoice days are the 1st to the 28th", day), 0)
+	case be.Spec.InvoiceDay == 0:
+		base := be.DeepCopy()
+		be.Spec.InvoiceDay = day
+		if err := r.client.Patch(ctx, be, client.MergeFrom(base)); err != nil {
+			return ctrl.Result{}, fmt.Errorf("setting the invoice day: %w", err)
+		}
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	case be.Spec.InvoiceDay != day:
+		return r.notSwitched(ctx, be, "InvoiceDayMismatch",
+			fmt.Sprintf("the invoice day is the %d and OpenMeter bills the account on the %d", be.Spec.InvoiceDay, day), 0)
+	}
+
+	today := now.Truncate(24 * time.Hour)
+	switchDate := time.Date(today.Year(), today.Month(), int(day), 0, 0, 0, 0, time.UTC)
+	if switchDate.Before(today) {
+		switchDate = switchDate.AddDate(0, 1, 0)
+	}
+	base := be.DeepCopy()
+	if be.Annotations == nil {
+		be.Annotations = map[string]string{}
+	}
+	be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation] = switchDate.Format(time.DateOnly)
+	if err := r.client.Patch(ctx, be, client.MergeFrom(base)); err != nil {
+		return ctrl.Result{}, fmt.Errorf("recording the switch date: %w", err)
+	}
+	log.FromContext(ctx).Info("switched the account to invoices billing builds",
+		"billingAccount", account.Name, "switchDate", switchDate.Format(time.DateOnly), "invoiceDay", day)
+	if err := r.setCondition(ctx, be, metav1.ConditionTrue, "Switched",
+		fmt.Sprintf("billing builds the account's invoices from %s", switchDate.Format(time.DateOnly))); err != nil {
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{RequeueAfter: time.Second}, nil
+}
+
+// openMeterBillingDay is the day of the month OpenMeter bills an account
+// on: its contract's billing day once the contract has started, and its
+// invoice day otherwise.
+func openMeterBillingDay(contract *billingv1alpha1.BillingContract, account *billingv1alpha1.BillingAccount) int32 {
+	invoiceDay := validation.AccountInvoiceDay(account)
+	if contract == nil {
+		return invoiceDay
+	}
+	if day, ok := validation.ContractSetBillingDay(contract, invoiceDay); ok {
+		return day
+	}
+	return int32(contract.StartsAt.UTC().Day())
+}
+
+// notSwitched records why an account isn't switched, and looks again
+// after retry, or when the entitlement or account changes.
+func (r *InvoiceRunReconciler) notSwitched(ctx context.Context, be *billingv1alpha1.BillingEntitlement, reason, msg string, retry time.Duration) (ctrl.Result, error) {
+	if err := r.setCondition(ctx, be, metav1.ConditionFalse, reason, msg); err != nil {
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{RequeueAfter: retry}, nil
+}
+
+func (r *InvoiceRunReconciler) setCondition(ctx context.Context, be *billingv1alpha1.BillingEntitlement, status metav1.ConditionStatus, reason, msg string) error {
+	if !apimeta.SetStatusCondition(&be.Status.Conditions, metav1.Condition{
+		Type: billingv1alpha1.BillingEntitlementConditionInvoiceRun, Status: status,
+		ObservedGeneration: be.Generation, Reason: reason, Message: msg,
+	}) {
+		return nil
+	}
+	if err := r.client.Status().Update(ctx, be); err != nil {
+		return fmt.Errorf("updating the entitlement's InvoiceRun condition: %w", err)
+	}
+	return nil
 }
 
 // offerHistory reads the Offers the account has been on, and every Offer
