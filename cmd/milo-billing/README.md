@@ -16,6 +16,7 @@ datumctl plugin install billing
 | `datumctl billing meters` | The meters usage is reported for, with units and dimensions |
 | `datumctl billing account` | The billing account: status, payment terms, discounts and contract |
 | `datumctl billing prices` | What the account is charged: usage rates, fees and discounts; `--public` for Datum's public price list |
+| `datumctl billing estimate` | What a month of expected usage costs, tier by tier, at the account's prices or the public ones |
 | `datumctl billing credits` | Credits and balance, and the current billing period so far |
 | `datumctl billing invoices` | Invoices, with what is due and a link to each |
 | `datumctl billing payment-methods` | Payment methods and which is the default |
@@ -144,15 +145,15 @@ Dedicated server   $2,400 / month (2 × $1,200)   10% off: $2,160 / month   In a
 $ datumctl billing prices
 Prices for billing account acme-main (Acme), before discounts and taxes
 
-SERVICE      NAME               PRICE                                            DISCOUNT
-Contract     Dedicated server   $2,400 / month (2 × $1,200), billed in advance   10% off: $2,160 / month
-Compute      Compute vCPU       $0.0504 per vCPU per hour                        —
-Networking   ALB Egress         0 – 200 GB: Free                                 20% off
-                                200 GB+: $0.05 per GB
+SERVICE      NAME               PRICE                                            STANDARD                DISCOUNT
+Contract     Dedicated server   $2,400 / month (2 × $1,200), billed in advance   —                       10% off: $2,160 / month
+Compute      Compute vCPU       $0.036 per vCPU per hour                         —                       —
+Networking   ALB Egress         0 – 100 GB: Free                                 0 – 100 GB: Free        20% off
+                                100 GB+: $0.08 per GB                            100 GB+: $0.10 per GB
 
 Discounts on 2 of the account's 3 prices.
 
-Your prices are the standard prices.
+STANDARD is the public price for the same item, shown where it differs from yours.
 ```
 
 ```text
@@ -168,6 +169,54 @@ Compute           CPU               $0.036 per vCPU per hour
 Not on the page   Legacy transfer   $0.08 per GB
 
 Above 100 TB a month: contact us for volume pricing.
+```
+
+```text
+$ datumctl billing estimate --usage 'transfer=800GB' --usage 'cpu=4380h'
+Estimate for one month at the prices of billing account acme-main (Acme), in USD
+
+ITEM            USAGE                                        RATE                                                         STANDARD            AMOUNT
+Data transfer   100 GB                                       Free                                                         From $0.10 per GB   $0.00
+                700 GB                                       $0.08 per GB                                                                     $56.00
+                800 GB                                       line total                                                                       $56.00
+                                                             less 20% discount                                                                -$11.20
+                                                             at the standard price                                                            $70.00
+CPU             15,768,000 vCPU-seconds (4,380 vCPU-hours)   $0.00001000 per vCPU per second ($0.036 per vCPU per hour)   —                   $157.68
+
+Total before discounts:  $213.68
+Discounts:               -$11.20
+Total after discounts:   $202.48
+```
+
+Name usage by its price list item (`transfer`), its meter, or its price's name,
+in the price's unit. Data units work as the price tables count them: a TB is
+1,000 GB and a TiB 1,024 GiB. For a price over time, a time unit means the thing times hours:
+`4380h` of a per-second vCPU price is 4,380 vCPU-hours, six vCPUs for a
+730-hour month. K, M, B and T, in capitals, work for counts (`50M`); a
+lower-case `m` is refused, since it could be minutes or months, and so are
+bits (`10Gb`). Usage the public price list calls free counts as nothing, and
+an announced item as not billed, only with `--public`. Where a rate depends on
+a dimension, name it in brackets: `--usage 'memory[region=eu]=730h'`. Usage of
+the same rate is added together, so it shares one free allowance.
+
+Each tier is rounded to the cent and discounted the way an invoice line is, so
+for the same usage an invoice comes to the same amounts. The estimate says
+where an invoice can still differ, and leaves out fixed fees unless
+`--include-fees` is given. When some usage has no price, it gives a subtotal,
+never a total, and lists what it couldn't price. `--public` estimates at
+Datum's public prices:
+
+```text
+$ datumctl billing estimate --usage 'transfer=5TB' --usage 'cpu=4380h' --public
+Estimate for one month at public prices, in USD
+
+ITEM            USAGE                                        RATE                                                         AMOUNT
+Data transfer   100 GB                                       Free                                                         $0.00
+                4,900 GB                                     $0.10 per GB                                                 $490.00
+                5 TB                                         line total                                                   $490.00
+CPU             15,768,000 vCPU-seconds (4,380 vCPU-hours)   $0.00001000 per vCPU per second ($0.036 per vCPU per hour)   $157.68
+
+Total before discounts:  $647.68
 ```
 
 ```text
