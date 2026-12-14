@@ -260,7 +260,8 @@ func recordOffer(status *billingv1alpha1.BillingEntitlementStatus, be *billingv1
 		from = status.Offers[n-1].From.Time
 		status.Offers = status.Offers[:n-1]
 	}
-	status.Offers = append(status.Offers, billingv1alpha1.OfferPeriod{Name: name, From: metav1.NewTime(from.UTC())})
+	madeAt := metav1.NewTime(now.UTC())
+	status.Offers = append(status.Offers, billingv1alpha1.OfferPeriod{Name: name, From: metav1.NewTime(from.UTC()), MadeAt: &madeAt})
 }
 
 func billingEntitlementStatusEqual(a, b billingv1alpha1.BillingEntitlementStatus) bool {

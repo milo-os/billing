@@ -361,8 +361,17 @@ spec:
                     applying.
                   properties:
                     from:
-                      description: From is when the Offer started applying to the
-                        account.
+                      description: |-
+                        From is when the Offer started applying to the account. It can be
+                        before MadeAt, for a contract that starts in the past.
+                      format: date-time
+                      type: string
+                    madeAt:
+                      description: |-
+                        MadeAt is when offerRef changed to the Offer. A change to a service
+                        takes effect from its first renewal on or after both From and
+                        MadeAt, so a backdated change never reaches a period that had
+                        already started.
                       format: date-time
                       type: string
                     name:

@@ -79,8 +79,29 @@ func TestRecordOffer(t *testing.T) {
 				if got := show(status); got != s.want {
 					t.Fatalf("on %s: offers = %s, want %s", s.now, got, s.want)
 				}
+				if last := status.Offers[len(status.Offers)-1]; last.MadeAt == nil {
+					t.Fatalf("on %s: no madeAt", s.now)
+				}
 			}
 		})
+	}
+}
+
+// A backdated contract applies from its start, and was made when it was
+// recorded: changes on it don't reach periods that had already started.
+func TestRecordOfferBackdatedMadeAt(t *testing.T) {
+	now := time.Date(2026, time.December, 14, 10, 0, 0, 0, time.UTC)
+	start := time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC)
+	status := billingv1alpha1.BillingEntitlementStatus{Offers: []billingv1alpha1.OfferPeriod{
+		{Name: "payg-v6", From: metav1.NewTime(time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC))},
+	}}
+	recordOffer(&status, &billingv1alpha1.BillingEntitlement{Spec: billingv1alpha1.BillingEntitlementSpec{
+		OfferRef: billingv1alpha1.OfferReference{Name: "acme-v1"},
+		Contract: &billingv1alpha1.BillingContract{StartsAt: metav1.NewTime(start)},
+	}}, now)
+	last := status.Offers[1]
+	if !last.From.Time.Equal(start) || last.MadeAt == nil || !last.MadeAt.Time.Equal(now) {
+		t.Errorf("acme-v1 from %s made %v, want from the contract's start, made now", last.From, last.MadeAt)
 	}
 }
 

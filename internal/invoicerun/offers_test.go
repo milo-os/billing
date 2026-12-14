@@ -50,9 +50,9 @@ func TestServicesFromOffers(t *testing.T) {
 		ChargeType: billingv1alpha1.ChargeTypeOneTime, Amount: "500"}}
 
 	got, err := ServicesFromOffers([]OfferAt{
-		{offerOf("acme-v1", fee("rack-v1", "rack", "1000", 2), fee("support-v1", "", "200", 0), setup, usage), d("2027-01-01")},
+		{Offer: offerOf("acme-v1", fee("rack-v1", "rack", "1000", 2), fee("support-v1", "", "200", 0), setup, usage), From: d("2027-01-01")},
 		// An amendment: three racks, support dropped, the setup fee kept.
-		{offerOf("acme-v2", fee("rack-v2", "rack", "1000", 3), setup, usage), d("2027-03-10")},
+		{Offer: offerOf("acme-v2", fee("rack-v2", "rack", "1000", 3), setup, usage), From: d("2027-03-10")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestServiceDatesFromTheLine(t *testing.T) {
 	quarterly.Spec.Interval = billingv1alpha1.ChargeIntervalQuarterly
 	quarterly.AlignToInvoiceDate = true
 
-	got, err := ServicesFromOffers([]OfferAt{{offerOf("acme-v1", line, quarterly), d("2027-01-01")}})
+	got, err := ServicesFromOffers([]OfferAt{{Offer: offerOf("acme-v1", line, quarterly), From: d("2027-01-01")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,9 +93,47 @@ func TestServiceDatesFromTheLine(t *testing.T) {
 	}
 }
 
+// A change on an Offer backdated to before it was made takes effect from
+// the first renewal after it was made.
+func TestBackdatedAmendment(t *testing.T) {
+	got, err := ServicesFromOffers([]OfferAt{
+		{Offer: offerOf("acme-v1", fee("rack-v1", "rack", "1000", 2)), From: d("2027-01-01")},
+		{Offer: offerOf("acme-v2", fee("rack-v2", "rack", "1000", 3)), From: d("2027-01-01"), MadeAt: d("2027-02-10")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if terms := got[0].Terms[1]; !effectiveFrom(terms).Equal(d("2027-02-10")) {
+		t.Errorf("the change takes effect from %s, want when it was made", effectiveFrom(terms).Format("2006-01-02"))
+	}
+}
+
+// A one-time fee is the same fee on a later Offer when its date is too: a
+// new contract's setup fee dated for that contract is charged again, and a
+// fee without a date is never charged twice.
+func TestOneTimeFeeOnALaterOffer(t *testing.T) {
+	setup := func(date string) billingv1alpha1.ServicePricingSnapshot {
+		sp := billingv1alpha1.ServicePricingSnapshot{Name: "setup", Spec: billingv1alpha1.ServicePricingSpec{
+			ChargeType: billingv1alpha1.ChargeTypeOneTime, Amount: "500"}}
+		sp.ServicePeriod = &billingv1alpha1.ServicePeriod{Start: date, End: date}
+		return sp
+	}
+	got, err := ServicesFromOffers([]OfferAt{
+		{Offer: offerOf("acme-v1", setup("2027-01-05")), From: d("2027-01-01")},
+		{Offer: offerOf("acme-v2", setup("2027-01-05")), From: d("2027-02-01")},
+		{Offer: offerOf("acme-2028", setup("2028-01-05")), From: d("2028-01-01")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !got[0].OncePeriod.Start.Equal(d("2027-01-05")) || !got[1].OncePeriod.Start.Equal(d("2028-01-05")) {
+		t.Errorf("services = %s, want the setup fee on 5 January 2027 and on 5 January 2028", summary(got))
+	}
+}
+
 func TestServicesFromOffersBadLine(t *testing.T) {
 	bad := fee("rack-v1", "rack", "lots", 1)
-	if _, err := ServicesFromOffers([]OfferAt{{offerOf("acme-v1", bad), d("2027-01-01")}}); err == nil {
+	if _, err := ServicesFromOffers([]OfferAt{{Offer: offerOf("acme-v1", bad), From: d("2027-01-01")}}); err == nil {
 		t.Error("an amount that isn't a decimal: no error")
 	}
 }

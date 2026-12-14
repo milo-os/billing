@@ -16,8 +16,14 @@ import (
 type OfferPeriodApplyConfiguration struct {
 	// Name of the Offer.
 	Name *string `json:"name,omitempty"`
-	// From is when the Offer started applying to the account.
+	// From is when the Offer started applying to the account. It can be
+	// before MadeAt, for a contract that starts in the past.
 	From *v1.Time `json:"from,omitempty"`
+	// MadeAt is when offerRef changed to the Offer. A change to a service
+	// takes effect from its first renewal on or after both From and
+	// MadeAt, so a backdated change never reaches a period that had
+	// already started.
+	MadeAt *v1.Time `json:"madeAt,omitempty"`
 }
 
 // OfferPeriodApplyConfiguration constructs a declarative configuration of the OfferPeriod type for use with
@@ -39,5 +45,13 @@ func (b *OfferPeriodApplyConfiguration) WithName(value string) *OfferPeriodApply
 // If called multiple times, the From field is set to the value of the last call.
 func (b *OfferPeriodApplyConfiguration) WithFrom(value v1.Time) *OfferPeriodApplyConfiguration {
 	b.From = &value
+	return b
+}
+
+// WithMadeAt sets the MadeAt field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the MadeAt field is set to the value of the last call.
+func (b *OfferPeriodApplyConfiguration) WithMadeAt(value v1.Time) *OfferPeriodApplyConfiguration {
+	b.MadeAt = &value
 	return b
 }

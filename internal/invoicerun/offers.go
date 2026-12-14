@@ -16,6 +16,9 @@ import (
 type OfferAt struct {
 	Offer *billingv1alpha1.Offer
 	From  time.Time
+	// MadeAt is when the account was moved onto the Offer. Unset, it's
+	// From.
+	MadeAt time.Time
 }
 
 // ServicesFromOffers returns an account's services from the Offers it has
@@ -30,6 +33,10 @@ func ServicesFromOffers(offers []OfferAt) ([]Service, error) {
 	var out []Service
 	for i, at := range offers {
 		from := at.From.UTC()
+		madeAt := at.MadeAt.UTC()
+		if at.MadeAt.IsZero() {
+			madeAt = from
+		}
 		on := map[string]bool{}
 		for _, sp := range at.Offer.Spec.ServicePricings {
 			if sp.Spec.ChargeType == billingv1alpha1.ChargeTypeUsage {
@@ -37,11 +44,19 @@ func ServicesFromOffers(offers []OfferAt) ([]Service, error) {
 			}
 			key := validation.SnapshotServiceKey(sp)
 			on[key] = true
-			terms, err := termsOf(sp, from)
+			terms, err := termsOf(sp, from, madeAt)
 			if err != nil {
 				return nil, fmt.Errorf("offer %s line %s: %w", at.Offer.Name, key, err)
 			}
-			j, seen := byKey[key]
+			id := key
+			if date, ok := oneTimeDate(sp); ok && sp.Spec.ChargeType == billingv1alpha1.ChargeTypeOneTime {
+				// A one-time fee is the same fee on a later Offer when its
+				// date is too: a new contract's setup fee dated for that
+				// contract is a new charge under the same key. Without a
+				// date it's the same fee, so it's never charged twice.
+				id = key + "@" + date.Format(time.DateOnly)
+			}
+			j, seen := byKey[id]
 			switch {
 			case !seen:
 				svc, err := serviceOf(sp, key, from)
@@ -49,10 +64,11 @@ func ServicesFromOffers(offers []OfferAt) ([]Service, error) {
 					return nil, fmt.Errorf("offer %s line %s: %w", at.Offer.Name, key, err)
 				}
 				svc.Terms = []Terms{terms}
-				byKey[key] = len(out)
+				byKey[id] = len(out)
 				out = append(out, svc)
 			case out[j].OneTime:
-				// A one-time fee is charged once, whichever Offers carry it.
+				// The same one-time fee is charged once, whichever Offers
+				// carry it.
 			default:
 				out[j].Pricing = sp.Name
 				out[j].Terms = append(out[j].Terms, terms)
@@ -70,8 +86,8 @@ func ServicesFromOffers(offers []OfferAt) ([]Service, error) {
 		if i == 0 {
 			continue
 		}
-		for key, j := range byKey {
-			if on[key] || out[j].OneTime || (out[j].EndsAt != nil && !out[j].EndsAt.After(from)) {
+		for _, j := range byKey {
+			if on[out[j].Key] || out[j].OneTime || (out[j].EndsAt != nil && !out[j].EndsAt.After(from)) {
 				continue
 			}
 			end := from
@@ -124,9 +140,23 @@ func serviceOf(sp billingv1alpha1.ServicePricingSnapshot, key string, from time.
 	return svc, nil
 }
 
-// termsOf is what a line charges, from an Offer that started applying at
-// from: that's also when the change was made.
-func termsOf(sp billingv1alpha1.ServicePricingSnapshot, from time.Time) (Terms, error) {
+// oneTimeDate is the date a one-time line gives its fee, its supply date
+// or its activation, when it gives one.
+func oneTimeDate(sp billingv1alpha1.ServicePricingSnapshot) (time.Time, bool) {
+	if sp.ServicePeriod != nil {
+		if t, err := time.Parse(time.DateOnly, sp.ServicePeriod.Start); err == nil {
+			return t, true
+		}
+	}
+	if sp.StartsAt != nil {
+		return sp.StartsAt.UTC().Truncate(24 * time.Hour), true
+	}
+	return time.Time{}, false
+}
+
+// termsOf is what a line charges, on an Offer that started applying at
+// from, moved onto at madeAt.
+func termsOf(sp billingv1alpha1.ServicePricingSnapshot, from, madeAt time.Time) (Terms, error) {
 	amount, ok := new(big.Rat).SetString(sp.Spec.Amount)
 	if !ok {
 		return Terms{}, fmt.Errorf("amount %q isn't a decimal", sp.Spec.Amount)
@@ -139,7 +169,7 @@ func termsOf(sp billingv1alpha1.ServicePricingSnapshot, from time.Time) (Terms, 
 	if sp.Discount != nil {
 		discount = int64(sp.Discount.Percentage)
 	}
-	return Terms{From: from, MadeAt: from, Quantity: quantity, UnitAmount: amount, DiscountPercent: discount}, nil
+	return Terms{From: from, MadeAt: madeAt, Quantity: quantity, UnitAmount: amount, DiscountPercent: discount}, nil
 }
 
 func intervalMonths(i billingv1alpha1.ChargeInterval) (int, error) {

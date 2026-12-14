@@ -274,10 +274,19 @@ type OfferPeriod struct {
 	// +kubebuilder:validation:MaxLength=253
 	Name string `json:"name"`
 
-	// From is when the Offer started applying to the account.
+	// From is when the Offer started applying to the account. It can be
+	// before MadeAt, for a contract that starts in the past.
 	//
 	// +kubebuilder:validation:Required
 	From metav1.Time `json:"from"`
+
+	// MadeAt is when offerRef changed to the Offer. A change to a service
+	// takes effect from its first renewal on or after both From and
+	// MadeAt, so a backdated change never reaches a period that had
+	// already started.
+	//
+	// +kubebuilder:validation:Optional
+	MadeAt *metav1.Time `json:"madeAt,omitempty"`
 }
 
 // ServiceBillingStatus is where billing has got to with one service.
