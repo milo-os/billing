@@ -348,6 +348,35 @@ spec:
                   controller.
                 format: int64
                 type: integer
+              offers:
+                description: |-
+                  Offers is every Offer the account has been on, oldest first, and when
+                  each started applying. Billing adds one whenever offerRef changes.
+                  The invoice run reads it for each service's terms over time: a line
+                  whose key is on a later Offer is the same service, and a line dropped
+                  from a later Offer has ended.
+                items:
+                  description: |-
+                    OfferPeriod is an Offer an account was on, from when it started
+                    applying.
+                  properties:
+                    from:
+                      description: From is when the Offer started applying to the
+                        account.
+                      format: date-time
+                      type: string
+                    name:
+                      description: Name of the Offer.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                  required:
+                  - from
+                  - name
+                  type: object
+                maxItems: 500
+                type: array
+                x-kubernetes-list-type: atomic
               services:
                 description: |-
                   Services is where billing has got to with each of the account's

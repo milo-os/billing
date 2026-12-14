@@ -82,6 +82,9 @@ func (p Period) String() string {
 type Service struct {
 	// Key is the service's Offer line key.
 	Key string
+	// Pricing is the name of the pricing on the service's latest Offer
+	// line, for the invoice line's description, SKU and tax code.
+	Pricing string
 	// OneTime is a fee charged once, for OncePeriod.
 	OneTime bool
 	// OncePeriod is the period a one-time fee is for: its supply date.
