@@ -81,7 +81,7 @@ func due(svc Service, p servicePeriod, date time.Time) bool {
 // serviceLines bills what's owed for each of the service's periods due on
 // date, less what's been billed for it, and credits periods billed that it
 // ended before.
-func serviceLines(svc Service, date time.Time, invoiceDay int, billed ledger) ([]Line, error) {
+func serviceLines(svc Service, date time.Time, invoiceDay int, billed ledger, others map[ledgerKey]bool) ([]Line, error) {
 	if len(svc.Terms) == 0 {
 		return nil, errors.New("has no terms")
 	}
@@ -112,7 +112,8 @@ func serviceLines(svc Service, date time.Time, invoiceDay int, billed ledger) ([
 	// A period billed that the service no longer has, because it ended
 	// before the period started, owes nothing.
 	for _, p := range billed.periodsBilled(false, svc.Key) {
-		if seen[keyOf(false, svc.Key, p)] || svc.EndsAt == nil || p.Start.Before(*svc.EndsAt) {
+		k := keyOf(false, svc.Key, p)
+		if seen[k] || others[k] || svc.EndsAt == nil || p.Start.Before(*svc.EndsAt) {
 			continue
 		}
 		already, _ := billed.billed(false, svc.Key, p)

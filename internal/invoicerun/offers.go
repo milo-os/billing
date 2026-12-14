@@ -24,10 +24,13 @@ type OfferAt struct {
 // ServicesFromOffers returns an account's services from the Offers it has
 // been on, oldest first. An Offer line is a service, and a line with the
 // same key on a later Offer is the same service: its quantity, amount and
-// discount there are a change from that Offer's start, and its dates the
-// latest. A line dropped from a later Offer ends when that Offer starts,
-// unless it ended before. Usage lines aren't services: the usage provider
-// prices them.
+// discount there are a change from that Offer, and its dates the latest.
+// A line dropped from a later Offer ends when that Offer takes effect: the
+// later of when it applies and when it was made, as for a change of terms,
+// so a backdated Offer never ends a period that had already started. A
+// line that comes back after it ended is a new service from that Offer,
+// so the time it was off isn't billed. Usage lines aren't services: the
+// usage provider prices them.
 func ServicesFromOffers(offers []OfferAt) ([]Service, error) {
 	byKey := map[string]int{}
 	var out []Service
@@ -37,6 +40,7 @@ func ServicesFromOffers(offers []OfferAt) ([]Service, error) {
 		if at.MadeAt.IsZero() {
 			madeAt = from
 		}
+		effective := effectiveFrom(Terms{From: from, MadeAt: madeAt})
 		on := map[string]bool{}
 		for _, sp := range at.Offer.Spec.ServicePricings {
 			if sp.Spec.ChargeType == billingv1alpha1.ChargeTypeUsage {
@@ -57,9 +61,16 @@ func ServicesFromOffers(offers []OfferAt) ([]Service, error) {
 				id = key + "@" + date.Format(time.DateOnly)
 			}
 			j, seen := byKey[id]
+			back := seen && !out[j].OneTime && out[j].EndsAt != nil && !out[j].EndsAt.After(effective)
 			switch {
-			case !seen:
-				svc, err := serviceOf(sp, key, from)
+			case !seen || back:
+				// A line that ended and is back starts a new service from
+				// this Offer, never before the old one ended.
+				start := from
+				if back && start.Before(*out[j].EndsAt) {
+					start = *out[j].EndsAt
+				}
+				svc, err := serviceOf(sp, key, start)
 				if err != nil {
 					return nil, fmt.Errorf("offer %s line %s: %w", at.Offer.Name, key, err)
 				}
@@ -76,21 +87,16 @@ func ServicesFromOffers(offers []OfferAt) ([]Service, error) {
 					end := sp.EndsAt.UTC()
 					out[j].EndsAt = &end
 				}
-				// A line that ended on an earlier Offer and is back on this
-				// one starts again from this Offer.
-				if out[j].EndsAt != nil && !out[j].EndsAt.After(from) && sp.EndsAt == nil {
-					out[j].EndsAt = nil
-				}
 			}
 		}
 		if i == 0 {
 			continue
 		}
 		for _, j := range byKey {
-			if on[out[j].Key] || out[j].OneTime || (out[j].EndsAt != nil && !out[j].EndsAt.After(from)) {
+			if on[out[j].Key] || out[j].OneTime || (out[j].EndsAt != nil && !out[j].EndsAt.After(effective)) {
 				continue
 			}
-			end := from
+			end := effective
 			out[j].EndsAt = &end
 		}
 	}

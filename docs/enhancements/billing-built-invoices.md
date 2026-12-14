@@ -745,7 +745,10 @@ billing to one invoicing provider. Rejected.
   it's `status.offers` on the `BillingEntitlement`, which isn't kept when an
   object is restored or recreated. Before any account switches, it needs a
   record that survives that, or earlier terms could bill periods already
-  billed differently.
+  billed differently. Accounts that existed before it start their history at
+  their current Offer, from their creation, so one that changed Offer
+  before then shows its current terms back to the start. Both are settled
+  with what production carries over.
 
 ## Implementation History
 

@@ -202,9 +202,27 @@ func Lines(in Input) ([]Line, error) {
 	}
 	billed := newLedger(in.Billed)
 
+	// A key can name more than one service: a line that ended and came
+	// back. Each one's periods are its own.
+	periodsOf := make([]map[ledgerKey]bool, len(in.Services))
+	for i, svc := range in.Services {
+		periodsOf[i] = map[ledgerKey]bool{}
+		for _, p := range periods(svc, in.InvoiceDay, NextInvoiceDate(date)) {
+			periodsOf[i][keyOf(false, svc.Key, p.Period)] = true
+		}
+	}
+
 	var lines []Line
-	for _, svc := range in.Services {
-		got, err := serviceLines(svc, date, in.InvoiceDay, billed)
+	for i, svc := range in.Services {
+		others := map[ledgerKey]bool{}
+		for j, o := range in.Services {
+			if j != i && o.Key == svc.Key {
+				for k := range periodsOf[j] {
+					others[k] = true
+				}
+			}
+		}
+		got, err := serviceLines(svc, date, in.InvoiceDay, billed, others)
 		if err != nil {
 			return nil, fmt.Errorf("service %s: %w", svc.Key, err)
 		}

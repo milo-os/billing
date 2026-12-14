@@ -137,3 +137,68 @@ func TestServicesFromOffersBadLine(t *testing.T) {
 		t.Error("an amount that isn't a decimal: no error")
 	}
 }
+
+// runOn builds the account's services from the Offers it has been on by
+// each date, and runs that date's invoice.
+func runOn(t *testing.T, a *account, history []OfferAt, date string, want ...string) {
+	t.Helper()
+	var known []OfferAt
+	for _, h := range history {
+		made := h.MadeAt
+		if made.IsZero() {
+			made = h.From
+		}
+		if !made.After(d(date)) {
+			known = append(known, h)
+		}
+	}
+	svcs, err := ServicesFromOffers(known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.services = svcs
+	a.expect(date, want...)
+}
+
+// Support billed January to June, then on 10 June an Offer backdated to
+// 1 February drops it. It ends when the Offer was made: June had started,
+// so it's kept, and nothing is credited.
+func TestDroppedByABackdatedOffer(t *testing.T) {
+	history := []OfferAt{
+		{Offer: offerOf("acme-v1", fee("rack-v1", "rack", "1000", 1), fee("support-v1", "support", "200", 1)), From: d("2027-01-01")},
+		{Offer: offerOf("acme-v2", fee("rack-v1", "rack", "1000", 1)), From: d("2027-02-01"), MadeAt: d("2027-06-10")},
+	}
+	a := &account{t: t, invoiceDay: 1}
+	runOn(t, a, history, "2027-01-01",
+		"Service Period rack 1 Jan 2027..31 Jan 2027 1000.00",
+		"Service Period support 1 Jan 2027..31 Jan 2027 200.00")
+	for _, month := range []string{"02", "03", "04", "05", "06"} {
+		a.services, _ = ServicesFromOffers(history[:1])
+		lines := a.runQuiet("2027-" + month + "-01")
+		if len(lines) != 2 {
+			t.Fatalf("2027-%s-01: %v", month, lines)
+		}
+	}
+	runOn(t, a, history, "2027-07-01",
+		"Service Period rack 1 Jul 2027..31 Jul 2027 1000.00")
+}
+
+// Support dropped on 15 February and back on 20 May is a new service from
+// 20 May: March, April and the start of May aren't billed.
+func TestLineBack(t *testing.T) {
+	history := []OfferAt{
+		{Offer: offerOf("acme-v1", fee("support-v1", "support", "200", 1)), From: d("2027-01-01")},
+		{Offer: offerOf("acme-v2"), From: d("2027-02-15")},
+		{Offer: offerOf("acme-v3", fee("support-v1", "support", "200", 1)), From: d("2027-05-20")},
+	}
+	a := &account{t: t, invoiceDay: 1}
+	runOn(t, a, history, "2027-01-01", "Service Period support 1 Jan 2027..31 Jan 2027 200.00")
+	runOn(t, a, history, "2027-02-01", "Service Period support 1 Feb 2027..28 Feb 2027 200.00")
+	runOn(t, a, history, "2027-03-01")
+	runOn(t, a, history, "2027-04-01")
+	runOn(t, a, history, "2027-05-01")
+	runOn(t, a, history, "2027-06-01",
+		"Service Period support 20 May 2027..19 Jun 2027 200.00",
+		"Service Period support 20 Jun 2027..19 Jul 2027 200.00")
+	runOn(t, a, history, "2027-06-01")
+}
