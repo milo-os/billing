@@ -252,3 +252,94 @@ func fieldSet(errs field.ErrorList) map[string]bool {
 	}
 	return out
 }
+
+func pricedQuery() *UsageQuery {
+	mid := start.Add(10 * 24 * time.Hour)
+	end := start.Add(31 * 24 * time.Hour)
+	q := &UsageQuery{Spec: UsageQuerySpec{
+		StartTime:       metav1.NewTime(start),
+		EndTime:         metav1.NewTime(end),
+		BillingAccounts: []BillingAccountReference{{Namespace: "organization-acme", Name: "acme"}},
+		Pricing: &UsagePricing{Offers: []UsagePricingOffer{
+			{Name: "payg-v6", StartTime: metav1.NewTime(start), EndTime: metav1.NewTime(mid)},
+			{Name: "payg-v7", StartTime: metav1.NewTime(mid), EndTime: metav1.NewTime(end)},
+		}},
+	}}
+	q.SetDefaults()
+	return q
+}
+
+func TestValidatePricing(t *testing.T) {
+	tests := []struct {
+		name    string
+		mutate  func(q *UsageQuery)
+		wantErr string
+	}{
+		{name: "an Offer change mid-period", mutate: func(*UsageQuery) {}},
+		{
+			name: "tiers counted from earlier",
+			mutate: func(q *UsageQuery) {
+				t := metav1.NewTime(start.Add(-5 * 24 * time.Hour))
+				q.Spec.Pricing.TierStartTime = &t
+			},
+		},
+		{
+			name: "tiers counted from later",
+			mutate: func(q *UsageQuery) {
+				t := metav1.NewTime(start.Add(24 * time.Hour))
+				q.Spec.Pricing.TierStartTime = &t
+			},
+			wantErr: "spec.pricing.tierStartTime",
+		},
+		{
+			name:    "two billing accounts",
+			mutate:  func(q *UsageQuery) { q.Spec.BillingAccounts = append(q.Spec.BillingAccounts, BillingAccountReference{Name: "other"}) },
+			wantErr: "exactly one billing account",
+		},
+		{
+			name:    "a breakdown",
+			mutate:  func(q *UsageQuery) { q.Spec.Groupings = []UsageGrouping{{GroupBy: []string{"region"}}} },
+			wantErr: "spec.groupings: Forbidden",
+		},
+		{
+			name:    "spend too",
+			mutate:  func(q *UsageQuery) { q.Spec.IncludeSpend = true },
+			wantErr: "spec.includeSpend: Forbidden",
+		},
+		{
+			name:    "no Offers",
+			mutate:  func(q *UsageQuery) { q.Spec.Pricing.Offers = nil },
+			wantErr: "spec.pricing.offers: Required",
+		},
+		{
+			name: "a gap between Offers",
+			mutate: func(q *UsageQuery) {
+				q.Spec.Pricing.Offers[1].StartTime = metav1.NewTime(q.Spec.Pricing.Offers[1].StartTime.Add(time.Hour))
+			},
+			wantErr: "spec.pricing.offers[1].startTime",
+		},
+		{
+			name: "short of the end",
+			mutate: func(q *UsageQuery) {
+				q.Spec.Pricing.Offers[1].EndTime = metav1.NewTime(q.Spec.EndTime.Add(-time.Hour))
+			},
+			wantErr: "must be the query's endTime",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q := pricedQuery()
+			tt.mutate(q)
+			errs := q.Validate()
+			if tt.wantErr == "" {
+				if len(errs) > 0 {
+					t.Fatalf("unexpected errors: %v", errs)
+				}
+				return
+			}
+			if !strings.Contains(errs.ToAggregate().Error(), tt.wantErr) {
+				t.Fatalf("errors %v don't contain %q", errs, tt.wantErr)
+			}
+		})
+	}
+}

@@ -19,6 +19,7 @@ latest-milestone: "v0"
   - [Risks and Mitigations](#risks-and-mitigations)
 - [Design Details](#design-details)
   - [UsageQuery Resource](#usagequery-resource)
+  - [Priced Queries](#priced-queries)
   - [What Lives Where](#what-lives-where)
   - [Provider Implementation Pattern](#provider-implementation-pattern)
   - [IAM](#iam)
@@ -216,6 +217,60 @@ status:
 
 Values are decimal strings, because Kubernetes APIs do not use floats.
 
+### Priced Queries
+
+Billing's invoice run asks for usage priced line by line, the way an invoice
+bills it ([Billing Builds Its Own Invoices](billing-built-invoices.md#usage)).
+It sets `spec.pricing` with the Offer that applied to each part of the
+period. The provider prices the usage from those Offers' own prices, not the
+account's OpenMeter plan:
+
+```yaml
+spec:
+  startTime: "2026-12-15T00:00:00Z"
+  endTime: "2027-01-15T00:00:00Z"
+  billingAccounts:
+    - { namespace: organization-acme, name: acme-main }
+  pricing:
+    offers:                           # cover the time range exactly, oldest first
+      - { name: payg-v6, startTime: "2026-12-15T00:00:00Z", endTime: "2026-12-20T00:00:00Z" }
+      - { name: payg-v7, startTime: "2026-12-20T00:00:00Z", endTime: "2027-01-15T00:00:00Z" }
+    tierStartTime: "2026-12-15T00:00:00Z"   # tiers count from here; defaults to startTime
+status:
+  usageCompleteThrough: "2027-01-14T00:00:00Z"
+  lines:
+    - offer: payg-v6
+      serviceKey: compute-cpu
+      servicePricing: compute-cpu-v3
+      meterDefinition: compute.miloapis.com-instance-cpu-hours
+      startTime: "2026-12-15T00:00:00Z"
+      endTime: "2026-12-20T00:00:00Z"
+      quantity: "120.5"
+      unit: vcpu-hour
+      amountBeforeDiscounts: "3.0125"
+      discountAmount: "0"
+      amount: "3.0125"
+      currency: USD
+  pricingError: ""                    # set when any usage couldn't be priced; lines are then empty
+```
+
+- **One line per usage price per Offer.** A pricing with a rate per region
+  gives one line per region, with `match` set. Prices without usage are
+  left out.
+- **Tiers and free allowances count across the whole period.** Usage from
+  `tierStartTime` onwards counts towards the tiers, across Offers, so an
+  Offer change mid-period doesn't restart them.
+- **Not rounded.** The invoice rounds each line once.
+- **All or nothing.** If any usage can't be read or priced, `pricingError`
+  says why and there are no lines, so an invoice is never built from part
+  of the usage.
+- **How complete.** `usageCompleteThrough` is how far the usage pipeline had
+  got. Billing waits for it to reach the end of a period before freezing
+  that period's invoice.
+- **Platform only.** Only billing's controller asks for priced usage. It
+  names exactly one billing account, and leaves out projects, meters,
+  groupings, granularity and `includeSpend`.
+
 ### What Lives Where
 
 | Piece | Repository |
@@ -278,6 +333,8 @@ A provider's REST storage for `usagequeries`:
   Scope rules described as the provider implements them.
 - 2026-10-15: `includeSpend` returns what the usage costs, per meter and in
   total.
+- 2026-12-14: `spec.pricing` prices usage line by line from given Offers,
+  for billing's invoice run.
 - 2026-10-19: Usage is converted into each `ServicePricing`'s pricing unit.
 - 2026-10-27: Spend includes the account's Offer discounts.
 - 2026-11-24: Spend also gives the amount before discounts and the discount,
