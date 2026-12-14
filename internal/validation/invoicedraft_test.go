@@ -46,12 +46,6 @@ func TestValidateInvoiceDraftCreate(t *testing.T) {
 		{name: "staff's separate invoice", draft: invoiceDraft("", staff)},
 		{name: "staff adding a billing line", draft: invoiceDraft("", service), wantErr: "only billing writes"},
 		{
-			name:    "a carried over line",
-			draft:   invoiceDraft("", draftLine(billingv1alpha1.InvoiceLineSourceCarriedOver, "10.00")),
-			opts:    billing,
-			wantErr: "CarriedOver lines",
-		},
-		{
 			name: "a billing line without its period",
 			draft: invoiceDraft("", func() billingv1alpha1.InvoiceLine {
 				l := service

@@ -42,7 +42,7 @@ const (
 
 // InvoiceLineSource is where an invoice line comes from.
 //
-// +kubebuilder:validation:Enum=Service;Usage;Credit;Staff;CarriedOver
+// +kubebuilder:validation:Enum=Service;Usage;Credit;Staff
 type InvoiceLineSource string
 
 const (
@@ -57,10 +57,6 @@ const (
 	InvoiceLineSourceCredit InvoiceLineSource = "Credit"
 	// InvoiceLineSourceStaff was added by staff.
 	InvoiceLineSourceStaff InvoiceLineSource = "Staff"
-	// InvoiceLineSourceCarriedOver was billed by OpenMeter before the
-	// account moved to invoices billing builds. It's only ever on an
-	// Invoice already sent.
-	InvoiceLineSourceCarriedOver InvoiceLineSource = "CarriedOver"
 )
 
 // InvoiceDraftSpec is an invoice before it's sent.
@@ -125,6 +121,14 @@ type InvoiceLine struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxLength=63
 	ServiceKey string `json:"serviceKey,omitempty"`
+
+	// Rate is the rate of a usage line's price, when the price has one per
+	// dimension value, as "<dimension>=<value>", such as "region=us-east".
+	// Unset for the catch-all rate and a price with one rate.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=200
+	Rate string `json:"rate,omitempty"`
 
 	// Period is what the line bills for: a service's period, or a usage
 	// period. Every billing line has one.

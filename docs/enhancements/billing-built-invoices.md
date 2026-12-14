@@ -38,7 +38,7 @@ latest-milestone: "v0"
   - [Activity](#activity)
 - [What Goes Away](#what-goes-away)
 - [Rollout](#rollout)
-  - [Carrying Over What OpenMeter Billed](#carrying-over-what-openmeter-billed)
+  - [Switching an Account](#switching-an-account)
 - [Testing](#testing)
 - [Alternatives](#alternatives)
 - [Open Questions](#open-questions)
@@ -506,7 +506,7 @@ This needs nothing beyond staff lines, and comes after the rest.
 | Offer line (`ServicePricingRef`) | `key`: the line's identity across Offer versions, defaulting to the price and location. `startsAt` (activation), `billingStartsAt`, `endsAt`, `alignToInvoiceDate` and `parentKey` (for a child service). `location` and `note` come from [Pricing by Location][location-pricing]. `periods` stays, as another way to set `endsAt`. |
 | `BillingEntitlement` | `spec.invoiceDay` (1 to 28), set by billing at first use and changeable by staff. It replaces `contract.billingDay` and `billingDayOfMonth`. `status.services`: each line's last billed period and next renewal date. `status.offers`: every Offer the account has been on, from when it applied and when it was made, which gives each service its terms over time. `contract.term` stays: at its end, `Stop` ends the lines and moves the account to `offerAfterRef`, as today. |
 | `InvoiceDraft` (new) | An invoice before it's sent, which only staff can read. Billing keeps the account's upcoming one, and staff make separate ones. `spec.date`, `spec.send` (now, or on the date) and `spec.release` (for a held draft). `spec.lines`, each with a `source` (`Service`, `Usage`, `Credit` or `Staff`), description, service key, location, period, quantity, unit amount, unit, amount, discount, `servicePricingRef`, SKU, tax code, and a staff note. Phases `Draft`, `Frozen`, `Held` and `Sent`, with the hold reasons. Account drafts are named `<account>-<date>`. |
-| `Invoice` | Billing creates it from a draft when the draft is sent, with the same name and lines, without staff notes. `CarriedOver` lines are written by openmeter-provider. Customers read it as today. |
+| `Invoice` | Billing creates it from a draft when the draft is sent, with the same name and lines, without staff notes. Customers read it as today. |
 | `Charge`, `ChargeDraft` | Removed. See [One-Time Fees and Staff Lines](#one-time-fees-and-staff-lines). |
 | `UsageQuery` | A priced mode: an account, a period split by Offer, and the start of the usage period for tiers. It returns one line per usage price, with metered quantity, amount before discounts and discount. |
 | `InvoiceRequest` | Previews of an Offer change call the run as a dry run instead of the provider. Charge-draft previews go: a draft invoice previews itself. |
@@ -568,8 +568,7 @@ stripe-provider.
   refused, unless the line has ended.
 - `spec.invoiceDay` is 1 to 28. Only staff can change it once set.
 - Only billing's controller can write lines whose source is `Service`,
-  `Usage` or `Credit`, and only openmeter-provider can write `CarriedOver`
-  lines, once, while it carries an account over.
+  `Usage` or `Credit`.
 - Staff can add, change and remove `Staff` lines while the draft is in
   `Draft`, and set `spec.release` on a held draft.
 - A staff line has the same limits as a `Charge` today: quantity, unit
@@ -623,49 +622,39 @@ Events, following the [billing activity](billing-activity.md) contract:
 1. **Services and invoice dates in the API,** with nothing reading them yet.
    Existing lines get their dates from the contract, and accounts their
    invoice day from today's rules.
-2. **The run in shadow mode on staging.** It builds `InvoiceDraft`s that
-   are never sent, next to OpenMeter's, and reports every difference.
-3. **Staging switches**, a few accounts at a time, by configuration. For a
-   switched account, openmeter-provider stops writing its OpenMeter invoices
-   to Stripe and removes its subscription. Charges still waiting become
-   staff lines on the account's upcoming invoice. Before the switch, the
-   account's history is [carried over](#carrying-over-what-openmeter-billed).
-   The staff portal adds lines to invoices instead of making charges.
+2. **The run, and sending what it builds,** behind `invoiceRun` in billing's
+   configuration, off by default.
+3. **Staging switches**, by configuration. For a switched account,
+   openmeter-provider stops writing its OpenMeter invoices to Stripe and
+   removes its subscription, and billing takes over from the account's
+   [switch date](#switching-an-account). Charges still waiting become staff
+   lines on the account's upcoming invoice. The staff portal adds lines to
+   invoices instead of making charges.
 4. **Two or three staging cycles** checked against invoices worked out by
    hand.
-5. **Production,** carrying over any accounts already billed there, with no
-   period billed twice or missed.
+5. **Production.** Nobody is billed there yet, so it switches the same way
+   with nothing to take over.
 6. **Removal** of [what goes away](#what-goes-away), including the `Charge`
    and `ChargeDraft` APIs once no account uses them.
 
 Credits, holds that need inventory data and child services can follow
 step 5.
 
-### Carrying Over What OpenMeter Billed
+### Switching an Account
 
-The never-twice rule subtracts what's already been billed, so billing needs
-OpenMeter's invoices as lines before it bills anything for an account.
-Today an `Invoice` only has its account and period, with no lines.
+The never-twice rule subtracts what's already been billed. Rather than copy
+OpenMeter's past invoices in as lines, billing takes over from a **switch
+date**: the first invoice date it builds for the account.
 
-When an account switches, openmeter-provider copies the lines of every
-invoice OpenMeter issued for it into the matching `Invoice`, as lines with
-the source `CarriedOver`: what each line billed (a service and period, or a
-usage price and period), its quantity and its amount. It copies every
-invoice that has a service period still running or not yet started, and
-every usage period still open to late events. Older invoices can't affect
-a run, so they're left as they are.
+- A service period due on an invoice before the switch date was billed by
+  OpenMeter, and billing doesn't bill it again. One due on the switch date
+  or after is billing's.
+- Usage is billing's from the start of the usage period that ends on the
+  switch date.
+- Charges still waiting become staff lines on the first draft.
 
-- `CarriedOver` lines are written once, by the provider, and never sent:
-  the invoice already went out.
-- Billing doesn't switch an account until the provider reports the copy is
-  complete, as a condition on the `BillingEntitlement`.
-- The first usage period billing invoices starts where OpenMeter's last
-  invoiced usage period ended, so no usage falls between the two.
-- A charge OpenMeter already put on an issued invoice is copied the same
-  way. One still waiting becomes a staff line.
-
-So the first run on a switched account finds OpenMeter's last periods
-already billed, and bills nothing for them again.
+So the first invoice billing builds picks up exactly where OpenMeter's last
+one left off.
 
 ## Testing
 
@@ -678,8 +667,9 @@ already billed, and bills nothing for them again.
 - **Changes:** a third rack added mid-period as its own service, billed on
   its own dates; a change of quantity or amount taking effect from the next
   renewal, in advance and in arrears; each run twice.
-- **Carrying over:** an account switched mid-period, with OpenMeter's last
-  invoice copied in. The first run bills nothing OpenMeter already billed.
+- **Switching:** an account switched mid-period. The first invoice bills
+  nothing due on an invoice before the switch date, and everything due
+  from it.
 - **Child services:** overage bills once, on the master's period, and the
   same meter never appears in the account's usage lines.
 - **Ending before an invoiced period starts:** the whole period comes back
@@ -740,15 +730,14 @@ billing to one invoicing provider. Rejected.
   into a new Offer version. Contract fees today are per-account prices with
   new names on each amendment, so the key can't default to the price name
   for those.
-- **What production carries over** when we switch, and on which date.
-- **A durable record of each account's Offers over time.** For shadow mode
-  it's `status.offers` on the `BillingEntitlement`, which isn't kept when an
+- **A durable record of each account's Offers over time.** Today it's `status.offers` on the `BillingEntitlement`, which isn't kept when an
   object is restored or recreated. Before any account switches, it needs a
   record that survives that, or earlier terms could bill periods already
   billed differently. Accounts that existed before it start their history at
   their current Offer, from their creation, so one that changed Offer
-  before then shows its current terms back to the start. Both are settled
-  with what production carries over.
+  before then shows its current terms back to the start. Only periods from
+  its switch date are billed, which limits it to accounts that change Offer
+  around their switch.
 
 ## Implementation History
 
@@ -771,5 +760,8 @@ billing to one invoicing provider. Rejected.
   change applies from the next renewal, with no proration. Late usage goes
   on the next invoice, and lowering usage is a manual credit. Credit is
   applied after tax, like a payment.
+- 2026-12-14: No shadow mode: staging switches straight to invoices billing
+  builds, from a switch date per account instead of carrying OpenMeter's
+  invoices over. Nobody is billed in production yet.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953

@@ -63,6 +63,7 @@ rules:
   - billingentitlements/status
   - charges/status
   - creditgrants/status
+  - invoicedrafts/status
   - meterdefinitions/status
   - monitoredresourcetypes/status
   - offers/status
@@ -88,6 +89,18 @@ rules:
   - get
   - list
   - watch
+- apiGroups:
+  - billing.miloapis.com
+  resources:
+  - invoicedrafts
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+  - update
+  - watch
+  - writeBillingLines
 - apiGroups:
   - billing.miloapis.com
   resources:
@@ -154,3 +167,9 @@ rules:
   verbs:
   - get
   - list
+- apiGroups:
+  - usage.billing.miloapis.com
+  resources:
+  - usagequeries
+  verbs:
+  - create

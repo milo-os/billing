@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package controller
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	usagev1alpha1 "go.miloapis.com/billing/api/usage/v1alpha1"
+	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
+	"go.miloapis.com/billing/internal/invoicerun"
+)
+
+const runNS = "organization-acme"
+
+// fakeUsage prices each usage period at amounts[period start], complete
+// through complete.
+type fakeUsage struct {
+	amounts  map[string]string
+	complete time.Time
+	err      error
+	queries  []string
+}
+
+func (f *fakeUsage) PriceUsage(_ context.Context, _ types.NamespacedName, p invoicerun.Period,
+	offers []usagev1alpha1.UsagePricingOffer) ([]usagev1alpha1.PricedUsageLine, time.Time, error) {
+	f.queries = append(f.queries, p.String())
+	if f.err != nil {
+		return nil, time.Time{}, f.err
+	}
+	amount, ok := f.amounts[p.Start.Format(time.DateOnly)]
+	if !ok {
+		return nil, f.complete, nil
+	}
+	return []usagev1alpha1.PricedUsageLine{{
+		Offer: offers[0].Name, ServiceKey: "cpu", ServicePricing: "cpu-v1", MeterDefinition: "cpu-hours",
+		StartTime: metav1.NewTime(p.Start), EndTime: metav1.NewTime(p.End),
+		Quantity: "100", Unit: "vcpu-hour",
+		AmountBeforeDiscounts: amount, DiscountAmount: "0", Amount: amount, Currency: "USD",
+	}}, f.complete, nil
+}
+
+func runDay(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		t, err = time.Parse(time.DateOnly, s)
+	}
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+// runWorld is an account invoiced on the 15th, on an Offer with two racks
+// billed monthly in advance and CPU usage, since 15 December.
+func runWorld(t *testing.T, invoiceDay int32) client.Client {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := billingv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	offer := &billingv1alpha1.Offer{
+		ObjectMeta: metav1.ObjectMeta{Name: "acme-v1"},
+		Spec: billingv1alpha1.OfferSpec{
+			LaunchStage: billingv1alpha1.OfferLaunchStageGA,
+			ServicePricings: []billingv1alpha1.ServicePricingSnapshot{
+				{Name: "rack-v1", Key: "rack", Quantity: 2, Spec: billingv1alpha1.ServicePricingSpec{
+					ChargeType: billingv1alpha1.ChargeTypeRecurring, Interval: billingv1alpha1.ChargeIntervalMonthly,
+					Amount: "1000", DisplayName: "Colocation Rack", SKU: "COLO-RACK", Tax: &billingv1alpha1.PricingTax{Code: "txcd_10000000"},
+				}},
+				{Name: "cpu-v1", Spec: billingv1alpha1.ServicePricingSpec{
+					ChargeType: billingv1alpha1.ChargeTypeUsage, DisplayName: "Compute", PricingUnit: "vcpu-hour",
+				}},
+			},
+		},
+	}
+	be := &billingv1alpha1.BillingEntitlement{
+		ObjectMeta: metav1.ObjectMeta{Namespace: runNS, Name: "acme"},
+		Spec: billingv1alpha1.BillingEntitlementSpec{
+			BillingAccountRef: billingv1alpha1.BillingAccountRef{Name: "acme"},
+			OfferRef:          billingv1alpha1.OfferReference{Name: "acme-v1"},
+			InvoiceDay:        invoiceDay,
+		},
+		Status: billingv1alpha1.BillingEntitlementStatus{Offers: []billingv1alpha1.OfferPeriod{
+			{Name: "acme-v1", From: metav1.NewTime(runDay("2026-12-15"))},
+		}},
+	}
+	return fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(offer, be).
+		WithStatusSubresource(&billingv1alpha1.BillingEntitlement{}, &billingv1alpha1.InvoiceDraft{}).
+		Build()
+}
+
+func reconcileRun(t *testing.T, cl client.Client, usage UsagePricer, now string) reconcile.Result {
+	t.Helper()
+	r := &InvoiceRunReconciler{client: cl, Usage: usage, now: func() time.Time { return runDay(now) }}
+	res, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Namespace: runNS, Name: "acme"}})
+	if err != nil {
+		t.Fatalf("reconcile at %s: %v", now, err)
+	}
+	return res
+}
+
+func getDraft(t *testing.T, cl client.Client, name string) *billingv1alpha1.InvoiceDraft {
+	t.Helper()
+	var d billingv1alpha1.InvoiceDraft
+	if err := cl.Get(context.Background(), types.NamespacedName{Namespace: runNS, Name: name}, &d); err != nil {
+		t.Fatalf("draft %s: %v", name, err)
+	}
+	return &d
+}
+
+func showDraft(d *billingv1alpha1.InvoiceDraft) string {
+	var out []string
+	for _, l := range d.Spec.Lines {
+		s := string(l.Source) + " " + l.Description + " " + l.Amount
+		if l.Period != nil {
+			s += " " + l.Period.Start.UTC().Format(time.DateOnly) + "/" + l.Period.End.UTC().Format(time.DateOnly)
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestInvoiceRunSetsTheInvoiceDay(t *testing.T) {
+	cl := runWorld(t, 0)
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
+	var be billingv1alpha1.BillingEntitlement
+	if err := cl.Get(context.Background(), types.NamespacedName{Namespace: runNS, Name: "acme"}, &be); err != nil {
+		t.Fatal(err)
+	}
+	if be.Spec.InvoiceDay != 15 {
+		t.Errorf("invoiceDay = %d, want 15, from the account's first use", be.Spec.InvoiceDay)
+	}
+}
+
+func TestInvoiceRun(t *testing.T) {
+	cl := runWorld(t, 15)
+	usage := &fakeUsage{
+		amounts:  map[string]string{"2026-12-15": "12.345", "2027-01-15": "20"},
+		complete: runDay("2027-01-10"),
+	}
+
+	// Before its date: the upcoming invoice is built, and waits.
+	res := reconcileRun(t, cl, usage, "2027-01-10T09:00:00Z")
+	draft := getDraft(t, cl, "acme-2027-01-15")
+	// The December rack period is due on an invoice before the switch
+	// date: OpenMeter billed it.
+	want := strings.Join([]string{
+		"Service Colocation Rack 2000.00 2027-01-15/2027-02-15",
+		"Usage Compute 12.35 2026-12-15/2027-01-15",
+	}, "\n")
+	if got := showDraft(draft); got != want {
+		t.Fatalf("draft:\n%s\nwant:\n%s", got, want)
+	}
+	if draft.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft || draft.Status.Total != "2012.35" {
+		t.Errorf("status = %s %s, want Draft 2012.35", draft.Status.Phase, draft.Status.Total)
+	}
+	if rack := draft.Spec.Lines[0]; rack.SKU != "COLO-RACK" || rack.TaxCode != "txcd_10000000" || rack.UnitAmount != "1000.00" || rack.Quantity != "2" {
+		t.Errorf("rack line = %+v", rack)
+	}
+	if draft.Labels[InvoiceRunAccountLabel] != "acme" {
+		t.Errorf("labels = %v", draft.Labels)
+	}
+	if res.RequeueAfter <= 0 || res.RequeueAfter > time.Hour {
+		t.Errorf("requeue after %s, want within the hour", res.RequeueAfter)
+	}
+
+	// Staff add a line; the next build keeps it.
+	draft.Spec.Lines = append(draft.Spec.Lines, billingv1alpha1.InvoiceLine{
+		Source: billingv1alpha1.InvoiceLineSourceStaff, Description: "Remote hands", Amount: "150.00", Note: "ticket 123",
+	})
+	if err := cl.Update(context.Background(), draft); err != nil {
+		t.Fatal(err)
+	}
+	reconcileRun(t, cl, usage, "2027-01-12T09:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-01-15"); len(got.Spec.Lines) != 3 || got.Spec.Lines[2].Note != "ticket 123" {
+		t.Fatalf("staff line not kept:\n%s", showDraft(got))
+	}
+
+	// On its date, usage isn't complete yet: it waits.
+	reconcileRun(t, cl, usage, "2027-01-15T01:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-01-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft {
+		t.Fatalf("phase = %s before usage was complete, want Draft", got.Status.Phase)
+	}
+
+	// Usage is complete: it's frozen, and the next one starts.
+	usage.complete = runDay("2027-01-15T02:00:00Z")
+	reconcileRun(t, cl, usage, "2027-01-15T04:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-01-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseFrozen {
+		t.Fatalf("phase = %s, want Frozen", got.Status.Phase)
+	}
+	reconcileRun(t, cl, usage, "2027-01-15T04:00:01Z")
+	next := getDraft(t, cl, "acme-2027-02-15")
+	// Nothing on the frozen invoice is billed again: December's usage is
+	// priced again for late events and unchanged.
+	want = strings.Join([]string{
+		"Service Colocation Rack 2000.00 2027-02-15/2027-03-15",
+		"Usage Compute 20.00 2027-01-15/2027-02-15",
+	}, "\n")
+	if got := showDraft(next); got != want {
+		t.Fatalf("next draft:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestInvoiceRunHoldsWithoutUsage(t *testing.T) {
+	cl := runWorld(t, 15)
+	usage := &fakeUsage{err: errors.New("usage provider unavailable")}
+	reconcileRun(t, cl, usage, "2027-01-15T01:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-01-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft {
+		t.Fatalf("phase = %s on its date without usage, want Draft while it waits", got.Status.Phase)
+	}
+	reconcileRun(t, cl, usage, "2027-01-17T02:00:00Z")
+	got := getDraft(t, cl, "acme-2027-01-15")
+	if got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || len(got.Status.Holds) != 1 || got.Status.Holds[0].Check != "MissingDays" {
+		t.Errorf("status = %+v, want Held for MissingDays", got.Status)
+	}
+}
+
+func TestOffersOver(t *testing.T) {
+	history := []billingv1alpha1.OfferPeriod{
+		{Name: "payg-v6", From: metav1.NewTime(runDay("2026-10-01"))},
+		{Name: "payg-v7", From: metav1.NewTime(runDay("2026-12-20"))},
+	}
+	var got []string
+	for _, o := range offersOver(history, invoicerun.Period{Start: runDay("2026-12-15"), End: runDay("2027-01-15")}) {
+		got = append(got, o.Name+" "+o.StartTime.UTC().Format(time.DateOnly)+"/"+o.EndTime.UTC().Format(time.DateOnly))
+	}
+	want := "payg-v6 2026-12-15/2026-12-20 payg-v7 2026-12-20/2027-01-15"
+	if strings.Join(got, " ") != want {
+		t.Errorf("offersOver = %v, want %s", got, want)
+	}
+}

@@ -182,6 +182,10 @@ type Input struct {
 	Usage []PricedUsage
 	// Billed is every line already billed on invoices that aren't voided.
 	Billed []BilledLine
+	// BilledBefore, when set, is the account's switch date: the first
+	// invoice date billing builds for it. A service period due on an
+	// invoice before it was billed by OpenMeter, and isn't billed again.
+	BilledBefore time.Time
 }
 
 // NextInvoiceDate is the invoice date after date.
@@ -222,7 +226,7 @@ func Lines(in Input) ([]Line, error) {
 				}
 			}
 		}
-		got, err := serviceLines(svc, date, in.InvoiceDay, billed, others)
+		got, err := serviceLines(svc, date, in.InvoiceDay, billed, others, in.BilledBefore)
 		if err != nil {
 			return nil, fmt.Errorf("service %s: %w", svc.Key, err)
 		}

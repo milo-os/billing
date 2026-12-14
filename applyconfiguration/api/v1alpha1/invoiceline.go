@@ -21,6 +21,10 @@ type InvoiceLineApplyConfiguration struct {
 	// ServiceKey is the key of the Offer line the line bills, or the
 	// service its usage was under.
 	ServiceKey *string `json:"serviceKey,omitempty"`
+	// Rate is the rate of a usage line's price, when the price has one per
+	// dimension value, as "<dimension>=<value>", such as "region=us-east".
+	// Unset for the catch-all rate and a price with one rate.
+	Rate *string `json:"rate,omitempty"`
 	// Period is what the line bills for: a service's period, or a usage
 	// period. Every billing line has one.
 	Period *BilledPeriodApplyConfiguration `json:"period,omitempty"`
@@ -74,6 +78,14 @@ func (b *InvoiceLineApplyConfiguration) WithDescription(value string) *InvoiceLi
 // If called multiple times, the ServiceKey field is set to the value of the last call.
 func (b *InvoiceLineApplyConfiguration) WithServiceKey(value string) *InvoiceLineApplyConfiguration {
 	b.ServiceKey = &value
+	return b
+}
+
+// WithRate sets the Rate field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Rate field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithRate(value string) *InvoiceLineApplyConfiguration {
+	b.Rate = &value
 	return b
 }
 
