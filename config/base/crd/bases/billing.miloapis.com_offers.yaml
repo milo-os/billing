@@ -110,6 +110,22 @@ spec:
                     ServicePricingRef names a ServicePricing resource referenced by an Offer
                     while in Draft. Namespace defaults to milo-system when omitted.
                   properties:
+                    alignToInvoiceDate:
+                      description: |-
+                        AlignToInvoiceDate lines a Recurring service up with the account:
+                        it's charged a stub from billingStartsAt to the account's next
+                        invoice date, and renews on the invoice date after that.
+                      type: boolean
+                    billingStartsAt:
+                      description: |-
+                        BillingStartsAt is when a Recurring service starts billing, at
+                        midnight UTC, on or after startsAt. Its periods are counted from it.
+                        Unset, it's startsAt, or the 1st of the next month when startsAt is
+                        on the 29th to the 31st. The days from startsAt to it are charged as
+                        a stub at the daily rate. It must be the 1st to the 28th unless the
+                        service is aligned to the invoice date.
+                      format: date-time
+                      type: string
                     billingTiming:
                       description: |-
                         BillingTiming is when a Recurring fee is invoiced: InArrears at the
@@ -137,6 +153,24 @@ spec:
                       required:
                       - percentage
                       type: object
+                    endsAt:
+                      description: |-
+                        EndsAt is when a Recurring service stops, at midnight UTC, after it
+                        starts billing. Notice given mid-period ends it at the end of that
+                        period, with no partial refund. Unset, it runs until it's changed.
+                        Not allowed with periods, which is another way to set it.
+                      format: date-time
+                      type: string
+                    key:
+                      description: |-
+                        Key is the line's identity across versions of the account's Offer.
+                        A line with the same key on the next version is the same service,
+                        and keeps its billing history. Defaults to the pricing's name.
+                        Staff set it on contract fees, whose pricings get a new name on
+                        every amendment, so the fee keeps its key.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
                     name:
                       description: Name is the metadata.name of the ServicePricing.
                       maxLength: 253
@@ -147,6 +181,15 @@ spec:
                         Namespace is the namespace of the ServicePricing. Defaults to
                         milo-system when empty.
                       maxLength: 63
+                      type: string
+                    parentKey:
+                      description: |-
+                        ParentKey makes a Usage line a child of a Recurring line on the same
+                        Offer, such as power used above a power reservation. The child is
+                        measured over its parent's periods, against its commitment, and ends
+                        when the parent does.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                       type: string
                     periods:
                       description: |-
@@ -198,6 +241,13 @@ spec:
                       x-kubernetes-validations:
                       - message: the service period can't end before it starts
                         rule: self.end >= self.start
+                    startsAt:
+                      description: |-
+                        StartsAt is when the customer gets a Recurring service, at midnight
+                        UTC. It can be in the past. Unset, it's when the account moves onto
+                        the Offer.
+                      format: date-time
+                      type: string
                   required:
                   - name
                   type: object
@@ -215,6 +265,18 @@ spec:
                     ServicePricingSnapshot is an immutable copy of a ServicePricingSpec taken
                     at Offer publish time, plus the source ServicePricing name.
                   properties:
+                    alignToInvoiceDate:
+                      description: |-
+                        AlignToInvoiceDate is whether the service renews on the account's
+                        invoice date, captured from the reference.
+                      type: boolean
+                    billingStartsAt:
+                      description: |-
+                        BillingStartsAt is when the service starts billing, captured from
+                        the reference. Unset, it's startsAt, or the 1st of the next month
+                        when startsAt is on the 29th to the 31st.
+                      format: date-time
+                      type: string
                     billingTiming:
                       description: |-
                         BillingTiming is when a Recurring fee is invoiced, captured from the
@@ -239,10 +301,29 @@ spec:
                       required:
                       - percentage
                       type: object
+                    endsAt:
+                      description: EndsAt is when the service stops, captured from
+                        the reference.
+                      format: date-time
+                      type: string
+                    key:
+                      description: |-
+                        Key is the line's identity across Offer versions, captured from the
+                        reference when the Offer becomes GA: the pricing's name unless the
+                        reference set one. A snapshot taken before keys existed has none,
+                        and its key is the pricing's name.
+                      maxLength: 63
+                      type: string
                     name:
                       description: Name is the metadata.name of the source ServicePricing.
                       maxLength: 253
                       minLength: 1
+                      type: string
+                    parentKey:
+                      description: |-
+                        ParentKey is the key of the Recurring line a Usage line is a child
+                        of, captured from the reference.
+                      maxLength: 63
                       type: string
                     periods:
                       description: |-
@@ -551,6 +632,12 @@ spec:
                           && has(self.interval))
                       - message: Usage ServicePricing requires serviceRef
                         rule: self.chargeType != 'Usage' || has(self.serviceRef)
+                    startsAt:
+                      description: |-
+                        StartsAt is when the customer gets the service, captured from the
+                        reference. Unset, it's when the account moves onto the Offer.
+                      format: date-time
+                      type: string
                   required:
                   - name
                   - spec

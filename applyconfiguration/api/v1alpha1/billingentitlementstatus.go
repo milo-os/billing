@@ -19,6 +19,10 @@ type BillingEntitlementStatusApplyConfiguration struct {
 	// ObservedGeneration is the most recent generation observed by the
 	// controller.
 	ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
+	// Services is where billing has got to with each of the account's
+	// services: the last period it billed and the next renewal. Written by
+	// billing's invoice run.
+	Services []ServiceBillingStatusApplyConfiguration `json:"services,omitempty"`
 }
 
 // BillingEntitlementStatusApplyConfiguration constructs a declarative configuration of the BillingEntitlementStatus type for use with
@@ -45,5 +49,18 @@ func (b *BillingEntitlementStatusApplyConfiguration) WithConditions(values ...*v
 // If called multiple times, the ObservedGeneration field is set to the value of the last call.
 func (b *BillingEntitlementStatusApplyConfiguration) WithObservedGeneration(value int64) *BillingEntitlementStatusApplyConfiguration {
 	b.ObservedGeneration = &value
+	return b
+}
+
+// WithServices adds the given value to the Services field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Services field.
+func (b *BillingEntitlementStatusApplyConfiguration) WithServices(values ...*ServiceBillingStatusApplyConfiguration) *BillingEntitlementStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithServices")
+		}
+		b.Services = append(b.Services, *values[i])
+	}
 	return b
 }

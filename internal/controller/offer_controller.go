@@ -186,6 +186,25 @@ func (r *OfferReconciler) Reconcile(ctx context.Context, req reconcile.Request) 
 				})
 				return r.updateStatusIfNeeded(ctx, &offer, newStatus)
 			}
+			// Service dates fit only Recurring fees, and a child
+			// service must be usage under a Recurring fee.
+			if problems := validation.ServiceLineProblems(snapshots); len(problems) > 0 {
+				apimeta.SetStatusCondition(&newStatus.Conditions, metav1.Condition{
+					Type:               ConditionTypeReady,
+					Status:             metav1.ConditionFalse,
+					ObservedGeneration: offer.Generation,
+					Reason:             "ServiceLineInvalid",
+					Message:            strings.Join(problems, "; "),
+				})
+				apimeta.SetStatusCondition(&newStatus.Conditions, metav1.Condition{
+					Type:               ConditionTypePublished,
+					Status:             metav1.ConditionFalse,
+					ObservedGeneration: offer.Generation,
+					Reason:             "ServiceLineInvalid",
+					Message:            "Offer has a service line that doesn't fit its pricing and can't be published.",
+				})
+				return r.updateStatusIfNeeded(ctx, &offer, newStatus)
+			}
 			offer.Spec.ServicePricings = snapshots
 			if err := r.client.Update(ctx, &offer); err != nil {
 				return ctrl.Result{}, fmt.Errorf("writing servicePricings snapshot: %w", err)
@@ -294,7 +313,15 @@ func (r *OfferReconciler) buildSnapshots(ctx context.Context, offer *billingv1al
 			// Kept on any pricing so publishing can refuse it where it
 			// isn't a OneTime fee.
 			ServicePeriod: ref.ServicePeriod.DeepCopy(),
-			Spec:          snapshotSpec(sp.Spec),
+			// The service fields are kept on any pricing so publishing
+			// can refuse them where they don't fit its charge type.
+			Key:                validation.ServiceKey(ref),
+			StartsAt:           ref.StartsAt.DeepCopy(),
+			BillingStartsAt:    ref.BillingStartsAt.DeepCopy(),
+			EndsAt:             ref.EndsAt.DeepCopy(),
+			AlignToInvoiceDate: ref.AlignToInvoiceDate,
+			ParentKey:          ref.ParentKey,
+			Spec:               snapshotSpec(sp.Spec),
 		})
 	}
 	return snapshots, nil

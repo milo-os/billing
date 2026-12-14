@@ -40,6 +40,7 @@ func ValidateBillingEntitlementCreate(
 	allErrs = append(allErrs, validateBillingContractDay(be.Spec.Contract, nil)...)
 	allErrs = append(allErrs, validateBackdatedContractFees(ctx, c, be, now)...)
 	allErrs = append(allErrs, validateContractTerm(ctx, c, nil, be, now)...)
+	allErrs = append(allErrs, validateInvoiceDay(0, be.Spec.InvoiceDay)...)
 
 	return allErrs
 }
@@ -61,6 +62,7 @@ func ValidateBillingEntitlementUpdate(
 
 	allErrs = append(allErrs, validateBillingEntitlementOfferRef(ctx, c, newBE)...)
 	allErrs = append(allErrs, validateSingleBillingEntitlementPerAccount(ctx, c, newBE)...)
+	allErrs = append(allErrs, validateInvoiceDay(oldBE.Spec.InvoiceDay, newBE.Spec.InvoiceDay)...)
 
 	oldContract, newContract := oldBE.Spec.Contract, newBE.Spec.Contract
 	switch {

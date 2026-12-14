@@ -6,6 +6,7 @@ package v1alpha1
 
 import (
 	apiv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
+	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // ServicePricingSnapshotApplyConfiguration represents a declarative configuration of the ServicePricingSnapshot type for use
@@ -35,9 +36,30 @@ type ServicePricingSnapshotApplyConfiguration struct {
 	// the Offer becomes GA. Unset when the fee has no end.
 	Periods *int32 `json:"periods,omitempty"`
 	// ServicePeriod is a OneTime fee's supply date, captured from the
-	// reference when the Offer becomes GA.
+	// reference when the Offer becomes GA. Unset, the fee's period is the
+	// day it's charged.
 	ServicePeriod *ServicePeriodApplyConfiguration `json:"servicePeriod,omitempty"`
-	// Spec is a deep copy of the source ServicePricingSpec at publish time.
+	// Key is the line's identity across Offer versions, captured from the
+	// reference when the Offer becomes GA: the pricing's name unless the
+	// reference set one.
+	Key *string `json:"key,omitempty"`
+	// StartsAt is when the customer gets the service, captured from the
+	// reference. Unset, it's when the account moves onto the Offer.
+	StartsAt *v1.Time `json:"startsAt,omitempty"`
+	// BillingStartsAt is when the service starts billing, captured from
+	// the reference. Unset, it's startsAt, or the 1st of the next month
+	// when startsAt is on the 29th to the 31st.
+	BillingStartsAt *v1.Time `json:"billingStartsAt,omitempty"`
+	// EndsAt is when the service stops, captured from the reference.
+	EndsAt *v1.Time `json:"endsAt,omitempty"`
+	// AlignToInvoiceDate is whether the service renews on the account's
+	// invoice date, captured from the reference.
+	AlignToInvoiceDate *bool `json:"alignToInvoiceDate,omitempty"`
+	// ParentKey is the key of the Recurring line a Usage line is a child
+	// of, captured from the reference.
+	ParentKey *string `json:"parentKey,omitempty"`
+	// Spec is a deep copy of the source ServicePricingSpec at publish time,
+	// without its notes, which are for staff only.
 	Spec *ServicePricingSpecApplyConfiguration `json:"spec,omitempty"`
 }
 
@@ -87,18 +109,66 @@ func (b *ServicePricingSnapshotApplyConfiguration) WithPeriods(value int32) *Ser
 	return b
 }
 
-// WithSpec sets the Spec field in the declarative configuration to the given value
-// and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the Spec field is set to the value of the last call.
-func (b *ServicePricingSnapshotApplyConfiguration) WithSpec(value *ServicePricingSpecApplyConfiguration) *ServicePricingSnapshotApplyConfiguration {
-	b.Spec = value
-	return b
-}
-
 // WithServicePeriod sets the ServicePeriod field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the ServicePeriod field is set to the value of the last call.
 func (b *ServicePricingSnapshotApplyConfiguration) WithServicePeriod(value *ServicePeriodApplyConfiguration) *ServicePricingSnapshotApplyConfiguration {
 	b.ServicePeriod = value
+	return b
+}
+
+// WithKey sets the Key field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Key field is set to the value of the last call.
+func (b *ServicePricingSnapshotApplyConfiguration) WithKey(value string) *ServicePricingSnapshotApplyConfiguration {
+	b.Key = &value
+	return b
+}
+
+// WithStartsAt sets the StartsAt field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the StartsAt field is set to the value of the last call.
+func (b *ServicePricingSnapshotApplyConfiguration) WithStartsAt(value v1.Time) *ServicePricingSnapshotApplyConfiguration {
+	b.StartsAt = &value
+	return b
+}
+
+// WithBillingStartsAt sets the BillingStartsAt field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the BillingStartsAt field is set to the value of the last call.
+func (b *ServicePricingSnapshotApplyConfiguration) WithBillingStartsAt(value v1.Time) *ServicePricingSnapshotApplyConfiguration {
+	b.BillingStartsAt = &value
+	return b
+}
+
+// WithEndsAt sets the EndsAt field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the EndsAt field is set to the value of the last call.
+func (b *ServicePricingSnapshotApplyConfiguration) WithEndsAt(value v1.Time) *ServicePricingSnapshotApplyConfiguration {
+	b.EndsAt = &value
+	return b
+}
+
+// WithAlignToInvoiceDate sets the AlignToInvoiceDate field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the AlignToInvoiceDate field is set to the value of the last call.
+func (b *ServicePricingSnapshotApplyConfiguration) WithAlignToInvoiceDate(value bool) *ServicePricingSnapshotApplyConfiguration {
+	b.AlignToInvoiceDate = &value
+	return b
+}
+
+// WithParentKey sets the ParentKey field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ParentKey field is set to the value of the last call.
+func (b *ServicePricingSnapshotApplyConfiguration) WithParentKey(value string) *ServicePricingSnapshotApplyConfiguration {
+	b.ParentKey = &value
+	return b
+}
+
+// WithSpec sets the Spec field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Spec field is set to the value of the last call.
+func (b *ServicePricingSnapshotApplyConfiguration) WithSpec(value *ServicePricingSpecApplyConfiguration) *ServicePricingSnapshotApplyConfiguration {
+	b.Spec = value
 	return b
 }

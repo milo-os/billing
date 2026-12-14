@@ -56,6 +56,16 @@ type BillingOperator struct {
 	// to the one marked defaultForNewProjects.
 	DisableProjectAutoBinding bool `json:"disableProjectAutoBinding,omitempty"`
 
+	// OrganizationBillingAccounts sets whether billing creates each
+	// organization's billing account from the organization's contact
+	// details, for organizations without one:
+	//
+	//   - Off (the default, or unset): it creates none; clients do.
+	//   - DryRun: it logs each organization it would create an account
+	//     for, and creates none.
+	//   - On: it creates them.
+	OrganizationBillingAccounts OrganizationBillingAccountsMode `json:"organizationBillingAccounts,omitempty"`
+
 	// DisableQuarantineOnAttributionFailure disables publishing quarantined
 	// events to NATS when attribution fails (e.g. no billing account/binding exists).
 	// TODO: Disable / remove this configuration once all projects have a billing account.
@@ -72,6 +82,26 @@ type BillingOperator struct {
 	// PaymentTermsApplicationEmails configures the emails sent about
 	// payment terms applications.
 	PaymentTermsApplicationEmails PaymentTermsApplicationEmailsConfig `json:"paymentTermsApplicationEmails"`
+}
+
+// OrganizationBillingAccountsMode is whether billing creates organizations'
+// billing accounts. See BillingOperator.OrganizationBillingAccounts.
+type OrganizationBillingAccountsMode string
+
+const (
+	OrganizationBillingAccountsOff    OrganizationBillingAccountsMode = "Off"
+	OrganizationBillingAccountsDryRun OrganizationBillingAccountsMode = "DryRun"
+	OrganizationBillingAccountsOn     OrganizationBillingAccountsMode = "On"
+)
+
+// Validate reports an error for a mode other than Off, DryRun, On or unset.
+func (m OrganizationBillingAccountsMode) Validate() error {
+	switch m {
+	case "", OrganizationBillingAccountsOff, OrganizationBillingAccountsDryRun, OrganizationBillingAccountsOn:
+		return nil
+	}
+	return fmt.Errorf("organizationBillingAccounts must be %s, %s or %s, not %q",
+		OrganizationBillingAccountsOff, OrganizationBillingAccountsDryRun, OrganizationBillingAccountsOn, m)
 }
 
 // +k8s:deepcopy-gen=true

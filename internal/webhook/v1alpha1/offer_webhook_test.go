@@ -176,3 +176,30 @@ func TestOfferWebhook_SignupCreditFeatureGate(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateServiceFieldsGate(t *testing.T) {
+	offer := func(refs ...billingv1alpha1.ServicePricingRef) *billingv1alpha1.Offer {
+		return &billingv1alpha1.Offer{Spec: billingv1alpha1.OfferSpec{ServicePricingRefs: refs}}
+	}
+	starts := metav1.Now()
+	plain := billingv1alpha1.ServicePricingRef{Name: "rack"}
+	dated := billingv1alpha1.ServicePricingRef{Name: "rack", StartsAt: &starts}
+
+	if errs := validateServiceFieldsGate(nil, offer(plain)); len(errs) > 0 {
+		t.Errorf("a line without service fields with the gate off: %v", errs)
+	}
+	if errs := validateServiceFieldsGate(nil, offer(dated)); len(errs) == 0 {
+		t.Error("creating a line with service fields with the gate off: no error")
+	}
+	if errs := validateServiceFieldsGate(offer(plain), offer(dated)); len(errs) == 0 {
+		t.Error("adding service fields with the gate off: no error")
+	}
+	if errs := validateServiceFieldsGate(offer(dated), offer(dated)); len(errs) > 0 {
+		t.Errorf("a line that already had service fields with the gate off: %v", errs)
+	}
+
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.BillingBuiltInvoices, true)
+	if errs := validateServiceFieldsGate(nil, offer(dated)); len(errs) > 0 {
+		t.Errorf("a line with service fields with the gate on: %v", errs)
+	}
+}

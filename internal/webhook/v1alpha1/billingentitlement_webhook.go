@@ -48,6 +48,7 @@ func (r *billingEntitlementWebhook) ValidateCreate(ctx context.Context, obj *bil
 
 	errs := validation.ValidateBillingEntitlementCreate(ctx, r.client, obj, r.clock())
 	errs = append(errs, validateContractStopGate(nil, obj)...)
+	errs = append(errs, validateInvoiceDayGate(nil, obj)...)
 	if len(errs) > 0 {
 		return nil, errors.NewInvalid(
 			obj.GetObjectKind().GroupVersionKind().GroupKind(),
@@ -65,6 +66,7 @@ func (r *billingEntitlementWebhook) ValidateUpdate(ctx context.Context, oldObj, 
 
 	errs := validation.ValidateBillingEntitlementUpdate(ctx, r.client, oldObj, newObj, r.clock())
 	errs = append(errs, validateContractStopGate(oldObj, newObj)...)
+	errs = append(errs, validateInvoiceDayGate(oldObj, newObj)...)
 	if len(errs) > 0 {
 		return nil, errors.NewInvalid(
 			newObj.GetObjectKind().GroupVersionKind().GroupKind(),
@@ -90,6 +92,18 @@ func validateContractStopGate(oldObj, newObj *billingv1alpha1.BillingEntitlement
 	}
 	return field.ErrorList{field.Forbidden(field.NewPath("spec", "contract", "term", "atEnd"),
 		"a contract can't be set to stop yet: the ContractStop feature gate is disabled")}
+}
+
+// validateInvoiceDayGate refuses setting or moving invoiceDay while the
+// BillingBuiltInvoices feature gate is off: billing providers still bill on
+// the contract's billingDay. oldObj is nil on create.
+func validateInvoiceDayGate(oldObj, newObj *billingv1alpha1.BillingEntitlement) field.ErrorList {
+	if utilfeature.DefaultFeatureGate.Enabled(features.BillingBuiltInvoices) || newObj.Spec.InvoiceDay == 0 ||
+		(oldObj != nil && oldObj.Spec.InvoiceDay == newObj.Spec.InvoiceDay) {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(field.NewPath("spec", "invoiceDay"),
+		"invoiceDay can't be set yet: the BillingBuiltInvoices feature gate is disabled")}
 }
 
 func setToStop(be *billingv1alpha1.BillingEntitlement) bool {

@@ -137,6 +137,15 @@ Key properties:
   project that's already bound, and skips projects annotated
   `billing.miloapis.com/auto-bind: "false"` (internal canaries, say). The
   operator config's `disableProjectAutoBinding` turns this off.
+- **Every organization gets one.** With the operator config's
+  `organizationBillingAccounts: On`, billing creates a billing account for
+  each organization that has none, once its contact details have an email
+  and a name. The account is named after the organization, copies its
+  contact details once and is the default for new projects. Billing leaves
+  alone an organization with any account already, whatever it's called, and
+  skips organizations annotated `billing.miloapis.com/auto-create: "false"`.
+  `DryRun` logs the accounts it would create; `Off`, the default, creates
+  none.
 
 ## User Journeys
 
