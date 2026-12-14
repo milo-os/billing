@@ -2,6 +2,10 @@
 
 package v1alpha1
 
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
 // ChargeType distinguishes how a ServicePricing is billed.
 // +kubebuilder:validation:Enum=Usage;OneTime;Recurring
 type ChargeType string
@@ -223,6 +227,59 @@ type ServicePricingRef struct {
 	//
 	// +kubebuilder:validation:Optional
 	ServicePeriod *ServicePeriod `json:"servicePeriod,omitempty"`
+
+	// Key is the line's identity across versions of the account's Offer.
+	// A line with the same key on the next version is the same service,
+	// and keeps its billing history. Defaults to the pricing's name.
+	// Staff set it on contract fees, whose pricings get a new name on
+	// every amendment, so the fee keeps its key.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Key string `json:"key,omitempty"`
+
+	// StartsAt is when the customer gets a Recurring service, at midnight
+	// UTC. It can be in the past. Unset, it's when the account moves onto
+	// the Offer.
+	//
+	// +kubebuilder:validation:Optional
+	StartsAt *metav1.Time `json:"startsAt,omitempty"`
+
+	// BillingStartsAt is when a Recurring service starts billing, at
+	// midnight UTC, on or after startsAt. Its periods are counted from it.
+	// Unset, it's startsAt, or the 1st of the next month when startsAt is
+	// on the 29th to the 31st. The days from startsAt to it are charged as
+	// a stub at the daily rate. It must be the 1st to the 28th unless the
+	// service is aligned to the invoice date.
+	//
+	// +kubebuilder:validation:Optional
+	BillingStartsAt *metav1.Time `json:"billingStartsAt,omitempty"`
+
+	// EndsAt is when a Recurring service stops, at midnight UTC, after it
+	// starts billing. Notice given mid-period ends it at the end of that
+	// period, with no partial refund. Unset, it runs until it's changed.
+	// Not allowed with periods, which is another way to set it.
+	//
+	// +kubebuilder:validation:Optional
+	EndsAt *metav1.Time `json:"endsAt,omitempty"`
+
+	// AlignToInvoiceDate lines a Recurring service up with the account:
+	// it's charged a stub from billingStartsAt to the account's next
+	// invoice date, and renews on the invoice date after that.
+	//
+	// +kubebuilder:validation:Optional
+	AlignToInvoiceDate bool `json:"alignToInvoiceDate,omitempty"`
+
+	// ParentKey makes a Usage line a child of a Recurring line on the same
+	// Offer, such as power used above a power reservation. The child is
+	// measured over its parent's periods, against its commitment, and ends
+	// when the parent does.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	ParentKey string `json:"parentKey,omitempty"`
 }
 
 // ServicePricingSnapshot is an immutable copy of a ServicePricingSpec taken
@@ -275,6 +332,46 @@ type ServicePricingSnapshot struct {
 	//
 	// +kubebuilder:validation:Optional
 	ServicePeriod *ServicePeriod `json:"servicePeriod,omitempty"`
+
+	// Key is the line's identity across Offer versions, captured from the
+	// reference when the Offer becomes GA: the pricing's name unless the
+	// reference set one. A snapshot taken before keys existed has none,
+	// and its key is the pricing's name.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	Key string `json:"key,omitempty"`
+
+	// StartsAt is when the customer gets the service, captured from the
+	// reference. Unset, it's when the account moves onto the Offer.
+	//
+	// +kubebuilder:validation:Optional
+	StartsAt *metav1.Time `json:"startsAt,omitempty"`
+
+	// BillingStartsAt is when the service starts billing, captured from
+	// the reference. Unset, it's startsAt, or the 1st of the next month
+	// when startsAt is on the 29th to the 31st.
+	//
+	// +kubebuilder:validation:Optional
+	BillingStartsAt *metav1.Time `json:"billingStartsAt,omitempty"`
+
+	// EndsAt is when the service stops, captured from the reference.
+	//
+	// +kubebuilder:validation:Optional
+	EndsAt *metav1.Time `json:"endsAt,omitempty"`
+
+	// AlignToInvoiceDate is whether the service renews on the account's
+	// invoice date, captured from the reference.
+	//
+	// +kubebuilder:validation:Optional
+	AlignToInvoiceDate bool `json:"alignToInvoiceDate,omitempty"`
+
+	// ParentKey is the key of the Recurring line a Usage line is a child
+	// of, captured from the reference.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	ParentKey string `json:"parentKey,omitempty"`
 
 	// Spec is a deep copy of the source ServicePricingSpec at publish time,
 	// without its notes, which are for staff only.

@@ -92,6 +92,7 @@ func (r *offerWebhook) ValidateCreate(ctx context.Context, obj *billingv1alpha1.
 		))
 	}
 	errs = append(errs, validation.ValidateOfferServicePricingRefs(ctx, r.Client, obj)...)
+	errs = append(errs, validateServiceFieldsGate(nil, obj)...)
 	if len(errs) > 0 {
 		return nil, errors.NewInvalid(
 			obj.GetObjectKind().GroupVersionKind().GroupKind(),
@@ -137,6 +138,7 @@ func (r *offerWebhook) ValidateUpdate(ctx context.Context, oldObj, newObj *billi
 	if refsNeedCheck(oldObj, newObj) {
 		errs = append(errs, validation.ValidateOfferServicePricingRefs(ctx, r.Client, newObj)...)
 	}
+	errs = append(errs, validateServiceFieldsGate(oldObj, newObj)...)
 	if len(errs) > 0 {
 		return nil, errors.NewInvalid(
 			newObj.GetObjectKind().GroupVersionKind().GroupKind(),
@@ -162,4 +164,31 @@ func refsNeedCheck(oldObj, newObj *billingv1alpha1.Offer) bool {
 // ValidateDelete implements admission.Validator.
 func (r *offerWebhook) ValidateDelete(_ context.Context, _ *billingv1alpha1.Offer) (admission.Warnings, error) {
 	return nil, nil
+}
+
+// validateServiceFieldsGate refuses service fields on an Offer line while
+// the BillingBuiltInvoices feature gate is off: OpenMeter subscriptions
+// don't read them, so they'd bill differently from what the line says. A
+// line that already had them can keep them. oldObj is nil on create.
+func validateServiceFieldsGate(oldObj, newObj *billingv1alpha1.Offer) field.ErrorList {
+	if utilfeature.DefaultFeatureGate.Enabled(features.BillingBuiltInvoices) {
+		return nil
+	}
+	had := map[string]bool{}
+	if oldObj != nil {
+		for _, ref := range oldObj.Spec.ServicePricingRefs {
+			if validation.HasServiceFields(ref) {
+				had[ref.Name] = true
+			}
+		}
+	}
+	var errs field.ErrorList
+	for i, ref := range newObj.Spec.ServicePricingRefs {
+		if validation.HasServiceFields(ref) && !had[ref.Name] {
+			errs = append(errs, field.Forbidden(field.NewPath("spec", "servicePricingRefs").Index(i),
+				"key, startsAt, billingStartsAt, endsAt, alignToInvoiceDate and parentKey can't be set yet: "+
+					"the BillingBuiltInvoices feature gate is disabled"))
+		}
+	}
+	return errs
 }

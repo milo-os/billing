@@ -39,6 +39,7 @@ func ValidateOfferCreate(offer *billingv1alpha1.Offer) field.ErrorList {
 	allErrs = append(allErrs, validateOfferDiscounts(offer)...)
 	allErrs = append(allErrs, validateOfferSignupCredit(offer)...)
 	allErrs = append(allErrs, validateFeeServicePeriods(offer.Spec.ServicePricingRefs, field.NewPath("spec", "servicePricingRefs"))...)
+	allErrs = append(allErrs, validateServiceLines(offer.Spec.ServicePricingRefs, field.NewPath("spec", "servicePricingRefs"))...)
 
 	return allErrs
 }
@@ -54,6 +55,7 @@ func ValidateOfferUpdate(oldOffer, newOffer *billingv1alpha1.Offer, opts OfferUp
 	allErrs = append(allErrs, validateOfferDiscounts(newOffer)...)
 	allErrs = append(allErrs, validateOfferSignupCredit(newOffer)...)
 	allErrs = append(allErrs, validateFeeServicePeriods(newOffer.Spec.ServicePricingRefs, field.NewPath("spec", "servicePricingRefs"))...)
+	allErrs = append(allErrs, validateServiceLines(newOffer.Spec.ServicePricingRefs, field.NewPath("spec", "servicePricingRefs"))...)
 	allErrs = append(allErrs, validateOfferGAImmutability(oldOffer, newOffer, opts)...)
 
 	return allErrs
@@ -72,6 +74,7 @@ func ValidateOfferServicePricingRefs(
 	fldPath := field.NewPath("spec", "servicePricingRefs")
 
 	pricings := make([]billingv1alpha1.ServicePricingSnapshot, 0, len(offer.Spec.ServicePricingRefs))
+	chargeTypes := make(map[string]billingv1alpha1.ChargeType, len(offer.Spec.ServicePricingRefs))
 	for i, ref := range offer.Spec.ServicePricingRefs {
 		var sp billingv1alpha1.ServicePricing
 		if err := c.Get(ctx, ServicePricingRefKey(ref), &sp); err != nil {
@@ -109,7 +112,9 @@ func ValidateOfferServicePricingRefs(
 			))
 		}
 		pricings = append(pricings, billingv1alpha1.ServicePricingSnapshot{Name: sp.Name, Spec: sp.Spec})
+		chargeTypes[ServiceKey(ref)] = sp.Spec.ChargeType
 	}
+	allErrs = append(allErrs, validateServiceLineChargeTypes(offer.Spec.ServicePricingRefs, chargeTypes, fldPath)...)
 
 	for _, dup := range UsageMetersPricedTwice(pricings) {
 		allErrs = append(allErrs, field.Invalid(
