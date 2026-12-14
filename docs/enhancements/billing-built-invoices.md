@@ -206,8 +206,14 @@ racks are untouched. Taking something away is ending a service, below.
 
 **Changing a service.** A change to a service's quantity or amount takes
 effect from its next renewal, never part way through a period, by
-publishing a new Offer version that keeps the line's key. Moving a service
-to another location isn't a change: it ends the line and starts a new one.
+publishing a new Offer version that keeps the line's key: from the first
+period that starts on or after both the day the change is for and the day
+it's made. When that period was already invoiced in advance, because it
+renews before the next invoice date, the next invoice bills or credits the
+difference for the whole period, increases and decreases alike. A period
+that has started keeps its terms, so there are no partial refunds and no
+catch-up charges. Moving a service to another location isn't a change: it
+ends the line and starts a new one.
 
 **Ending a service.** Notice before the next renewal date ends the service at
 the end of its paid period, with no partial refund. Usage up to the end
@@ -295,9 +301,9 @@ invoices:
 > voided, earlier corrections included.
 
 What's owed for a service period is its amount at the terms in force when
-it starts, and is never less than what was billed in advance, with one
-exception: a period that hadn't started when its service [ended](#services)
-owes nothing, so everything billed for it comes back as a credit.
+it starts (see [Changing a service](#services)). A period that hadn't
+started when its service [ended](#services) owes nothing, so everything
+billed for it comes back as a credit.
 What's owed for a usage period is its usage priced in full. A difference of
 zero bills nothing, so a repeated run bills nothing new.
 

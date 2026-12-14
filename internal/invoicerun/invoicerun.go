@@ -104,14 +104,17 @@ type Service struct {
 	AlignToInvoiceDate bool
 	// Terms is what the service charges over time, oldest first. The first
 	// applies from the start, and each change from the first period that
-	// starts on or after it.
+	// starts on or after both the day it's for and the day it was made.
 	Terms []Terms
 }
 
 // Terms is what a service charges from a moment on.
 type Terms struct {
-	// From is when the terms start applying.
+	// From is the date the terms are for.
 	From time.Time
+	// MadeAt is when staff made the change: when the Offer version with
+	// these terms was published. Unset, it's From.
+	MadeAt time.Time
 	// Quantity and UnitAmount make the amount for a whole period, or for a
 	// one-time fee.
 	Quantity   int64

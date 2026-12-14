@@ -222,6 +222,50 @@ func TestChangeFromTheNextRenewal(t *testing.T) {
 	}
 }
 
+// A change for a renewal that's already invoiced, because it renews before
+// the next invoice date, applies to that whole period when it's made before
+// the period starts: the next invoice bills or credits the difference. Made
+// after the period has started, it waits for the renewal after.
+func TestChangeOnARenewalAlreadyInvoiced(t *testing.T) {
+	at := func(s string) time.Time {
+		t, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			panic(err)
+		}
+		return t
+	}
+	for _, tt := range []struct {
+		name     string
+		quantity int64
+		from     time.Time
+		madeAt   time.Time
+		want     []string
+	}{
+		{"a decrease made before the renewal", 1, d("2027-01-26"), d("2027-01-20"), []string{
+			"Service Period rack 26 Feb 2027..25 Mar 2027 310.00",
+			"Credit Change rack 26 Jan 2027..25 Feb 2027 -310.00"}},
+		{"an increase made before the renewal", 3, d("2027-01-26"), d("2027-01-20"), []string{
+			"Service Change rack 26 Jan 2027..25 Feb 2027 310.00",
+			"Service Period rack 26 Feb 2027..25 Mar 2027 930.00"}},
+		{"dated the renewal day, after midnight", 1, at("2027-01-26T14:00:00Z"), at("2027-01-26T14:00:00Z"), []string{
+			"Service Period rack 26 Feb 2027..25 Mar 2027 310.00",
+			"Credit Change rack 26 Jan 2027..25 Feb 2027 -310.00"}},
+		{"a decrease made after the renewal, backdated to it", 1, d("2027-01-26"), d("2027-01-30"), []string{
+			"Service Period rack 26 Feb 2027..25 Mar 2027 310.00"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a := &account{t: t, invoiceDay: 15, services: []Service{monthly("rack", "2026-12-26", 2, "310")}}
+			a.expect("2027-01-15",
+				"Service Period rack 26 Dec 2026..25 Jan 2027 620.00",
+				"Service Period rack 26 Jan 2027..25 Feb 2027 620.00")
+			a.services[0].Terms = append(a.services[0].Terms,
+				Terms{From: tt.from, MadeAt: tt.madeAt, Quantity: tt.quantity, UnitAmount: rat("310")})
+			a.expect("2027-02-15", tt.want...)
+			a.expect("2027-02-15")
+		})
+	}
+}
+
 // A period billed in advance that the service ended before is credited in
 // full on the next invoice.
 func TestEndedBeforeAnInvoicedPeriod(t *testing.T) {

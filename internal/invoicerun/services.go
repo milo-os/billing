@@ -98,11 +98,6 @@ func serviceLines(svc Service, date time.Time, invoiceDay int, billed ledger) ([
 		seen[keyOf(false, svc.Key, p.Period)] = true
 		already, wasBilled := billed.billed(false, svc.Key, p.Period)
 		owed := roundMoney(owedFor(svc, p))
-		// A period billed in advance never owes less than was billed for
-		// it: there are no partial refunds.
-		if wasBilled && !svc.InArrears && owed.net().Cmp(already.net()) < 0 {
-			owed = already
-		}
 		diff := owed.sub(already)
 		if diff.isZero() {
 			continue
@@ -146,7 +141,7 @@ func line(svc Service, p Period, kind Kind, m money) Line {
 }
 
 // owedFor is what a period owes: the amount at the terms in force when it
-// starts. A change of terms takes effect from the next period, never part
+// starts. A change of terms takes effect from a period's start, never part
 // way through one. A stub is charged at the daily rate.
 func owedFor(svc Service, p servicePeriod) money {
 	t := termsAt(svc, p.Start)
@@ -161,14 +156,27 @@ func withDiscount(amount *big.Rat, t Terms) money {
 	return money{amount, new(big.Rat).Mul(amount, big.NewRat(t.DiscountPercent, 100))}
 }
 
-// termsAt is the service's terms in force at t: the last that started by
-// then, or the first.
+// termsAt is the service's terms for a period starting at t: the last
+// change in effect by then, or the first terms.
 func termsAt(svc Service, t time.Time) Terms {
 	out := svc.Terms[0]
 	for _, terms := range svc.Terms[1:] {
-		if !terms.From.After(t) {
+		if !effectiveFrom(terms).After(t) {
 			out = terms
 		}
 	}
 	return out
+}
+
+// effectiveFrom is the day a change takes effect from: the later of the
+// day it's for and the day it was made. A period that has started when a
+// change is made keeps its terms, so there are no partial refunds and no
+// catch-up charges, while a period already invoiced but not started yet
+// takes the change, and the next invoice bills or credits the difference.
+func effectiveFrom(t Terms) time.Time {
+	from := t.From.UTC().Truncate(24 * time.Hour)
+	if made := t.MadeAt.UTC().Truncate(24 * time.Hour); made.After(from) {
+		from = made
+	}
+	return from
 }
