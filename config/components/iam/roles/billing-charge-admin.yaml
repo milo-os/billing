@@ -11,6 +11,10 @@ metadata:
     kubernetes.io/description: "Add charges to billing accounts' invoices, and remove them before they're invoiced; prepare draft charges"
 spec:
   launchStage: Alpha
+  # Until charges are removed, staff who manage them also work on invoice
+  # drafts, which replace them.
+  inheritedRoles:
+    - name: billing.miloapis.com-invoice-admin
   includedPermissions:
     - billing.miloapis.com/charges.create
     - billing.miloapis.com/charges.delete
