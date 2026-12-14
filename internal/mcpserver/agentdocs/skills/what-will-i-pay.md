@@ -54,8 +54,8 @@ come to.
    - Name each entry by its price list item (egress, as
      list_public_prices names it), or by its meter or price as list_prices
      gives them.
-   - Give the quantity in the price's unit. Data units work at 1,024 a step
-     (600TB). For a price over time, a time unit means the thing times
+   - Give the quantity in the price's unit. Data units work as the price
+     tables count them: a TB is 1,000 GB and a TiB 1,024 GiB (600TB). For a price over time, a time unit means the thing times
      hours: 4380h of a per-second vCPU price is 4,380 vCPU-hours, six vCPUs
      running a 730-hour month. Work out that product for a design (three
      2-vCPU instances all month is 4380h); never pass wall-clock hours for

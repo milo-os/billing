@@ -55,7 +55,8 @@ by its key (egress, the item field of datumctl billing prices --public -o json)
 or its title ('Egress data'), a meter name, or a price's name. QUANTITY is in
 the price's unit, and also takes:
 
-  - data units at 1,024 a step (a TB is 1,024 GB, as on the bill): 600TB
+  - data units as the price tables count them, a TB being 1,000 GB and a TiB
+    1,024 GiB: 600TB
   - time units for a price over time, as that thing times hours: 4380h of a
     per-second vCPU price is 4,380 vCPU-hours (six vCPUs for a 730-hour month)
   - K, M, B and T (in capitals) for thousands up to trillions: 50M

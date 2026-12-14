@@ -261,7 +261,7 @@ the assistant can't grant, extend or restore one.
   each line's usage, every tier it reaches with the tier's rate and amount,
   and any discount, then the total before and after discounts. Name usage
   by price list item, meter or price; give quantities in the price's unit
-  (data at 1,024 a step; for prices over time a time unit is the thing
+  (a TB is 1,000 GB and a TiB 1,024 GiB; for prices over time a time unit is the thing
   times hours, so 4380h of vCPU is 4,380 vCPU-hours; K/M/B/T in capitals
   for counts),
   and dimensions where a rate depends on one. public: true estimates at the

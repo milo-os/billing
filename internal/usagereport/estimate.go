@@ -1167,10 +1167,17 @@ func readQuantity(s string) (*big.Rat, string, error) {
 	return qty, unit, nil
 }
 
-// Data units as powers of 1,024: a TB is 1,024 GB, as on the bill.
-var dataPowers = map[string]int{
-	"b": 0, "byte": 0, "bytes": 0,
-	"kb": 1, "kib": 1, "mb": 2, "mib": 2, "gb": 3, "gib": 3, "tb": 4, "tib": 4, "pb": 5, "pib": 5,
+// Data units in bytes, the way the price tables count them: decimal names
+// step at 1,000 (a TB is 1,000 GB) and binary names at 1,024 (a TiB is
+// 1,024 GiB).
+var dataBytes = map[string]*big.Int{
+	"b": big.NewInt(1), "byte": big.NewInt(1), "bytes": big.NewInt(1),
+	"kb": pow(1000, 1), "mb": pow(1000, 2), "gb": pow(1000, 3), "tb": pow(1000, 4), "pb": pow(1000, 5),
+	"kib": pow(1024, 1), "mib": pow(1024, 2), "gib": pow(1024, 3), "tib": pow(1024, 4), "pib": pow(1024, 5),
+}
+
+func pow(base, exp int64) *big.Int {
+	return new(big.Int).Exp(big.NewInt(base), big.NewInt(exp), nil)
 }
 
 // Time units in seconds. A month isn't one: it's never converted.
@@ -1188,7 +1195,8 @@ var countMultipliers = map[string]int64{"K": 1e3, "k": 1e3, "M": 1e6, "B": 1e9, 
 // parseQuantity reads usage in pricingUnit's terms. It takes a number,
 // optionally with:
 //   - the pricing unit itself, singular or plural ("800GB", "730 vcpu-hours");
-//   - for data, any data unit, at 1,024 a step ("600TB" is 614,400 GB);
+//   - for data, any data unit: decimal ones at 1,000 a step ("600TB" is
+//     600,000 GB) and binary ones at 1,024 ("10TiB" is 10,240 GiB);
 //   - for usage priced over time, a time unit ("4380h" of a per-second
 //     vCPU price is 15,768,000 vCPU-seconds);
 //   - otherwise K, M, B or T for thousands up to trillions ("50M").
@@ -1215,12 +1223,12 @@ func parseQuantity(s, pricingUnit string) (*big.Rat, error) {
 		suffix = strings.TrimPrefix(suffix, thing+"-")
 	}
 
-	thingPower, isData := dataPowers[thing]
+	thingBytes, isData := dataBytes[thing]
 	if isData {
-		power, ok := dataPowers[suffix]
+		bytes, ok := dataBytes[suffix]
 		switch {
 		case ok && unit.per == "":
-			return qty.Mul(qty, powerOf1024(power-thingPower)), nil
+			return qty.Mul(qty, new(big.Rat).SetFrac(bytes, thingBytes)), nil
 		case ok:
 			return nil, fmt.Errorf("quantity %q: this price is per %s; give %s-%ss (e.g. 730)",
 				s, pricingUnit, unit.thing, unit.per)
@@ -1265,7 +1273,7 @@ func pricingUnitWord(pricingUnit string) string {
 func acceptedHint(unit rateUnit, isData bool) string {
 	switch {
 	case isData && unit.per == "":
-		return " (data units such as GB or TB also work, at 1,024 a step)"
+		return " (data units such as GB or TB also work, at 1,000 a step, and GiB or TiB at 1,024)"
 	case unit.per != "" && unit.per != "month":
 		return " (time units such as h or d also work)"
 	case !isData:
@@ -1274,22 +1282,7 @@ func acceptedHint(unit rateUnit, isData bool) string {
 	return ""
 }
 
-func powerOf1024(p int) *big.Rat {
-	n := new(big.Int).Exp(big.NewInt(1024), big.NewInt(int64(abs(p))), nil)
-	if p < 0 {
-		return new(big.Rat).SetFrac(big.NewInt(1), n)
-	}
-	return new(big.Rat).SetInt(n)
-}
-
-func abs(n int) int {
-	if n < 0 {
-		return -n
-	}
-	return n
-}
-
-// quantityDisplay writes usage with its unit: "614,400 GB", "50M requests",
+// quantityDisplay writes usage with its unit: "600 TB", "50M requests",
 // "15,768,000 vCPU-seconds (4,380 vCPU-hours)".
 func quantityDisplay(q *big.Rat, pricingUnit string) string {
 	unit := parseRateUnit(pricingUnit)

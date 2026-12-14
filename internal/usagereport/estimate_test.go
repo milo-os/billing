@@ -57,10 +57,10 @@ func match(dimension, value string) *billingv1alpha1.DimensionMatch {
 }
 
 // The design doc's egress price: 200 GB free, then $0.05, $0.04 and $0.03
-// per GB at 10 TB and 150 TB, a TB being 1,024 GB.
+// per GB at 10 TB and 150 TB.
 func docEgress() EstimatePrice {
 	return estUsagePrice("egress-v1", "networking.datumapis.com/gateway/egress-bytes", "GB",
-		estTiers("200", "0", "10240", "0.05", "153600", "0.04", "", "0.03"))
+		estTiers("200", "0", "10000", "0.05", "150000", "0.04", "", "0.03"))
 }
 
 func estimate(t *testing.T, req EstimateRequest) Estimate {
@@ -151,22 +151,22 @@ func onlyLine(t *testing.T, est Estimate) EstimateLineResult {
 
 // The doc's examples.
 
-// "For 600 TB of egress in a month, at public prices": 200 GB free, 10,040
-// GB at $0.05, 143,360 GB at $0.04 and 460,800 GB at $0.03, $20,060.40.
+// "For 600 TB of egress in a month, at public prices": 200 GB free, 9,800
+// GB at $0.05, 140,000 GB at $0.04 and 450,000 GB at $0.03, $19,590.00.
 func TestEstimateDocEgressExample(t *testing.T) {
 	est := estimate(t, EstimateRequest{
 		Prices: []EstimatePrice{docEgress()},
 		Usage:  []EstimateUsage{use("networking.datumapis.com/gateway/egress-bytes", "600TB")},
 	})
 	line := onlyLine(t, est)
-	if line.Quantity != "614400" || line.QuantityDisplay != "600 TB" || line.Unit != "GB" {
+	if line.Quantity != "600000" || line.QuantityDisplay != "600 TB" || line.Unit != "GB" {
 		t.Errorf("quantity = %q %q %q", line.Quantity, line.QuantityDisplay, line.Unit)
 	}
 	want := []EstimateBand{
 		{Range: TierRangeDisplay("0", "200", true, "GB"), Quantity: "200", Rate: "0", Amount: "0.00"},
-		{Range: TierRangeDisplay("200", "10240", false, "GB"), Quantity: "10040", Rate: "0.05", Amount: "502.00"},
-		{Range: TierRangeDisplay("10240", "153600", false, "GB"), Quantity: "143360", Rate: "0.04", Amount: "5734.40"},
-		{Range: TierRangeDisplay("153600", "", false, "GB"), Quantity: "460800", Rate: "0.03", Amount: "13824.00"},
+		{Range: TierRangeDisplay("200", "10000", false, "GB"), Quantity: "9800", Rate: "0.05", Amount: "490.00"},
+		{Range: TierRangeDisplay("10000", "150000", false, "GB"), Quantity: "140000", Rate: "0.04", Amount: "5600.00"},
+		{Range: TierRangeDisplay("150000", "", false, "GB"), Quantity: "450000", Rate: "0.03", Amount: "13500.00"},
 	}
 	if len(line.Bands) != len(want) {
 		t.Fatalf("bands = %+v", line.Bands)
@@ -178,10 +178,10 @@ func TestEstimateDocEgressExample(t *testing.T) {
 		}
 	}
 	if line.Bands[0].RateDisplay != "Free" || line.Bands[1].RateDisplay != "$0.05 per GB" ||
-		line.Bands[1].AmountDisplay != "$502.00" {
+		line.Bands[1].AmountDisplay != "$490.00" {
 		t.Errorf("band displays = %+v", line.Bands[:2])
 	}
-	if est.Total != "20060.40" || est.TotalDisplay != "$20,060.40" || est.Discounts != "0.00" {
+	if est.Total != "19590.00" || est.TotalDisplay != "$19,590.00" || est.Discounts != "0.00" {
 		t.Errorf("total = %q %q, discounts %q", est.Total, est.TotalDisplay, est.Discounts)
 	}
 	if !hasEstimateNote(est, NoteAllowance) {
@@ -241,12 +241,15 @@ func TestParseQuantity(t *testing.T) {
 		{"the unit in lower case", "800gb", "GB", "800"},
 		{"the unit's plural", "50requests", "request", "50"},
 		{"a unit over time", "730 vcpu-hours", "vcpu-hour", "730"},
-		{"TB to GB at 1,024", "600TB", "GB", "614400"},
-		{"MB to GB at 1,024", "512MB", "GB", "0.5"},
-		{"bytes to GB", "1073741824B", "GB", "1"},
+		{"TB to GB at 1,000", "600TB", "GB", "600000"},
+		{"MB to GB at 1,000", "512MB", "GB", "0.512"},
+		{"bytes to GB", "1000000000B", "GB", "1"},
+		{"bytes to GiB", "1073741824B", "GiB", "1"},
 		{"KiB to GiB", "1048576KiB", "GiB", "1"},
-		{"TiB to GiB", "2TiB", "GiB", "2048"},
-		{"PB to TB", "1PB", "TB", "1024"},
+		{"TiB to GiB at 1,024", "2TiB", "GiB", "2048"},
+		{"GiB to GB", "1GiB", "GB", "1.073741824"},
+		{"TB to GiB", "1TB", "GiB", "931.322574615478515625"},
+		{"PB to TB", "1PB", "TB", "1000"},
 		{"hours of a per-second price", "4380h", "vcpu-second", "15768000"},
 		{"thing-hours of a per-second price", "4380 vcpu-hours", "vcpu-second", "15768000"},
 		{"days of a per-hour price", "1d", "vcpu-hour", "24"},
@@ -320,9 +323,10 @@ func TestParseQuantityRefuses(t *testing.T) {
 
 func TestEstimateQuantityDisplay(t *testing.T) {
 	tests := []struct{ q, unit, want string }{
-		{"614400", "GB", "600 TB"},
-		{"10040", "GB", "10,040 GB"},
-		{"1024", "MB", "1 GB"},
+		{"600000", "GB", "600 TB"},
+		{"10240", "GB", "10,240 GB"},
+		{"1000", "MB", "1 GB"},
+		{"10240", "GiB", "10 TiB"},
 		{"50000000", "request", "50M requests"},
 		{"15768000", "vcpu-second", "15,768,000 vCPU-seconds (4,380 vCPU-hours)"},
 		{"1800", "vcpu-second", "1,800 vCPU-seconds"},
@@ -573,10 +577,10 @@ func TestEstimateTierBoundaries(t *testing.T) {
 		{"150", "0.00", 1},       // inside the allowance
 		{"200", "0.00", 1},       // exactly the allowance
 		{"201", "0.05", 2},       // one GB past it
-		{"10240", "502.00", 2},   // exactly the end of the second band
-		{"10241", "502.04", 3},   // one GB into the third
-		{"153600", "6236.40", 3}, // exactly the end of the third
-		{"153601", "6236.43", 4}, // one GB into the last, which has no end
+		{"10000", "490.00", 2},   // exactly the end of the second band
+		{"10001", "490.04", 3},   // one GB into the third
+		{"150000", "6090.00", 3}, // exactly the end of the third
+		{"150001", "6090.03", 4}, // one GB into the last, which has no end
 	}
 	for _, tt := range tests {
 		est := estimate(t, EstimateRequest{Prices: []EstimatePrice{price}, Usage: []EstimateUsage{use("egress-v1", tt.qty)}})
@@ -685,7 +689,7 @@ func TestEstimateAddsUpUsageOfOneRate(t *testing.T) {
 
 	// Two workloads of 800 GB share one 200 GB allowance: 1,400 × $0.05.
 	est := estimate(t, EstimateRequest{Prices: []EstimatePrice{price}, Items: items, Usage: []EstimateUsage{
-		use("m/egress", "800"), use("egress", "0.78125TB"),
+		use("m/egress", "800"), use("egress", "0.8TB"),
 	}})
 	l := onlyLine(t, est)
 	if l.Amount != "70.00" || l.Entries != 2 || l.Quantity != "1600" {
@@ -1273,30 +1277,22 @@ func TestEstimateCurrencyPrecision(t *testing.T) {
 	}
 }
 
-// A TB is 1,024 GB everywhere: in what an estimate takes, in price tiers,
-// and in usage a meter reports in decimal-named units.
-func TestDataUnitsStepAt1024(t *testing.T) {
-	tests := []struct{ unit, value, want string }{
-		{"By", "1073741824", "1 GB"},
-		{"GBy", "1", "1 GB"},
-		{"GBy", "1024", "1 TB"},
-		{"TBy", "1", "1 TB"},
-		{"MBy", "1024", "1 GB"},
-		{"kBy", "1024", "1 MB"},
-		{"GiBy", "1", "1 GB"},
+// An estimate reads data units the way the price tables show them: a TB is
+// 1,000 GB and a TiB 1,024 GiB, so a tier the table shows as "10 TB" ends
+// where 10TB of usage does.
+func TestDataUnitsMatchThePriceTables(t *testing.T) {
+	tests := []struct{ qty, unit, want, shown string }{
+		{"10TB", "GB", "10000", "200 GB – 10 TB"},
+		{"10TiB", "GiB", "10240", "200 GiB – 10 TiB"},
 	}
 	for _, tt := range tests {
-		v, _ := new(big.Rat).SetString(tt.value)
-		f, _ := v.Float64()
-		if got := FormatUsage(ParseUnit(tt.unit), f); got != tt.want {
-			t.Errorf("FormatUsage(%s %s) = %q, want %q", tt.value, tt.unit, got, tt.want)
+		got, err := parseQuantity(tt.qty, tt.unit)
+		if err != nil || exactDecimal(got) != tt.want {
+			t.Errorf("%s = %v %s, want %s", tt.qty, got, tt.unit, tt.want)
 		}
-	}
-	if got := TierRangeDisplay("200", "10240", false, "GB"); got != "200 GB – 10 TB" {
-		t.Errorf("tier range = %q", got)
-	}
-	if got, _ := parseQuantity("1TB", "GB"); exactDecimal(got) != "1024" {
-		t.Errorf("1TB = %s GB", exactDecimal(got))
+		if shown := TierRangeDisplay("200", tt.want, false, tt.unit); shown != tt.shown {
+			t.Errorf("tier to %s %s shows as %q, want %q", tt.want, tt.unit, shown, tt.shown)
+		}
 	}
 }
 

@@ -61,8 +61,8 @@ public price list applies.
    Name each kind of usage by its price list item (its key, the `item`
    field of `datumctl billing prices --public -o json`, or its title), its
    meter, or its price's name; a free or announced item counts only with
-   `--public`. Give the quantity in the price's unit: data units work at
-   1,024 a step (a TB is 1,024 GB, as on the bill). For a price over time, a
+   `--public`. Give the quantity in the price's unit: data units work as
+   the price tables count them (a TB is 1,000 GB, a TiB 1,024 GiB). For a price over time, a
    time unit means the thing times hours: `4380h` of a per-second vCPU price
    is 4,380 vCPU-hours, six vCPUs running a 730-hour month, so for three
    2-vCPU instances give `4380h`, never `730h`. K, M, B and T, in capitals,

@@ -26,7 +26,7 @@ type EstimateCostArgs struct {
 // EstimateUsageArg is one kind of expected usage.
 type EstimateUsageArg struct {
 	Item       string            `json:"item" jsonschema:"What the usage is: a price list item's name as list_public_prices gives it (e.g. egress), a meter name as list_prices gives it, or a price's name."`
-	Quantity   string            `json:"quantity" jsonschema:"How much for the month, in the price's unit. Data units work at 1,024 a step (600TB). For a price over time, a time unit means the thing times hours: 4380h of a per-second vCPU price is 4,380 vCPU-hours, six vCPUs for a 730-hour month. K, M, B and T (in capitals) work for counts (50M)."`
+	Quantity   string            `json:"quantity" jsonschema:"How much for the month, in the price's unit. Data units work as the price tables count them: a TB is 1,000 GB and a TiB 1,024 GiB (600TB). For a price over time, a time unit means the thing times hours: 4380h of a per-second vCPU price is 4,380 vCPU-hours, six vCPUs for a 730-hour month. K, M, B and T (in capitals) work for counts (50M)."`
 	Dimensions map[string]string `json:"dimensions,omitempty" jsonschema:"The dimension values that pick a rate on a price that varies, e.g. {\"region\":\"eu\"}. Omit for the rate that applies to everything else."`
 }
 

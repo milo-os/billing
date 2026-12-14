@@ -25,7 +25,7 @@ const (
 // item, an announced one, a fee, and a billed price it doesn't publish.
 func estimatePublicList() *billingv1alpha1.PriceList {
 	egress := plUsage("egress-v2", "networking.datumapis.com", estEgressMeter, "GB",
-		plTiers("GB", "200", "0", "10240", "0.05", "153600", "0.04", "", "0.03"))
+		plTiers("GB", "200", "0", "10000", "0.05", "150000", "0.04", "", "0.03"))
 	cpu := plUsage("cpu-v1", "compute.datumapis.com", estCPUMeter, "vcpu-second", plRate("0.000014", "vcpu-second"))
 	support := &billingv1alpha1.PriceListPrice{ServicePricing: "support-v1", DisplayName: "Support",
 		ChargeType: billingv1alpha1.ChargeTypeRecurring, Currency: "USD", Amount: "500", Quantity: 1,
@@ -33,7 +33,7 @@ func estimatePublicList() *billingv1alpha1.PriceList {
 
 	egressItem := plItem("Egress data", "", egress)
 	egressItem.Name = "egress"
-	egressItem.ContactUsAbove, egressItem.ContactUsNote = "512000", contactUsNote
+	egressItem.ContactUsAbove, egressItem.ContactUsNote = "500000", contactUsNote
 	cpuItem := plItem("vCPU", "", cpu)
 	supportItem := plItem("Support", "$500 / month", support)
 
@@ -230,15 +230,15 @@ func TestEstimateAtPublicPrices(t *testing.T) {
 	out := mustBilling(t, client, "estimate", "--public", "--usage", "egress=600TB")
 	wantAll(t, out,
 		"Estimate for one month at public prices, in USD",
-		"Egress data", "600 TB", "10,040 GB", "$502.00", "140 TB", "$5,734.40", "450 TB", "$13,824.00",
-		"Total before discounts:", "$20,060.40", contactUsNote,
+		"Egress data", "600 TB", "9,800 GB", "$490.00", "140 TB", "$5,600.00", "450 TB", "$13,500.00",
+		"Total before discounts:", "$19,590.00", contactUsNote,
 	)
 	if strings.Contains(out, "STANDARD") {
 		t.Errorf("public estimate has a standard column:\n%s", out)
 	}
 
 	est := estimateOutput(t, client, "--public", "--usage", "egress=600TB", "--usage", "ingress=5TB")
-	if !est.Public || est.BillingAccount != "" || !est.Complete || est.Total != "20060.40" {
+	if !est.Public || est.BillingAccount != "" || !est.Complete || est.Total != "19590.00" {
 		t.Errorf("estimate = %+v", est)
 	}
 	// A free item counts as nothing.

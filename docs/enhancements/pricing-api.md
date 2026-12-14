@@ -304,8 +304,8 @@ Amounts are given the way usage and spend already are:
   account's currency. An estimate is in the currency of the prices it used,
   and never adds amounts in two currencies together.
 - **Exact amounts.** For programs, a rate or an amount is a decimal written
-  as text ("0.000014", "20060.40"), never a floating-point number, with the
-  display form ("$20,060.40") beside it.
+  as text ("0.000014", "19590.00"), never a floating-point number, with the
+  display form ("$19,590.00") beside it.
 - **Rounding.** A rate is never rounded. An estimate prices usage the way
   an invoice line does: each tier is worked out exactly and rounded to the
   currency's smallest unit (the cent, for US dollars), half away from zero,
@@ -435,17 +435,17 @@ Estimate for one month at public prices in USD
 
 ITEM          USAGE         RATE            AMOUNT
 Egress data   200 GB        Free            $0.00
-              10,040 GB     $0.05 per GB    $502.00
-              143,360 GB    $0.04 per GB    $5,734.40
-              460,800 GB    $0.03 per GB    $13,824.00
+              9,800 GB      $0.05 per GB    $490.00
+              140 TB        $0.04 per GB    $5,600.00
+              450 TB        $0.03 per GB    $13,500.00
 
-Total before discounts:   $20,060.40
+Total before discounts:   $19,590.00
 
 Egress above 500 TB a month: contact us for volume pricing.
 ```
 
 The total is complete, because the Offer prices all 600 TB. (A TB is
-1,024 GB, as on the bill.) The last line is the page's note, passed on.
+1,000 GB, as in the price tables; a TiB is 1,024 GiB.) The last line is the page's note, passed on.
 Moving the "Contact us" amount, or removing it, changes that line and
 nothing above it.
 
