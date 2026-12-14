@@ -4,7 +4,7 @@ metadata:
   name: billing.miloapis.com-billing-entitlement-viewer
   annotations:
     kubernetes.io/display-name: Billing Entitlement Viewer
-    kubernetes.io/description: "View billing entitlements, invoice requests, charges and charge drafts"
+    kubernetes.io/description: "View billing entitlements, invoice requests, charges, charge drafts and invoice drafts"
 spec:
   launchStage: Alpha
   includedPermissions:
@@ -23,3 +23,7 @@ spec:
     - billing.miloapis.com/chargedrafts.list
     - billing.miloapis.com/chargedrafts.get
     - billing.miloapis.com/chargedrafts.watch
+    - billing.miloapis.com/invoicedrafts.list
+    - billing.miloapis.com/invoicedrafts.get
+    - billing.miloapis.com/invoicedrafts/status.get
+    - billing.miloapis.com/invoicedrafts.watch

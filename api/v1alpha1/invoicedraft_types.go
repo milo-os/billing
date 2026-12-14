@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package v1alpha1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// InvoiceDraftPhase is where an invoice draft is on its way to being sent.
+//
+// +kubebuilder:validation:Enum=Draft;Frozen;Held;Sent
+type InvoiceDraftPhase string
+
+const (
+	// InvoiceDraftPhaseDraft is being built: billing rebuilds its own lines
+	// as services and usage change, and staff can change theirs.
+	InvoiceDraftPhaseDraft InvoiceDraftPhase = "Draft"
+	// InvoiceDraftPhaseFrozen was built a last time on its date and its
+	// lines no longer change. It's checked before it's sent.
+	InvoiceDraftPhaseFrozen InvoiceDraftPhase = "Frozen"
+	// InvoiceDraftPhaseHeld failed a check and waits for staff to release
+	// it. status.holds says why.
+	InvoiceDraftPhaseHeld InvoiceDraftPhase = "Held"
+	// InvoiceDraftPhaseSent has been sent: billing created the customer's
+	// Invoice from it, named in status.invoiceRef.
+	InvoiceDraftPhaseSent InvoiceDraftPhase = "Sent"
+)
+
+// InvoiceDraftSend is when an invoice draft is sent.
+//
+// +kubebuilder:validation:Enum=OnDate;Now
+type InvoiceDraftSend string
+
+const (
+	// InvoiceDraftSendOnDate sends it on spec.date, the account's invoice
+	// date.
+	InvoiceDraftSendOnDate InvoiceDraftSend = "OnDate"
+	// InvoiceDraftSendNow sends it straight away: a separate invoice staff
+	// make for a credit concern or a very large order.
+	InvoiceDraftSendNow InvoiceDraftSend = "Now"
+)
+
+// InvoiceLineSource is where an invoice line comes from.
+//
+// +kubebuilder:validation:Enum=Service;Usage;Credit;Staff;CarriedOver
+type InvoiceLineSource string
+
+const (
+	// InvoiceLineSourceService bills a service's period. Written by
+	// billing.
+	InvoiceLineSourceService InvoiceLineSource = "Service"
+	// InvoiceLineSourceUsage bills a usage price over a usage period.
+	// Written by billing.
+	InvoiceLineSourceUsage InvoiceLineSource = "Usage"
+	// InvoiceLineSourceCredit gives back part of what was billed for a
+	// service or usage period, or applies a credit. Written by billing.
+	InvoiceLineSourceCredit InvoiceLineSource = "Credit"
+	// InvoiceLineSourceStaff was added by staff.
+	InvoiceLineSourceStaff InvoiceLineSource = "Staff"
+	// InvoiceLineSourceCarriedOver was billed by OpenMeter before the
+	// account moved to invoices billing builds. It's only ever on an
+	// Invoice already sent.
+	InvoiceLineSourceCarriedOver InvoiceLineSource = "CarriedOver"
+)
+
+// InvoiceDraftSpec is an invoice before it's sent.
+//
+// +kubebuilder:validation:XValidation:rule="self.billingAccountRef == oldSelf.billingAccountRef",message="billingAccountRef is immutable"
+// +kubebuilder:validation:XValidation:rule="self.date == oldSelf.date",message="date is immutable"
+type InvoiceDraftSpec struct {
+	// BillingAccountRef is the billing account the invoice is for, in the
+	// same namespace.
+	//
+	// +kubebuilder:validation:Required
+	BillingAccountRef BillingAccountRef `json:"billingAccountRef"`
+
+	// Date is the invoice's date, at midnight UTC: the account's invoice
+	// date for its upcoming invoice, or the day a separate invoice is made.
+	//
+	// +kubebuilder:validation:Required
+	Date metav1.Time `json:"date"`
+
+	// Send is when the draft is sent: OnDate, the default, on spec.date,
+	// or Now, as soon as it passes its checks.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:default=OnDate
+	Send InvoiceDraftSend `json:"send,omitempty"`
+
+	// Release sends a held draft anyway, once staff have looked at why it
+	// was held. Only staff set it.
+	//
+	// +kubebuilder:validation:Optional
+	Release bool `json:"release,omitempty"`
+
+	// Lines are the invoice's lines. Billing rebuilds the lines it writes
+	// (Service, Usage and Credit) whenever it updates the draft, and never
+	// changes or drops a Staff line. Nothing changes once the draft is
+	// frozen.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=1000
+	// +listType=atomic
+	Lines []InvoiceLine `json:"lines,omitempty"`
+}
+
+// InvoiceLine is one line of an invoice. Amounts are decimal strings in
+// the account's currency, rounded to the cent; negative for a credit.
+type InvoiceLine struct {
+	// Source is where the line comes from.
+	//
+	// +kubebuilder:validation:Required
+	Source InvoiceLineSource `json:"source"`
+
+	// Description is what the customer sees on the line.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=500
+	Description string `json:"description"`
+
+	// ServiceKey is the key of the Offer line the line bills, or the
+	// service its usage was under.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	ServiceKey string `json:"serviceKey,omitempty"`
+
+	// Period is what the line bills for: a service's period, or a usage
+	// period. Every billing line has one.
+	//
+	// +kubebuilder:validation:Optional
+	Period *BilledPeriod `json:"period,omitempty"`
+
+	// Quantity is how many, or how much was used, as a decimal string.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?$`
+	// +kubebuilder:validation:MaxLength=32
+	Quantity string `json:"quantity,omitempty"`
+
+	// UnitAmount is the price of one unit, when the line has one.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	// +kubebuilder:validation:MaxLength=32
+	UnitAmount string `json:"unitAmount,omitempty"`
+
+	// Unit is what the quantity counts, such as "vcpu-hour".
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=64
+	Unit string `json:"unit,omitempty"`
+
+	// Amount is the line's amount before its discount.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]{1,2})?$`
+	// +kubebuilder:validation:MaxLength=32
+	Amount string `json:"amount"`
+
+	// Discount is what comes off Amount. Unset is none.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]{1,2})?$`
+	// +kubebuilder:validation:MaxLength=32
+	Discount string `json:"discount,omitempty"`
+
+	// ServicePricing is the name of the ServicePricing the line is priced
+	// from, when it is.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=253
+	ServicePricing string `json:"servicePricing,omitempty"`
+
+	// SKU is the product's SKU, for reporting. Never shown to the
+	// customer.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=64
+	SKU string `json:"sku,omitempty"`
+
+	// TaxCode is the line's tax code.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=64
+	TaxCode string `json:"taxCode,omitempty"`
+
+	// Note is for staff only, such as why a Staff line was added. It
+	// stays on the draft and isn't copied to the customer's Invoice.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=1000
+	Note string `json:"note,omitempty"`
+}
+
+// InvoiceDraftHold is why a draft was held for staff.
+type InvoiceDraftHold struct {
+	// Check is the check that failed, such as UsageChange.
+	//
+	// +kubebuilder:validation:Required
+	Check string `json:"check"`
+
+	// Message says what it found.
+	//
+	// +kubebuilder:validation:Required
+	Message string `json:"message"`
+}
+
+// LocalInvoiceReference names an Invoice in the same namespace.
+type LocalInvoiceReference struct {
+	// Name of the Invoice.
+	//
+	// +kubebuilder:validation:Required
+	Name string `json:"name"`
+}
+
+// InvoiceDraftStatus is where a draft is.
+type InvoiceDraftStatus struct {
+	// Phase is Draft, Frozen, Held or Sent.
+	//
+	// +kubebuilder:validation:Optional
+	Phase InvoiceDraftPhase `json:"phase,omitempty"`
+
+	// Total is the sum of the lines after their discounts, before tax.
+	//
+	// +kubebuilder:validation:Optional
+	Total string `json:"total,omitempty"`
+
+	// BuiltAt is when billing last built its lines.
+	//
+	// +kubebuilder:validation:Optional
+	BuiltAt *metav1.Time `json:"builtAt,omitempty"`
+
+	// UsageCompleteThrough is how far the usage on the lines was complete
+	// when they were built.
+	//
+	// +kubebuilder:validation:Optional
+	UsageCompleteThrough *metav1.Time `json:"usageCompleteThrough,omitempty"`
+
+	// Holds says why a held draft was held.
+	//
+	// +kubebuilder:validation:Optional
+	// +listType=atomic
+	Holds []InvoiceDraftHold `json:"holds,omitempty"`
+
+	// InvoiceRef is the Invoice billing created when the draft was sent.
+	//
+	// +kubebuilder:validation:Optional
+	InvoiceRef *LocalInvoiceReference `json:"invoiceRef,omitempty"`
+
+	// Conditions are the latest observations of the draft's state.
+	//
+	// +kubebuilder:validation:Optional
+	// +listType=map
+	// +listMapKey=type
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+
+	// ObservedGeneration is the generation billing last built.
+	//
+	// +kubebuilder:validation:Optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+}
+
+// InvoiceDraft is an invoice before it's sent, which only staff can see:
+// the account's upcoming invoice, which billing keeps up to date until its
+// date, or a separate invoice staff are preparing. When it's sent, billing
+// creates the customer's Invoice from it.
+//
+// The account's upcoming invoice is named <billing-account>-<YYYY-MM-DD>,
+// after its date, so a run that's repeated finds the draft it made.
+//
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="Account",type=string,JSONPath=`.spec.billingAccountRef.name`
+// +kubebuilder:printcolumn:name="Date",type=date,JSONPath=`.spec.date`
+// +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
+// +kubebuilder:printcolumn:name="Total",type=string,JSONPath=`.status.total`
+// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+// +kubebuilder:metadata:annotations="discovery.miloapis.com/parent-contexts=Organization"
+// +genclient
+type InvoiceDraft struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   InvoiceDraftSpec   `json:"spec,omitempty"`
+	Status InvoiceDraftStatus `json:"status,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+
+// InvoiceDraftList contains a list of InvoiceDraft.
+type InvoiceDraftList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []InvoiceDraft `json:"items"`
+}
+
+func init() {
+	SchemeBuilder.Register(&InvoiceDraft{}, &InvoiceDraftList{})
+}

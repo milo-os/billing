@@ -1,0 +1,336 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.16.4
+    discovery.miloapis.com/parent-contexts: Organization
+  name: invoicedrafts.billing.miloapis.com
+spec:
+  group: billing.miloapis.com
+  names:
+    kind: InvoiceDraft
+    listKind: InvoiceDraftList
+    plural: invoicedrafts
+    singular: invoicedraft
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.billingAccountRef.name
+      name: Account
+      type: string
+    - jsonPath: .spec.date
+      name: Date
+      type: date
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.total
+      name: Total
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          InvoiceDraft is an invoice before it's sent, which only staff can see:
+          the account's upcoming invoice, which billing keeps up to date until its
+          date, or a separate invoice staff are preparing. When it's sent, billing
+          creates the customer's Invoice from it.
+
+          The account's upcoming invoice is named <billing-account>-<YYYY-MM-DD>,
+          after its date, so a run that's repeated finds the draft it made.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: InvoiceDraftSpec is an invoice before it's sent.
+            properties:
+              billingAccountRef:
+                description: |-
+                  BillingAccountRef is the billing account the invoice is for, in the
+                  same namespace.
+                properties:
+                  name:
+                    description: Name is the name of the BillingAccount.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              date:
+                description: |-
+                  Date is the invoice's date, at midnight UTC: the account's invoice
+                  date for its upcoming invoice, or the day a separate invoice is made.
+                format: date-time
+                type: string
+              lines:
+                description: |-
+                  Lines are the invoice's lines. Billing rebuilds the lines it writes
+                  (Service, Usage and Credit) whenever it updates the draft, and never
+                  changes or drops a Staff line. Nothing changes once the draft is
+                  frozen.
+                items:
+                  description: |-
+                    InvoiceLine is one line of an invoice. Amounts are decimal strings in
+                    the account's currency, rounded to the cent; negative for a credit.
+                  properties:
+                    amount:
+                      description: Amount is the line's amount before its discount.
+                      maxLength: 32
+                      pattern: ^-?[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    description:
+                      description: Description is what the customer sees on the line.
+                      maxLength: 500
+                      minLength: 1
+                      type: string
+                    discount:
+                      description: Discount is what comes off Amount. Unset is none.
+                      maxLength: 32
+                      pattern: ^-?[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    note:
+                      description: |-
+                        Note is for staff only, such as why a Staff line was added. It
+                        stays on the draft and isn't copied to the customer's Invoice.
+                      maxLength: 1000
+                      type: string
+                    period:
+                      description: |-
+                        Period is what the line bills for: a service's period, or a usage
+                        period. Every billing line has one.
+                      properties:
+                        end:
+                          description: End is when the next period starts.
+                          format: date-time
+                          type: string
+                        start:
+                          description: Start is when the period starts.
+                          format: date-time
+                          type: string
+                      required:
+                      - end
+                      - start
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a period must end after it starts
+                        rule: self.end > self.start
+                    quantity:
+                      description: Quantity is how many, or how much was used, as
+                        a decimal string.
+                      maxLength: 32
+                      pattern: ^[0-9]+(\.[0-9]+)?$
+                      type: string
+                    serviceKey:
+                      description: |-
+                        ServiceKey is the key of the Offer line the line bills, or the
+                        service its usage was under.
+                      maxLength: 63
+                      type: string
+                    servicePricing:
+                      description: |-
+                        ServicePricing is the name of the ServicePricing the line is priced
+                        from, when it is.
+                      maxLength: 253
+                      type: string
+                    sku:
+                      description: |-
+                        SKU is the product's SKU, for reporting. Never shown to the
+                        customer.
+                      maxLength: 64
+                      type: string
+                    source:
+                      description: Source is where the line comes from.
+                      enum:
+                      - Service
+                      - Usage
+                      - Credit
+                      - Staff
+                      - CarriedOver
+                      type: string
+                    taxCode:
+                      description: TaxCode is the line's tax code.
+                      maxLength: 64
+                      type: string
+                    unit:
+                      description: Unit is what the quantity counts, such as "vcpu-hour".
+                      maxLength: 64
+                      type: string
+                    unitAmount:
+                      description: UnitAmount is the price of one unit, when the line
+                        has one.
+                      maxLength: 32
+                      pattern: ^-?[0-9]+(\.[0-9]+)?$
+                      type: string
+                  required:
+                  - amount
+                  - description
+                  - source
+                  type: object
+                maxItems: 1000
+                type: array
+                x-kubernetes-list-type: atomic
+              release:
+                description: |-
+                  Release sends a held draft anyway, once staff have looked at why it
+                  was held. Only staff set it.
+                type: boolean
+              send:
+                default: OnDate
+                description: |-
+                  Send is when the draft is sent: OnDate, the default, on spec.date,
+                  or Now, as soon as it passes its checks.
+                enum:
+                - OnDate
+                - Now
+                type: string
+            required:
+            - billingAccountRef
+            - date
+            type: object
+            x-kubernetes-validations:
+            - message: billingAccountRef is immutable
+              rule: self.billingAccountRef == oldSelf.billingAccountRef
+            - message: date is immutable
+              rule: self.date == oldSelf.date
+          status:
+            description: InvoiceDraftStatus is where a draft is.
+            properties:
+              builtAt:
+                description: BuiltAt is when billing last built its lines.
+                format: date-time
+                type: string
+              conditions:
+                description: Conditions are the latest observations of the draft's
+                  state.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              holds:
+                description: Holds says why a held draft was held.
+                items:
+                  description: InvoiceDraftHold is why a draft was held for staff.
+                  properties:
+                    check:
+                      description: Check is the check that failed, such as UsageChange.
+                      type: string
+                    message:
+                      description: Message says what it found.
+                      type: string
+                  required:
+                  - check
+                  - message
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              invoiceRef:
+                description: InvoiceRef is the Invoice billing created when the draft
+                  was sent.
+                properties:
+                  name:
+                    description: Name of the Invoice.
+                    type: string
+                required:
+                - name
+                type: object
+              observedGeneration:
+                description: ObservedGeneration is the generation billing last built.
+                format: int64
+                type: integer
+              phase:
+                description: Phase is Draft, Frozen, Held or Sent.
+                enum:
+                - Draft
+                - Frozen
+                - Held
+                - Sent
+                type: string
+              total:
+                description: Total is the sum of the lines after their discounts,
+                  before tax.
+                type: string
+              usageCompleteThrough:
+                description: |-
+                  UsageCompleteThrough is how far the usage on the lines was complete
+                  when they were built.
+                format: date-time
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
