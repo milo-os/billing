@@ -9,12 +9,15 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	usagev1alpha1 "go.miloapis.com/billing/api/usage/v1alpha1"
@@ -186,7 +189,25 @@ func TestInvoiceRunSwitchesTheAccount(t *testing.T) {
 	if got := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; got != "2027-01-15" {
 		t.Errorf("switch date = %q, want 2027-01-15", got)
 	}
-	if c := apimeta.FindStatusCondition(be.Status.Conditions, billingv1alpha1.BillingEntitlementConditionInvoiceRun); c == nil || c.Reason != "Switched" {
+
+	// openmeter-provider writes the status at the same moment, and wins.
+	conflicts := 0
+	losing := interceptor.NewClient(cl.(client.WithWatch), interceptor.Funcs{
+		SubResourceUpdate: func(ctx context.Context, c client.Client, sub string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+			if _, ok := obj.(*billingv1alpha1.BillingEntitlement); ok {
+				conflicts++
+				return apierrors.NewConflict(schema.GroupResource{Group: billingv1alpha1.GroupVersion.Group, Resource: "billingentitlements"}, obj.GetName(), errors.New("modified"))
+			}
+			return c.SubResource(sub).Update(ctx, obj, opts...)
+		},
+	})
+	if res := reconcileRun(t, losing, &fakeUsage{}, "2027-01-10T00:00:03Z"); conflicts != 1 || res.RequeueAfter != time.Second {
+		t.Fatalf("after %d conflicts, requeue after %s, want it tried again in a second", conflicts, res.RequeueAfter)
+	}
+
+	// The next pass writes it again.
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:04Z")
+	if c := apimeta.FindStatusCondition(getEntitlement(t, cl).Status.Conditions, billingv1alpha1.BillingEntitlementConditionInvoiceRun); c == nil || c.Reason != "Switched" || c.Status != metav1.ConditionTrue {
 		t.Errorf("InvoiceRun condition = %+v, want Switched", c)
 	}
 }
