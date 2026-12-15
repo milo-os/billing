@@ -15,7 +15,7 @@ import (
 //
 // InvoiceDraftStatus is where a draft is.
 type InvoiceDraftStatusApplyConfiguration struct {
-	// Phase is Draft, Frozen, Held or Sent.
+	// Phase is Draft, Frozen, Held, Sent or Skipped.
 	Phase *apiv1alpha1.InvoiceDraftPhase `json:"phase,omitempty"`
 	// Total is the sum of the lines after their discounts, before tax.
 	Total *string `json:"total,omitempty"`

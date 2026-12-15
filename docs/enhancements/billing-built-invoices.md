@@ -243,8 +243,9 @@ invoice date, which only staff can see. Customers see an invoice once it's
 sent. Billing keeps it up to date as services, usage and the Offer
 change, and staff add lines to it. On the invoice date, billing builds it a
 last time, freezes it and sends it on: billing creates the customer's
-`Invoice` from it, and the invoicing provider writes that to Stripe. The next upcoming invoice starts
-straight away.
+`Invoice` from it, and the invoicing provider writes that to Stripe. A
+draft with nothing on it is skipped: no invoice goes out. The next
+upcoming invoice starts straight away.
 
 An invoice holds:
 
@@ -505,8 +506,8 @@ This needs nothing beyond staff lines, and comes after the rest.
 |---|---|
 | Offer line (`ServicePricingRef`) | `key`: the line's identity across Offer versions, defaulting to the price and location. `startsAt` (activation), `billingStartsAt`, `endsAt`, `alignToInvoiceDate` and `parentKey` (for a child service). `location` and `note` come from [Pricing by Location][location-pricing]. `periods` stays, as another way to set `endsAt`. |
 | `BillingEntitlement` | `spec.invoiceDay` (1 to 28), set by billing at first use and changeable by staff. It replaces `contract.billingDay` and `billingDayOfMonth`. `status.services`: each line's last billed period and next renewal date. `status.offers`: every Offer the account has been on, from when it applied and when it was made, which gives each service its terms over time. `contract.term` stays: at its end, `Stop` ends the lines and moves the account to `offerAfterRef`, as today. |
-| `InvoiceDraft` (new) | An invoice before it's sent, which only staff can read. Billing keeps the account's upcoming one, and staff make separate ones. `spec.date`, `spec.send` (now, or on the date) and `spec.release` (for a held draft). `spec.lines`, each with a `source` (`Service`, `Usage`, `Credit` or `Staff`), description, service key, location, period, quantity, unit amount, unit, amount, discount, `servicePricingRef`, SKU, tax code, and a staff note. Phases `Draft`, `Frozen`, `Held` and `Sent`, with the hold reasons. Account drafts are named `<account>-<date>`. |
-| `Invoice` | Billing creates it from a draft when the draft is sent, with the same name and lines, without staff notes. Customers read it as today. |
+| `InvoiceDraft` (new) | An invoice before it's sent, which only staff can read. Billing keeps the account's upcoming one, and staff make separate ones. `spec.date`, `spec.send` (now, or on the date) and `spec.release` (for a held draft). `spec.lines`, each with a `source` (`Service`, `Usage`, `Credit` or `Staff`), description, service key, location, period, quantity, unit amount, unit, amount, discount, `servicePricingRef`, SKU, tax code, and a staff note. Phases `Draft`, `Frozen`, `Held`, `Sent` and `Skipped` (frozen with no lines, so nothing was sent), with the hold reasons. Account drafts are named `<account>-<date>`. |
+| `Invoice` | `spec.lines`. Billing creates it from a draft when the draft is sent, with the same name and lines, without staff notes, and its lines never change. Its period is the month up to the draft's date, the usage it bills. Customers read it as today. |
 | `Charge`, `ChargeDraft` | Removed. See [One-Time Fees and Staff Lines](#one-time-fees-and-staff-lines). |
 | `UsageQuery` | A priced mode: an account, a period split by Offer, and the start of the usage period for tiers. It returns one line per usage price, with metered quantity, amount before discounts and discount. |
 | `InvoiceRequest` | Previews of an Offer change call the run as a dry run instead of the provider. Charge-draft previews go: a draft invoice previews itself. |
@@ -528,7 +529,8 @@ An **invoice run controller** reconciles each `BillingEntitlement`:
 5. On the invoice date: build it a last time with the period's complete
    usage and set it `Frozen`. A frozen invoice is never rebuilt.
 6. Run the checks. Pass: create the `Invoice` from it, which the invoicing
-   provider writes to Stripe, and mark the draft `Sent`. Fail: `Held`.
+   provider writes to Stripe, and mark the draft `Sent`. Fail: `Held`, and
+   sent once staff release it. A draft with no lines is `Skipped`.
 7. Update `status.services`, and start the next upcoming invoice.
 
 A separate invoice staff made follows steps 6 and 7 when they send it. The
@@ -554,6 +556,21 @@ numbers. It reports totals, tax, number, payment and the hosted invoice back
 to `Invoice.status`, as today. Whether `StripeInvoice` stays as its internal
 record or `Invoice` replaces it is an implementation choice for
 stripe-provider.
+
+An `Invoice`'s lines differ from the lines OpenMeter's invoices give
+stripe-provider today, so the writer has to take:
+
+- negative lines: a credit for a period already billed is a line with a
+  negative amount;
+- a discount as an amount, not a percentage: usage discounts come from
+  pricing, already worked out;
+- lines with no price, such as most staff lines, under the custom charge
+  price as charges are now;
+- up to 1,000 lines.
+
+Once it writes an `Invoice` to Stripe, nothing else may project that Stripe
+invoice into Milo as an invoice made in Stripe, or the customer would see
+it twice.
 
 ### Validation
 
@@ -771,5 +788,8 @@ billing to one invoicing provider. Rejected.
 - 2026-12-14: No shadow mode: staging switches straight to invoices billing
   builds, from a switch date per account, on OpenMeter's billing day,
   instead of carrying OpenMeter's invoices over.
+- 2026-12-15: Sending a draft. A frozen draft, or a held one staff release,
+  becomes the customer's `Invoice`, with `spec.lines`. A draft with no
+  lines is `Skipped`.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953

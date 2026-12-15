@@ -81,7 +81,6 @@ rules:
   - billingarrangements
   - chargedrafts
   - charges
-  - invoices
   - paymentmethodclasses
   - pricelists
   - servicepricings
@@ -101,6 +100,15 @@ rules:
   - update
   - watch
   - writeBillingLines
+- apiGroups:
+  - billing.miloapis.com
+  resources:
+  - invoices
+  verbs:
+  - create
+  - get
+  - list
+  - watch
 - apiGroups:
   - billing.miloapis.com
   resources:

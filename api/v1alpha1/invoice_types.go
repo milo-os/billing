@@ -35,8 +35,11 @@ const InvoiceConditionReady = "Ready"
 
 // InvoiceSpec defines the desired state of an Invoice.
 //
-// Invoice is created and updated exclusively by an invoicing provider —
-// never by a consumer or the portal. Spec fields are immutable once set.
+// An Invoice is created by an invoicing provider, from an invoice in its
+// own system, or by billing, when it sends an InvoiceDraft. Never by a
+// consumer or the portal. Spec fields are immutable once set.
+//
+// +kubebuilder:validation:XValidation:rule="has(self.lines) == has(oldSelf.lines) && (!has(self.lines) || self.lines == oldSelf.lines)",message="lines are immutable"
 type InvoiceSpec struct {
 	// BillingAccountRef references the BillingAccount this invoice
 	// belongs to. The BillingAccount must reside in the same namespace.
@@ -51,6 +54,18 @@ type InvoiceSpec struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="period is immutable"
 	Period InvoicePeriod `json:"period"`
+
+	// Lines, on an invoice billing built, are what it bills: the lines of
+	// the InvoiceDraft it was sent from, without their staff notes. The
+	// invoicing provider writes them to its system and reports back in
+	// status. An invoice a provider made from its own system has none.
+	// Immutable once set.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=1000
+	// +kubebuilder:validation:XValidation:rule="self.all(l, !has(l.note))",message="an invoice's lines have no staff notes"
+	// +listType=atomic
+	Lines []InvoiceLine `json:"lines,omitempty"`
 }
 
 // InvoicePeriod is the closed billing window covered by an Invoice.
@@ -154,11 +169,13 @@ type InvoiceStatus struct {
 
 // Invoice is the Schema for the invoices API.
 //
-// Invoice is the provider-written, vendor-agnostic record of a billing
-// account's invoice for a period. Names are deterministic
-// (`<billing-account>-<year>-<month>`) so creation is idempotent.
-// Vendor identifiers live as provider-prefixed annotations, not typed
-// fields.
+// Invoice is the vendor-agnostic record of a billing account's invoice
+// for a period. A provider writes the ones it made from its own system,
+// named `<billing-account>-<year>-<month>`. Billing writes the ones it
+// built, with their lines, when it sends an InvoiceDraft, under the
+// draft's name. Either way the name is deterministic, so creation is
+// idempotent. Vendor identifiers live as provider-prefixed annotations,
+// not typed fields, and the invoicing provider writes status.
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
