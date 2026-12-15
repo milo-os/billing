@@ -183,8 +183,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 			case usageErr != nil:
 				msg = "usage couldn't be priced: " + usageErr.Error()
 			case len(periods) == 0 || !complete.Before(date):
-				check, msg = InvoiceDraftHoldOpenMeterNotStopped,
-					"openmeter-provider hasn't reported that the account's OpenMeter subscription ends on the switch date, or has, so OpenMeter may invoice it too"
+				check, msg = InvoiceDraftHoldOpenMeterNotStopped, openMeterHoldMessage(&be)
 			}
 			status.Holds = []billingv1alpha1.InvoiceDraftHold{{Check: check, Message: msg}}
 			result = ctrl.Result{}
@@ -221,7 +220,23 @@ const (
 	openMeterReasonSynced            = "Synced"
 	openMeterReasonSwitchScheduled   = "InvoiceRunSwitchScheduled"
 	openMeterReasonInvoicedByBilling = "InvoicedByBilling"
+	openMeterReasonSwitchMissed      = "InvoiceRunSwitchMissed"
 )
+
+// openMeterHoldMessage says why a draft is held for OpenMeter, and what
+// staff do before releasing it. A missed switch points at the live
+// condition rather than quoting it: held drafts aren't rebuilt, and
+// openmeter-provider only says what to credit once the subscription that
+// ran past the switch date has ended and sent its last invoice.
+func openMeterHoldMessage(be *billingv1alpha1.BillingEntitlement) string {
+	c := apimeta.FindStatusCondition(be.Status.Conditions, openMeterSubscriptionSynced)
+	if c != nil && c.Reason == openMeterReasonSwitchMissed {
+		return "OpenMeter's subscription ran past the switch date, so OpenMeter invoices months this draft bills too, " +
+			"and releasing it before they're credited bills them twice. Wait until the entitlement's " + openMeterSubscriptionSynced +
+			" condition says what to credit, credit it and annotate the entitlement as the condition says, then release."
+	}
+	return "openmeter-provider hasn't reported that the account's OpenMeter subscription ends on the switch date, or has, so OpenMeter may invoice it too"
+}
 
 // openMeterInSync reports whether openmeter-provider says the account's
 // OpenMeter subscription is in step with its current Offer.
