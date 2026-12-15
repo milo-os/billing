@@ -82,6 +82,9 @@ type PriceSummary struct {
 	DiscountPercent int32 `json:"discountPercent,omitempty"`
 	// PriceAfterDiscount is what a discounted fee comes to.
 	PriceAfterDiscount string `json:"priceAfterDiscount,omitempty"`
+	// Standard is the public price for the same meter or fee, set only
+	// where it differs from this one, whether higher or lower.
+	Standard *StandardPrice `json:"standard,omitempty"`
 }
 
 // PriceFilter narrows a price list.
@@ -104,48 +107,85 @@ const (
 // usage rates by service and name. It is empty when billing publishes no
 // prices, which is the case until the account's plan is published.
 func SummarizePrices(a *billingv1alpha1.BillingAccount, filter PriceFilter) []PriceSummary {
+	prices, _ := ComparePrices(a, filter, nil)
+	return prices
+}
+
+// SummarizePricesWithStandard is SummarizePrices with each price's Standard
+// set where the public price for the same item differs. A nil public
+// compares nothing.
+func SummarizePricesWithStandard(a *billingv1alpha1.BillingAccount, filter PriceFilter, public *PublicPrices) []PriceSummary {
+	prices, _ := ComparePrices(a, filter, public)
+	return prices
+}
+
+// ComparePrices is SummarizePricesWithStandard, also counting how many of
+// the listed prices had a public price to compare with. A reader says the
+// account's prices are the standard ones only when that count is above zero
+// and no price has a Standard: an empty Standard alone can also mean
+// nothing was compared.
+func ComparePrices(a *billingv1alpha1.BillingAccount, filter PriceFilter, public *PublicPrices) (prices []PriceSummary, compared int) {
+	type entry struct {
+		summary  PriceSummary
+		compared bool
+	}
 	discounts := discountsByPricing(a)
 	inContract := map[string]bool{}
-	out := []PriceSummary{}
+	var all []entry
 
 	if contract := a.Status.Contract; contract != nil {
 		for _, fee := range contract.Fees {
 			inContract[fee.Name] = true
 			s := contractFeeSummary(fee, discounts[fee.Name])
 			s.InContract = true
-			out = append(out, s)
+			// A contract's fees are negotiated, so they never have a
+			// standard price.
+			all = append(all, entry{summary: s})
 		}
 	}
 	for _, p := range a.Status.Prices {
 		if p.ChargeType != billingv1alpha1.ChargeTypeUsage && !inContract[p.Name] {
-			out = append(out, planFeeSummary(p))
+			e := entry{summary: planFeeSummary(p)}
+			e.summary.Standard, e.compared = public.standardFee(p)
+			all = append(all, e)
 		}
 	}
-	var usage []PriceSummary
+	var usage []entry
 	for _, p := range a.Status.Prices {
 		if p.ChargeType == billingv1alpha1.ChargeTypeUsage {
-			usage = append(usage, usagePriceSummary(p))
+			e := entry{summary: usagePriceSummary(p)}
+			e.summary.Standard, e.compared = public.standardUsage(p)
+			usage = append(usage, e)
 		}
 	}
 	sort.SliceStable(usage, func(i, j int) bool {
-		if usage[i].Service != usage[j].Service {
-			return usage[i].Service < usage[j].Service
+		if usage[i].summary.Service != usage[j].summary.Service {
+			return usage[i].summary.Service < usage[j].summary.Service
 		}
-		return usage[i].Name < usage[j].Name
+		return usage[i].summary.Name < usage[j].summary.Name
 	})
-	out = append(out, usage...)
+	all = append(all, usage...)
 
-	kept := out[:0]
-	for _, p := range out {
-		if filter.matches(p) {
-			kept = append(kept, p)
+	prices = []PriceSummary{}
+	for _, e := range all {
+		if filter.matches(e.summary) {
+			prices = append(prices, e.summary)
+			if e.compared {
+				compared++
+			}
 		}
 	}
-	return kept
+	return prices, compared
 }
 
 func (f PriceFilter) matches(p PriceSummary) bool {
-	isUsage := p.Type == string(billingv1alpha1.ChargeTypeUsage)
+	return f.match(p.Type, p.Name, p.Service, p.Meter)
+}
+
+// match keeps a price of charge type typ when it is of the filter's type and
+// one of fields contains the search text.
+func (f PriceFilter) match(typ string, fields ...string) bool {
+	isUsage := typ == string(billingv1alpha1.ChargeTypeUsage)
 	switch f.Type {
 	case PriceTypeUsage:
 		if !isUsage {
@@ -160,7 +200,7 @@ func (f PriceFilter) matches(p PriceSummary) bool {
 		return true
 	}
 	want := strings.ToLower(f.Search)
-	for _, field := range []string{p.Name, p.Service, p.Meter} {
+	for _, field := range fields {
 		if strings.Contains(strings.ToLower(field), want) {
 			return true
 		}

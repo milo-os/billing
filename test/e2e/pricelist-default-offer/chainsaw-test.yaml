@@ -1,0 +1,581 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: pricelist-default-offer
+spec:
+  # Billing has one default Offer, read from the Published ServiceConfiguration
+  # of its Service. Every PriceList test that sets it must run alone, so this
+  # test and pricelist-layout never overlap with each other or with
+  # pricelist-lifecycle.
+  concurrent: false
+  # `task e2e -- <dir>` doesn't read test/e2e/.chainsaw.yaml, so say them here.
+  timeouts:
+    apply: 30s
+    assert: 60s
+    cleanup: 120s
+    delete: 60s
+    error: 60s
+    exec: 60s
+  description: |
+    Follows the PriceList through the states of the default Offer, against
+    service-catalog's real Service and ServiceConfiguration:
+    - Ready's reasons in order: DefaultOfferUnset (no ServiceConfiguration,
+      a Draft one, a Published one without defaultOffer), OfferNotFound,
+      OfferNotPublished, then PricesResolved for a GA Offer
+    - A second PriceList resolves on its own from the same Offer
+    - A price change with no edit to the list: a second GA Offer bills the
+      same meters at new rates; making it the default changes the rates the
+      unedited lists show, and the hidden-by-metric price follows too
+    - The default becoming unreadable keeps the last prices and Complete,
+      and a spec edit made then waits until it can be read again
+    - The billing_pricelist_* metrics follow Ready and Complete
+    ServiceCatalogNotInstalled can't be produced here (service-catalog is
+    installed) and is covered by the controller's unit tests.
+
+    Generations: a spec edit bumps metadata.generation, and a reconcile
+    answers it at once, so the "bump" steps below prove the controller has
+    looked at the ServiceConfiguration again without waiting for its
+    one-minute recheck. Steps that change nothing but the ServiceConfiguration
+    wait for that recheck (timeout 150s).
+
+  steps:
+    - name: ensure-milo-system
+      try:
+        - script:
+            content: |
+              kubectl create namespace milo-system --dry-run=client -o yaml | kubectl apply --server-side -f -
+
+    - name: create-meters
+      description: Waiting for Ready means the operator's cache, which the webhook reads, has the meters.
+      try:
+        - create:
+            file: ../pricelist-fixtures/meters.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: MeterDefinition
+              metadata:
+                name: e2e-pl-cpu
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: MeterDefinition
+              metadata:
+                name: e2e-pl-egress
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: MeterDefinition
+              metadata:
+                name: e2e-pl-storage
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+
+    - name: create-service
+      description: A Recurring fee needs a Service whose serviceName it names.
+      try:
+        - apply:
+            file: ../pricelist-fixtures/service.yaml
+
+    - name: create-offers
+      description: A Draft Offer, a GA Offer and a second GA Offer with new rates for the same meters.
+      try:
+        - create:
+            file: ../pricelist-fixtures/servicepricings.yaml
+        - create:
+            file: ../pricelist-fixtures/offers.yaml
+        - script:
+            content: |
+              kubectl patch offer e2e-pl-ga --type=merge --patch '{"spec":{"launchStage":"GA"}}'
+              kubectl patch offer e2e-pl-ga-v2 --type=merge --patch '{"spec":{"launchStage":"GA"}}'
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: Offer
+              metadata:
+                name: e2e-pl-ga
+              status:
+                (conditions[?type == 'Published']):
+                  - status: "True"
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: Offer
+              metadata:
+                name: e2e-pl-ga-v2
+              status:
+                (conditions[?type == 'Published']):
+                  - status: "True"
+
+    # ---- Ready's reasons ----------------------------------------------
+
+    - name: no-service-configuration
+      description: Without a ServiceConfiguration for billing's Service, there is no default Offer.
+      try:
+        - create:
+            file: pricelists.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-seq
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "False"
+                    reason: DefaultOfferUnset
+                    observedGeneration: 1
+                (length(conditions[?type == 'Complete'])): 0
+                (length(sections || `[]`)): 0
+                (offerRef == null): true
+
+    - name: draft-service-configuration
+      description: A Draft ServiceConfiguration is not read, even with defaultOffer set.
+      try:
+        - create:
+            file: service-configuration-draft.yaml
+        - script:
+            content: |
+              kubectl patch pricelist e2e-pl-seq --type=json --patch '[{"op":"add","path":"/spec/sections/0/description","value":"bump 2"}]'
+        - assert:
+            timeout: 30s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-seq
+                generation: 2
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "False"
+                    reason: DefaultOfferUnset
+                    observedGeneration: 2
+                (offerRef == null): true
+
+    - name: published-without-default-offer
+      description: Published, but with no defaultOffer, is DefaultOfferUnset too.
+      try:
+        - script:
+            content: |
+              kubectl patch serviceconfiguration e2e-pl-billing --type=merge --patch '{"spec":{"phase":"Published","defaultOffer":null}}'
+              kubectl patch pricelist e2e-pl-seq --type=json --patch '[{"op":"add","path":"/spec/sections/0/description","value":"bump 3"}]'
+        - assert:
+            timeout: 30s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-seq
+                generation: 3
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "False"
+                    reason: DefaultOfferUnset
+                    observedGeneration: 3
+                    (contains(message, 'spec.defaultOffer')): true
+                (offerRef == null): true
+
+    - name: default-offer-not-found
+      try:
+        - script:
+            content: |
+              kubectl patch serviceconfiguration e2e-pl-billing --type=merge --patch '{"spec":{"defaultOffer":"e2e-pl-missing"}}'
+              kubectl patch pricelist e2e-pl-seq --type=json --patch '[{"op":"add","path":"/spec/sections/0/description","value":"bump 4"}]'
+        - assert:
+            timeout: 30s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-seq
+                generation: 4
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "False"
+                    reason: OfferNotFound
+                    observedGeneration: 4
+                    (contains(message, 'e2e-pl-missing')): true
+                (offerRef == null): true
+
+    - name: default-offer-not-published
+      try:
+        - script:
+            content: |
+              kubectl patch serviceconfiguration e2e-pl-billing --type=merge --patch '{"spec":{"defaultOffer":"e2e-pl-draft"}}'
+              kubectl patch pricelist e2e-pl-seq --type=json --patch '[{"op":"add","path":"/spec/sections/0/description","value":"bump 5"}]'
+        - assert:
+            timeout: 30s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-seq
+                generation: 5
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "False"
+                    reason: OfferNotPublished
+                    observedGeneration: 5
+                    (contains(message, 'e2e-pl-draft')): true
+                (offerRef == null): true
+                (length(sections || `[]`)): 0
+
+    - name: default-offer-ga
+      description: |
+        A GA Offer resolves the list. No bump here: the controller finds the
+        change on its own recheck of service-catalog.
+      try:
+        - script:
+            content: |
+              kubectl patch serviceconfiguration e2e-pl-billing --type=merge --patch '{"spec":{"defaultOffer":"e2e-pl-ga"}}'
+        - assert:
+            timeout: 150s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-seq
+              spec:
+                sections:
+                  - name: main
+                    description: bump 5
+              status:
+                observedGeneration: 5
+                offerRef:
+                  name: e2e-pl-ga
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+                    reason: PricesResolved
+                    observedGeneration: 5
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                    reason: AllPricesPlaced
+                sections:
+                  - name: main
+                    title: Main
+                    description: bump 5
+                    items:
+                      - name: vcpu
+                        kind: Priced
+                        display: $0.031 per vCPU
+                        price:
+                          servicePricing: e2e-pl-cpu
+                          metric: e2e.billing.miloapis.com/pricelist/cpu
+                          rates:
+                            - flat: "0.031"
+                (length(unlistedPrices || `[]`)): 0
+                (length(itemsWithoutPrice || `[]`)): 0
+                # Hidden by metric, hidden by metric, hidden by ServicePricing name.
+                hiddenPrices:
+                  - servicePricing: e2e-pl-egress
+                    metric: e2e.billing.miloapis.com/pricelist/egress
+                  - servicePricing: e2e-pl-storage
+                    metric: e2e.billing.miloapis.com/pricelist/storage
+                  - servicePricing: e2e-pl-support-plan
+                    chargeType: Recurring
+                    amount: "500"
+                    display: $500 / month
+
+    - name: metrics-ready-and-complete
+      description: Both gauges are 1, and nothing is unlisted or without a price.
+      try:
+        - create:
+            file: ../pricelist-fixtures/metrics-rbac.yaml
+        - script:
+            timeout: 120s
+            content: |
+              TOKEN=$(kubectl -n billing-system create token e2e-pl-metrics) sh ../pricelist-fixtures/metrics.sh e2e-pl-seq 1 1 0 0
+
+    # ---- A second PriceList -------------------------------------------
+
+    - name: second-pricelist
+      description: A PriceList with a different layout resolves on its own from the same Offer.
+      try:
+        - create:
+            file: pricelist-second.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-second
+              status:
+                observedGeneration: 1
+                offerRef:
+                  name: e2e-pl-ga
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+                    reason: PricesResolved
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                sections:
+                  - name: network
+                    items:
+                      - name: egress
+                        display: From $0.04 per GB
+                        price:
+                          servicePricing: e2e-pl-egress
+                hiddenPrices:
+                  - servicePricing: e2e-pl-cpu
+                    rates:
+                      - flat: "0.031"
+                  - servicePricing: e2e-pl-storage
+                  - servicePricing: e2e-pl-support-plan
+        # The first list is as it was: nothing of the second leaks into it.
+        - assert:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-seq
+              status:
+                (length(sections || `[]`)): 1
+                (length(sections[0].items || `[]`)): 1
+                sections:
+                  - items:
+                      - name: vcpu
+
+    # ---- A price change with no edit ----------------------------------
+
+    - name: switch-default-to-v2
+      description: |
+        The second Offer bills the same meters at new rates. Neither list is
+        edited; making it the default changes what they show.
+      try:
+        - script:
+            content: |
+              kubectl get pricelist e2e-pl-seq -o jsonpath='{.status.resolvedAt}'
+            outputs:
+              - name: seq_resolved_at
+                value: ($stdout)
+        - script:
+            content: |
+              kubectl get pricelist e2e-pl-second -o jsonpath='{.status.resolvedAt}'
+            outputs:
+              - name: second_resolved_at
+                value: ($stdout)
+        - script:
+            content: |
+              kubectl patch serviceconfiguration e2e-pl-billing --type=merge --patch '{"spec":{"defaultOffer":"e2e-pl-ga-v2"}}'
+        - assert:
+            timeout: 150s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-seq
+                generation: 5
+              status:
+                observedGeneration: 5
+                offerRef:
+                  name: e2e-pl-ga-v2
+                (resolvedAt != $seq_resolved_at): true
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+                    reason: PricesResolved
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                sections:
+                  - items:
+                      - name: vcpu
+                        display: $0.045 per vCPU
+                        price:
+                          servicePricing: e2e-pl-cpu-v2
+                          rates:
+                            - flat: "0.045"
+                # The v2 Offer has no storage or fee price: those hidden
+                # selectors are ignored. The egress meter, hidden by metric,
+                # follows to its new price in full.
+                hiddenPrices:
+                  - servicePricing: e2e-pl-egress-v2
+                    metric: e2e.billing.miloapis.com/pricelist/egress
+                    pricingUnit: GB
+                    display: $0.07 per GB
+                    rates:
+                      - flat: "0.07"
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-second
+              status:
+                offerRef:
+                  name: e2e-pl-ga-v2
+                (resolvedAt != $second_resolved_at): true
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                sections:
+                  - items:
+                      - name: egress
+                        display: $0.07 per GB
+                        price:
+                          servicePricing: e2e-pl-egress-v2
+                hiddenPrices:
+                  - servicePricing: e2e-pl-cpu-v2
+                    rates:
+                      - flat: "0.045"
+
+    # ---- The default becomes unreadable -------------------------------
+
+    - name: default-unreadable-keeps-last-prices
+      description: |
+        Pointing defaultOffer at a missing Offer turns Ready False and
+        leaves the sections, offerRef and Complete as they were.
+      try:
+        - script:
+            content: |
+              kubectl patch serviceconfiguration e2e-pl-billing --type=merge --patch '{"spec":{"defaultOffer":"e2e-pl-missing"}}'
+        - assert:
+            timeout: 150s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-seq
+              status:
+                observedGeneration: 5
+                offerRef:
+                  name: e2e-pl-ga-v2
+                (conditions[?type == 'Ready']):
+                  - status: "False"
+                    reason: OfferNotFound
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                    reason: AllPricesPlaced
+                sections:
+                  - items:
+                      - name: vcpu
+                        display: $0.045 per vCPU
+                hiddenPrices:
+                  - servicePricing: e2e-pl-egress-v2
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-second
+              status:
+                offerRef:
+                  name: e2e-pl-ga-v2
+                (conditions[?type == 'Ready']):
+                  - status: "False"
+                    reason: OfferNotFound
+                sections:
+                  - items:
+                      - name: egress
+                        display: $0.07 per GB
+
+    - name: metrics-while-unreadable
+      description: Ready reads 0, and Complete keeps its last value of 1.
+      try:
+        - script:
+            timeout: 120s
+            content: |
+              TOKEN=$(kubectl -n billing-system create token e2e-pl-metrics) sh ../pricelist-fixtures/metrics.sh e2e-pl-seq 0 1 0 0
+
+    - name: spec-edit-waits-while-unreadable
+      description: |
+        An edit made while the default is unreadable isn't resolved: Ready is
+        at the new generation, observedGeneration and the sections are not.
+      try:
+        - script:
+            content: |
+              kubectl patch pricelist e2e-pl-seq --type=json --patch '[{"op":"add","path":"/spec/sections/0/items/-","value":{"name":"ingress","kind":"Free","title":"Ingress data"}}]'
+        - assert:
+            timeout: 30s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-seq
+                generation: 6
+              status:
+                observedGeneration: 5
+                (conditions[?type == 'Ready']):
+                  - status: "False"
+                    reason: OfferNotFound
+                    observedGeneration: 6
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                    observedGeneration: 5
+                (length(sections[0].items || `[]`)): 1
+        # Still not resolved a moment later (the edit's reconcile has run).
+        - sleep:
+            duration: 5s
+        - assert:
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-seq
+              status:
+                observedGeneration: 5
+                (length(sections[0].items || `[]`)): 1
+
+    - name: restore-default-offer
+      description: Once the default can be read again the list catches up with the edit.
+      try:
+        - script:
+            content: |
+              kubectl patch serviceconfiguration e2e-pl-billing --type=merge --patch '{"spec":{"defaultOffer":"e2e-pl-ga-v2"}}'
+        - assert:
+            timeout: 150s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-seq
+                generation: 6
+              status:
+                observedGeneration: 6
+                offerRef:
+                  name: e2e-pl-ga-v2
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+                    reason: PricesResolved
+                    observedGeneration: 6
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                    observedGeneration: 6
+                sections:
+                  - items:
+                      - name: vcpu
+                        display: $0.045 per vCPU
+                      - name: ingress
+                        kind: Free
+                        display: Free
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-second
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+                    reason: PricesResolved
+
+    - name: metrics-after-restore
+      try:
+        - script:
+            timeout: 120s
+            content: |
+              TOKEN=$(kubectl -n billing-system create token e2e-pl-metrics) sh ../pricelist-fixtures/metrics.sh e2e-pl-seq 1 1 0 0

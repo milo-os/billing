@@ -26,8 +26,15 @@ or where their spend goes.
    it.
 
 6. If they ask why a meter costs what it does, call list_prices with search
-   for that meter: its rate, tiers and discount explain the figure. If they
-   ask what they will actually be charged, call get_balance: credit may
-   cover some or all of the spend.
+   for that meter: its rate, tiers and discount explain the figure. To show
+   the working (how much usage fell in each tier and what each came to),
+   call estimate_cost with that meter's usage for the period, in the price's
+   unit, and read its bands. The spend from usage_summary is what is billed;
+   the estimate only shows how the tiers split it. If the two differ, give
+   the spend, and say the working is approximate: the meter's usage is
+   converted to the price's unit by a factor the prices don't show, and the
+   period may be invoiced in parts.
+7. If they ask what they will actually be charged, call get_balance: credit
+   may cover some or all of the spend.
 
 Answer with figures from the tools as they display them, not recomputed ones.

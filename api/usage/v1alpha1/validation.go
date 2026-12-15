@@ -67,7 +67,77 @@ func validateSpec(spec *UsageQuerySpec, path *field.Path) field.ErrorList {
 	errs = append(errs, validateNames(spec.Projects, MaxUsageQueryProjects, path.Child("projects"))...)
 	errs = append(errs, validateNames(spec.Meters, MaxUsageQueryMeters, path.Child("meters"))...)
 	errs = append(errs, validateGroupings(spec.Groupings, path.Child("groupings"))...)
+	errs = append(errs, validatePricing(spec, path)...)
 
+	return errs
+}
+
+// MaxUsagePricingOffers caps how many Offers one priced query covers.
+const MaxUsagePricingOffers = 12
+
+// validatePricing checks a priced query: one billing account, nothing the
+// Offers decide, and Offers that cover the time range exactly.
+func validatePricing(spec *UsageQuerySpec, path *field.Path) field.ErrorList {
+	pricing := spec.Pricing
+	if pricing == nil {
+		return nil
+	}
+	var errs field.ErrorList
+	p := path.Child("pricing")
+
+	if len(spec.BillingAccounts) != 1 {
+		errs = append(errs, field.Invalid(path.Child("billingAccounts"), len(spec.BillingAccounts),
+			"a priced query must name exactly one billing account"))
+	}
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{
+		{"projects", len(spec.Projects) > 0},
+		{"meters", len(spec.Meters) > 0},
+		{"groupings", len(spec.Groupings) > 1 || (len(spec.Groupings) == 1 && len(spec.Groupings[0].GroupBy) > 0)},
+		{"granularity", spec.Granularity != ""},
+		{"includeSpend", spec.IncludeSpend},
+	} {
+		if f.set {
+			errs = append(errs, field.Forbidden(path.Child(f.name), "not allowed in a priced query: the Offers decide what is priced"))
+		}
+	}
+
+	if pricing.TierStartTime != nil && pricing.TierStartTime.After(spec.StartTime.Time) {
+		errs = append(errs, field.Invalid(p.Child("tierStartTime"), pricing.TierStartTime, "can't be after startTime"))
+	}
+
+	offers := pricing.Offers
+	switch {
+	case len(offers) == 0:
+		return append(errs, field.Required(p.Child("offers"), "a priced query needs the Offer for each part of the time range"))
+	case len(offers) > MaxUsagePricingOffers:
+		return append(errs, field.TooMany(p.Child("offers"), len(offers), MaxUsagePricingOffers))
+	}
+	next := spec.StartTime.Time
+	for i, o := range offers {
+		op := p.Child("offers").Index(i)
+		if o.Name == "" {
+			errs = append(errs, field.Required(op.Child("name"), ""))
+		} else {
+			for _, msg := range validation.IsDNS1123Subdomain(o.Name) {
+				errs = append(errs, field.Invalid(op.Child("name"), o.Name, msg))
+			}
+		}
+		if !o.StartTime.Time.Equal(next) {
+			errs = append(errs, field.Invalid(op.Child("startTime"), o.StartTime,
+				"must be where the time range, or the Offer before it, starts or ends: the Offers cover the time range with no gaps"))
+		}
+		if !o.EndTime.After(o.StartTime.Time) {
+			errs = append(errs, field.Invalid(op.Child("endTime"), o.EndTime, "must be after startTime"))
+		}
+		next = o.EndTime.Time
+	}
+	if !next.Equal(spec.EndTime.Time) {
+		errs = append(errs, field.Invalid(p.Child("offers").Index(len(offers)-1).Child("endTime"),
+			offers[len(offers)-1].EndTime, "must be the query's endTime"))
+	}
 	return errs
 }
 

@@ -160,6 +160,57 @@ type UsageQuerySpec struct {
 	//
 	// +optional
 	IncludeSpend bool `json:"includeSpend,omitempty"`
+
+	// Pricing asks for the usage priced line by line, the way an invoice
+	// bills it, from the prices of the Offers named here instead of the
+	// billing account's plan. Billing's invoice run uses it. Only platform
+	// queries can set it, for exactly one billing account, and then
+	// projects, meters, groupings, granularity and includeSpend are left
+	// unset: the Offers decide what is priced.
+	//
+	// +optional
+	Pricing *UsagePricing `json:"pricing,omitempty"`
+}
+
+// UsagePricing says which prices apply to the usage a query prices.
+type UsagePricing struct {
+	// Offers lists the Offer that applied to each part of the time range,
+	// oldest first. Together they cover it exactly: the first starts at
+	// startTime, each starts where the one before it ends, and the last
+	// ends at endTime. An Offer change mid-period is two entries.
+	//
+	// +required
+	// +listType=atomic
+	Offers []UsagePricingOffer `json:"offers"`
+
+	// TierStartTime is where the usage period starts for tiered prices and
+	// free allowances: usage from it up to startTime counts towards the
+	// tiers but isn't priced again. Defaults to startTime. It's earlier
+	// when a usage period is priced in parts, such as a late correction
+	// for part of a period, or a child service measured over its parent's
+	// period.
+	//
+	// +optional
+	TierStartTime *metav1.Time `json:"tierStartTime,omitempty"`
+}
+
+// UsagePricingOffer is the Offer that priced usage over part of a query's
+// time range.
+type UsagePricingOffer struct {
+	// Name of the Offer. It must be published.
+	//
+	// +required
+	Name string `json:"name"`
+
+	// StartTime is when the Offer starts pricing, inclusive.
+	//
+	// +required
+	StartTime metav1.Time `json:"startTime"`
+
+	// EndTime is when it stops, exclusive.
+	//
+	// +required
+	EndTime metav1.Time `json:"endTime"`
 }
 
 // BillingAccountReference names a billing account.
@@ -228,6 +279,122 @@ type UsageQueryStatus struct {
 	//
 	// +optional
 	SpendError string `json:"spendError,omitempty"`
+
+	// Lines holds the priced usage when spec.pricing is set: one line per
+	// usage price of each Offer that had usage over its part of the time
+	// range. Prices without usage are left out. Amounts aren't rounded:
+	// the invoice rounds each line once.
+	//
+	// +optional
+	// +listType=atomic
+	Lines []PricedUsageLine `json:"lines,omitempty"`
+
+	// PricingError explains why Lines is left empty when spec.pricing is
+	// set: an Offer couldn't be read, or some usage couldn't be. Lines are
+	// all or nothing, so an invoice is never built from part of the usage.
+	//
+	// +optional
+	PricingError string `json:"pricingError,omitempty"`
+
+	// UsageCompleteThrough is how far the usage pipeline had got when the
+	// query ran, when spec.pricing is set: usage before it is in, apart
+	// from late events replayed later. Billing waits for it to reach the
+	// end of a period before freezing the period's invoice.
+	//
+	// +optional
+	UsageCompleteThrough *metav1.Time `json:"usageCompleteThrough,omitempty"`
+}
+
+// PricedUsageLine is the usage one price of an Offer charges for over part
+// of a query's time range. Amounts are decimal strings in Currency, not
+// rounded:
+//
+//	amount = amountBeforeDiscounts - discountAmount
+type PricedUsageLine struct {
+	// Offer is the Offer whose price this is.
+	//
+	// +required
+	Offer string `json:"offer"`
+
+	// ServiceKey is the key of the Offer line (the service) the price
+	// belongs to.
+	//
+	// +required
+	ServiceKey string `json:"serviceKey"`
+
+	// ServicePricing is the name of the ServicePricing the Offer line
+	// snapshotted.
+	//
+	// +required
+	ServicePricing string `json:"servicePricing"`
+
+	// Match is the dimension value the price is for, when the pricing has
+	// a rate per value, such as one per region. Unset for the catch-all
+	// rate and for a pricing with one rate.
+	//
+	// +optional
+	Match *UsageDimensionMatch `json:"match,omitempty"`
+
+	// MeterDefinition is the name of the MeterDefinition the usage was
+	// read from.
+	//
+	// +required
+	MeterDefinition string `json:"meterDefinition"`
+
+	// StartTime is the start of the usage priced, inclusive.
+	//
+	// +required
+	StartTime metav1.Time `json:"startTime"`
+
+	// EndTime is the end of the usage priced, exclusive.
+	//
+	// +required
+	EndTime metav1.Time `json:"endTime"`
+
+	// Quantity is the usage in the pricing's unit, after any unit
+	// conversion, as a decimal string.
+	//
+	// +required
+	Quantity string `json:"quantity"`
+
+	// Unit is the pricing's unit, such as "vcpu-hour".
+	//
+	// +optional
+	Unit string `json:"unit,omitempty"`
+
+	// AmountBeforeDiscounts is what the usage costs at the price.
+	//
+	// +required
+	AmountBeforeDiscounts string `json:"amountBeforeDiscounts"`
+
+	// DiscountAmount is what the Offer's discount takes off: "0" when
+	// nothing is.
+	//
+	// +required
+	DiscountAmount string `json:"discountAmount"`
+
+	// Amount is what the usage costs after the discount.
+	//
+	// +required
+	Amount string `json:"amount"`
+
+	// Currency is the ISO 4217 code of the amounts, for example "USD".
+	//
+	// +required
+	Currency string `json:"currency"`
+}
+
+// UsageDimensionMatch is the dimension value a usage price is for.
+type UsageDimensionMatch struct {
+	// Dimension is the dimension, such as "region".
+	//
+	// +required
+	Dimension string `json:"dimension"`
+
+	// Value is its value, such as "us-east".
+	//
+	// +required
+	Value string `json:"value"`
 }
 
 // UsageScope identifies the parent a UsageQuery was made in.

@@ -5,6 +5,7 @@ package controller
 import (
 	"context"
 	"testing"
+	"time"
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -631,5 +632,53 @@ func TestOfferReconcile_RefusesSupplyDateNotOneTime(t *testing.T) {
 	cond := apimeta.FindStatusCondition(got.Status.Conditions, ConditionTypePublished)
 	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != "ServicePeriodNotOneTime" {
 		t.Errorf("Published condition = %+v, want False/ServicePeriodNotOneTime", cond)
+	}
+}
+
+func TestOfferReconcile_SnapshotsServiceLines(t *testing.T) {
+	startsAt := metav1.NewTime(time.Date(2026, time.December, 30, 0, 0, 0, 0, time.UTC))
+	billingStartsAt := metav1.NewTime(time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC))
+	offer := gaOffer()
+	offer.Spec.ChargeTypes = []billingv1alpha1.ChargeType{billingv1alpha1.ChargeTypeRecurring}
+	offer.Spec.ServicePricingRefs = []billingv1alpha1.ServicePricingRef{
+		{Name: "cross-connect-300", Key: "cross-connect-dfw", StartsAt: &startsAt, BillingStartsAt: &billingStartsAt},
+		{Name: "support-500"},
+	}
+	got := reconcileOffer(t, offer,
+		monthlyFeePricing("cross-connect-300", "300.00"),
+		monthlyFeePricing("support-500", "500.00"),
+	)
+
+	if len(got.Spec.ServicePricings) != 2 {
+		t.Fatalf("snapshot = %+v, want 2 pricings", got.Spec.ServicePricings)
+	}
+	for _, snap := range got.Spec.ServicePricings {
+		switch snap.Name {
+		case "cross-connect-300":
+			if snap.Key != "cross-connect-dfw" || snap.StartsAt == nil || !snap.StartsAt.Equal(&startsAt) ||
+				snap.BillingStartsAt == nil || !snap.BillingStartsAt.Equal(&billingStartsAt) {
+				t.Errorf("cross-connect-300 snapshot = %+v, want its key and dates", snap)
+			}
+		case "support-500":
+			if snap.Key != "support-500" {
+				t.Errorf("support-500 key = %q, want the pricing's name", snap.Key)
+			}
+		}
+	}
+}
+
+func TestOfferReconcile_RefusesServiceDatesOnUsage(t *testing.T) {
+	offer := gaOffer()
+	offer.Spec.ServicePricingRefs = []billingv1alpha1.ServicePricingRef{
+		{Name: "compute-cpu-allocated-v1", AlignToInvoiceDate: true},
+	}
+	got := reconcileOffer(t, offer, cpuAllocatedPricing("compute-cpu-allocated-v1", "0.025"))
+
+	if len(got.Spec.ServicePricings) != 0 {
+		t.Errorf("snapshot written for an Offer with service dates on a Usage pricing: %+v", got.Spec.ServicePricings)
+	}
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, ConditionTypePublished)
+	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != "ServiceLineInvalid" {
+		t.Errorf("Published condition = %+v, want False/ServiceLineInvalid", cond)
 	}
 }

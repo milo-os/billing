@@ -1,0 +1,49 @@
+# Four Priced items whose price can't be shown. Every price in the Offer is
+# shown or hidden, so nothing is unlisted. (storage-ap can't hide storage
+# too: the webhook refuses an item whose price is hidden, so "storage" shows
+# the whole price.)
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: e2e-pl-layout
+spec:
+  sections:
+    - name: main
+      title: Main
+      items:
+        - name: vcpu
+          kind: Priced
+          title: vCPU
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/cpu
+        - name: ghost
+          kind: Priced
+          title: A meter no Offer bills
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/ghost
+        - name: cpu-by-name
+          kind: Priced
+          title: A usage price named by ServicePricing
+          price:
+            servicePricing: e2e-pl-cpu
+        - name: storage-ap
+          kind: Priced
+          title: Storage in a region with no rate
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/storage
+            match:
+              dimension: region
+              value: ap
+        - name: missing-fee
+          kind: Priced
+          title: A fee the Offer doesn't have
+          price:
+            servicePricing: e2e-pl-no-such-fee
+        - name: storage
+          kind: Priced
+          title: Storage
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/storage
+  hiddenPrices:
+    - metric: e2e.billing.miloapis.com/pricelist/egress
+    - servicePricing: e2e-pl-support-plan

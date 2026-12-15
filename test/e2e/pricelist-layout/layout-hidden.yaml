@@ -1,0 +1,22 @@
+# Shows CPU. Hides egress and storage by metric and the support plan by its
+# ServicePricing name, and two prices the Offer doesn't have.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: e2e-pl-layout
+spec:
+  sections:
+    - name: main
+      title: Main
+      items:
+        - name: vcpu
+          kind: Priced
+          title: vCPU
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/cpu
+  hiddenPrices:
+    - metric: e2e.billing.miloapis.com/pricelist/egress
+    - metric: e2e.billing.miloapis.com/pricelist/storage
+    - servicePricing: e2e-pl-support-plan
+    - metric: e2e.billing.miloapis.com/pricelist/retired
+    - servicePricing: e2e-pl-retired-fee

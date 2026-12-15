@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
+	"strings"
 	"time"
 
 	usagev1alpha1 "go.miloapis.com/billing/api/usage/v1alpha1"
@@ -43,6 +45,25 @@ type Client struct {
 	BaseURL string
 	HTTP    *http.Client
 	Token   func() (string, error)
+	// UserAgent names the calling program on every request. Each caller sets
+	// its own; empty leaves whatever HTTP's transport sends.
+	UserAgent string
+}
+
+// UserAgent builds a caller's User-Agent, "<product>/<version> (<os>/<arch>)".
+// The platform attributes a request to a client by the product token alone.
+func UserAgent(product, version string) string {
+	version = strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', strings.ContainsRune("._+-", r):
+			return r
+		}
+		return -1
+	}, version)
+	if version == "" {
+		version = "dev"
+	}
+	return fmt.Sprintf("%s/%s (%s/%s)", product, version, runtime.GOOS, runtime.GOARCH)
 }
 
 // QueryUsage makes a UsageQuery in the scope's context.
@@ -163,6 +184,9 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
+	if c.UserAgent != "" {
+		req.Header.Set("User-Agent", c.UserAgent)
+	}
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

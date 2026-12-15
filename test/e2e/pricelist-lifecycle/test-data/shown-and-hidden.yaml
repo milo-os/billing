@@ -1,0 +1,16 @@
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: e2e-pl-shown-and-hidden
+spec:
+  sections:
+    - name: a
+      title: A
+      items:
+        - name: vcpu
+          kind: Priced
+          title: vCPU
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/cpu-allocated
+  hiddenPrices:
+    - metric: e2e.billing.miloapis.com/pricelist/cpu-allocated

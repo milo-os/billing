@@ -1,0 +1,655 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: pricelist-layout
+spec:
+  # Sets billing's default Offer: must not run beside another test that does.
+  concurrent: false
+  # `task e2e -- <dir>` doesn't read test/e2e/.chainsaw.yaml, so say them here.
+  timeouts:
+    apply: 30s
+    assert: 60s
+    cleanup: 120s
+    delete: 60s
+    error: 60s
+    exec: 60s
+  description: |
+    How one PriceList lays out the default (GA) Offer's prices, in steps that
+    edit the same list (metadata.generation counts the edits):
+    - every kind of item resolved: Priced flat, tiered and fee prices, Free
+      with and without a label, Announced, badge, tooltip, description,
+      contactUsAbove, priceDisplay, a price shown for one match value and
+      for the whole price
+    - hiddenPrices by metric and by ServicePricing name, with the full price;
+      a hidden price the Offer doesn't have is ignored
+    - unlistedPrices: billed prices neither shown nor hidden make Complete
+      False, and fixing the spec makes it True again
+    - itemsWithoutPrice: items the Offer can't price are left off the page
+    - a price shown for only some of its match values lists the others
+      in unshownRates
+    - the billing_pricelist_* metrics follow
+    An Offer pricing a meter twice can't be created (the Offer webhook
+    refuses it), so that reason is covered by the controller's unit tests.
+
+  steps:
+    - name: ensure-milo-system
+      try:
+        - script:
+            content: |
+              kubectl create namespace milo-system --dry-run=client -o yaml | kubectl apply --server-side -f -
+
+    - name: create-meters
+      description: Waiting for Ready means the operator's cache, which the webhook reads, has the meters.
+      try:
+        - create:
+            file: ../pricelist-fixtures/meters.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: MeterDefinition
+              metadata:
+                name: e2e-pl-cpu
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: MeterDefinition
+              metadata:
+                name: e2e-pl-egress
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: MeterDefinition
+              metadata:
+                name: e2e-pl-storage
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+
+    - name: create-service
+      description: A Recurring fee needs a Service whose serviceName it names.
+      try:
+        - apply:
+            file: ../pricelist-fixtures/service.yaml
+
+    - name: create-default-offer
+      description: The GA Offer prices CPU, egress and storage usage and a monthly support fee.
+      try:
+        - create:
+            file: ../pricelist-fixtures/servicepricings.yaml
+        - create:
+            file: ../pricelist-fixtures/offers.yaml
+        - script:
+            content: |
+              kubectl patch offer e2e-pl-ga --type=merge --patch '{"spec":{"launchStage":"GA"}}'
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: Offer
+              metadata:
+                name: e2e-pl-ga
+              status:
+                (conditions[?type == 'Published']):
+                  - status: "True"
+
+    - name: make-it-the-default
+      try:
+        - create:
+            file: service-configuration.yaml
+        - create:
+            file: ../pricelist-fixtures/metrics-rbac.yaml
+
+    - name: full-layout
+      description: |
+        Scenario: section order and descriptions, every item kind, wording fields and displays.
+        The hidden selectors name prices the Offer doesn't have; they're ignored and nothing is unlisted.
+      try:
+        - create:
+            file: layout-full.yaml
+        - assert:
+            timeout: 150s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-layout
+                generation: 1
+              status:
+                observedGeneration: 1
+                offerRef:
+                  name: e2e-pl-ga
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+                    reason: PricesResolved
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                    reason: AllPricesPlaced
+                (length(hiddenPrices || `[]`)): 0
+                (length(unlistedPrices || `[]`)): 0
+                (length(itemsWithoutPrice || `[]`)): 0
+                (length(sections || `[]`)): 2
+                (length(sections[0].items || `[]`)): 4
+                (length(sections[1].items || `[]`)): 5
+                sections:
+                  - name: compute
+                    title: Compute
+                    description: Priced by the [hour](https://example.com/hour).
+                    items:
+                      # Flat usage price, with every wording field carried.
+                      - name: vcpu
+                        kind: Priced
+                        title: vCPU
+                        description: Allocated virtual CPUs.
+                        tooltip: Averaged over the hour.
+                        badge: New
+                        display: $0.031 per vCPU
+                        contactUsAbove: "500"
+                        contactUsNote: "Above 500 vCPU a month: contact us for volume pricing."
+                        price:
+                          servicePricing: e2e-pl-cpu
+                          displayName: E2E PriceList CPU
+                          serviceRef: compute.datumapis.com
+                          chargeType: Usage
+                          currency: USD
+                          metric: e2e.billing.miloapis.com/pricelist/cpu
+                          pricingUnit: vcpu
+                          display: $0.031 per vCPU
+                          rates:
+                            - flat: "0.031"
+                              display: $0.031 per vCPU
+                      # priceDisplay replaces the display; the exact price is still given.
+                      - name: vcpu-written
+                        kind: Priced
+                        title: vCPU, written our way
+                        display: From $0.03 per vCPU
+                        (contactUsNote == null): true
+                        price:
+                          servicePricing: e2e-pl-cpu
+                          display: $0.031 per vCPU
+                          rates:
+                            - flat: "0.031"
+                      # Tiered usage price: "From" the lowest paid rate, each tier in full.
+                      - name: egress
+                        kind: Priced
+                        title: Egress data
+                        display: From $0.04 per GB
+                        price:
+                          servicePricing: e2e-pl-egress
+                          chargeType: Usage
+                          metric: e2e.billing.miloapis.com/pricelist/egress
+                          pricingUnit: GB
+                          (display == null): true
+                          rates:
+                            - tiers:
+                                - from: "0"
+                                  upTo: "100"
+                                  rate: "0"
+                                  range: 0 – 100 GB
+                                  display: Free
+                                - from: "100"
+                                  upTo: "10000"
+                                  rate: "0.08"
+                                  range: 100 GB – 10 TB
+                                  display: $0.08 per GB
+                                - from: "10000"
+                                  rate: "0.04"
+                                  range: 10 TB+
+                                  display: $0.04 per GB
+                                  (upTo == null): true
+                      # A fee named by its ServicePricing.
+                      - name: support
+                        kind: Priced
+                        title: Support plan
+                        display: $500 / month
+                        price:
+                          servicePricing: e2e-pl-support-plan
+                          serviceRef: billing.miloapis.com
+                          chargeType: Recurring
+                          currency: USD
+                          amount: "500"
+                          quantity: 1
+                          interval: monthly
+                          display: $500 / month
+                          (rates == null): true
+                  - name: other
+                    title: Other
+                    items:
+                      - name: ingress
+                        kind: Free
+                        title: Ingress data
+                        display: Free
+                        (price == null): true
+                        (notBilled == null): true
+                      - name: backups
+                        kind: Free
+                        title: Backups
+                        display: Included
+                      # Announced shows the written price and is flagged as not billed.
+                      - name: soon
+                        kind: Announced
+                        title: Archive storage
+                        badge: Soon
+                        display: $0.10 per GB
+                        notBilled: true
+                        (price == null): true
+                      # A price with a rate per region, shown for one value: only that rate.
+                      - name: storage-us
+                        kind: Priced
+                        title: Storage in the US
+                        display: $0.10 per GB
+                        price:
+                          servicePricing: e2e-pl-storage
+                          metric: e2e.billing.miloapis.com/pricelist/storage
+                          display: $0.10 per GB
+                          (length(rates || `[]`)): 1
+                          rates:
+                            - match:
+                                dimension: region
+                                value: us
+                              flat: "0.10"
+                              display: $0.10 per GB
+                              (for == null): true
+                      # The same price shown whole: every rate, each saying what it's for.
+                      - name: storage
+                        kind: Priced
+                        title: Storage
+                        display: Varies by region
+                        price:
+                          servicePricing: e2e-pl-storage
+                          (display == null): true
+                          (length(rates || `[]`)): 3
+                          rates:
+                            - match:
+                                dimension: region
+                                value: us
+                              for: "region: us"
+                              flat: "0.10"
+                            - match:
+                                dimension: region
+                                value: eu
+                              for: "region: eu"
+                              flat: "0.12"
+                            - for: Everything else
+                              flat: "0.15"
+                              (match == null): true
+
+    - name: metrics-complete
+      description: |
+        billing_pricelist_* read Ready 1, Complete 1, nothing unlisted or without a price.
+      try:
+        - script:
+            content: |
+              TOKEN=$(kubectl -n billing-system create token e2e-pl-metrics) sh ../pricelist-fixtures/metrics.sh e2e-pl-layout 1 1 0 0
+
+    - name: hidden-prices
+      description: |
+        Scenario: hidden by metric (egress, storage) and by ServicePricing name (the fee) are in
+        status.hiddenPrices with their full price; a hidden selector the Offer lacks is ignored;
+        Complete is True when everything is shown or hidden.
+      try:
+        - script:
+            content: |
+              kubectl replace -f layout-hidden.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-layout
+                generation: 2
+              status:
+                observedGeneration: 2
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                    reason: AllPricesPlaced
+                (length(sections[0].items || `[]`)): 1
+                (length(unlistedPrices || `[]`)): 0
+                (length(itemsWithoutPrice || `[]`)): 0
+                # In the order of spec.hiddenPrices; the two unknown selectors add nothing.
+                (length(hiddenPrices || `[]`)): 3
+                hiddenPrices:
+                  - servicePricing: e2e-pl-egress
+                    metric: e2e.billing.miloapis.com/pricelist/egress
+                    chargeType: Usage
+                    currency: USD
+                    pricingUnit: GB
+                    rates:
+                      - tiers:
+                          - from: "0"
+                            upTo: "100"
+                            rate: "0"
+                          - from: "100"
+                            upTo: "10000"
+                            rate: "0.08"
+                          - from: "10000"
+                            rate: "0.04"
+                  - servicePricing: e2e-pl-storage
+                    metric: e2e.billing.miloapis.com/pricelist/storage
+                    (length(rates || `[]`)): 3
+                    rates:
+                      - match:
+                          dimension: region
+                          value: us
+                        flat: "0.10"
+                      - match:
+                          dimension: region
+                          value: eu
+                        flat: "0.12"
+                      - flat: "0.15"
+                  - servicePricing: e2e-pl-support-plan
+                    chargeType: Recurring
+                    amount: "500"
+                    interval: monthly
+                    display: $500 / month
+
+    - name: unlisted-prices
+      description: |
+        Scenario: billed prices that are neither shown nor hidden make Complete False
+        (UnlistedPrices), with the message, and are listed. Ready stays True.
+      try:
+        - script:
+            content: |
+              kubectl replace -f layout-unlisted.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-layout
+                generation: 3
+              status:
+                observedGeneration: 3
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+                (conditions[?type == 'Complete']):
+                  - status: "False"
+                    reason: UnlistedPrices
+                    observedGeneration: 3
+                    message: "prices neither shown nor hidden: e2e.billing.miloapis.com/pricelist/storage, e2e-pl-support-plan."
+                (length(hiddenPrices || `[]`)): 1
+                hiddenPrices:
+                  - servicePricing: e2e-pl-egress
+                (length(itemsWithoutPrice || `[]`)): 0
+                (length(unlistedPrices || `[]`)): 2
+                unlistedPrices:
+                  - servicePricing: e2e-pl-storage
+                    metric: e2e.billing.miloapis.com/pricelist/storage
+                    displayName: E2E PriceList Storage
+                    (unshownRates == null): true
+                  - servicePricing: e2e-pl-support-plan
+                    displayName: E2E PriceList Support Plan
+                    (metric == null): true
+
+    - name: metrics-unlisted
+      description: |
+        Complete reads 0 and two prices are unlisted.
+      try:
+        - script:
+            content: |
+              TOKEN=$(kubectl -n billing-system create token e2e-pl-metrics) sh ../pricelist-fixtures/metrics.sh e2e-pl-layout 1 0 2 0
+
+    - name: unlisted-item-added
+      description: |
+        Showing one of the two (an item for the fee) leaves the other unlisted.
+      try:
+        - script:
+            content: |
+              kubectl replace -f layout-unlisted-item-added.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-layout
+                generation: 4
+              status:
+                observedGeneration: 4
+                (conditions[?type == 'Complete']):
+                  - status: "False"
+                    reason: UnlistedPrices
+                    message: "prices neither shown nor hidden: e2e.billing.miloapis.com/pricelist/storage."
+                (length(unlistedPrices || `[]`)): 1
+                unlistedPrices:
+                  - servicePricing: e2e-pl-storage
+                (length(sections[0].items || `[]`)): 2
+
+    - name: unlisted-fixed
+      description: |
+        Hiding the last one returns Complete to True, and observedGeneration follows the edit.
+      try:
+        - script:
+            content: |
+              kubectl replace -f layout-unlisted-fixed.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-layout
+                generation: 5
+              status:
+                observedGeneration: 5
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                    reason: AllPricesPlaced
+                    observedGeneration: 5
+                (length(unlistedPrices || `[]`)): 0
+                (length(hiddenPrices || `[]`)): 2
+
+    - name: items-without-price
+      description: |
+        Scenario: a metric no Offer bills, a usage price named by ServicePricing, a match with no
+        rate and a fee the Offer lacks are each left out of status.sections and listed with
+        their reason. Complete is False for ItemsWithoutPrice, since nothing is unlisted.
+      try:
+        - script:
+            content: |
+              kubectl replace -f layout-without-price.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-layout
+                generation: 6
+              status:
+                observedGeneration: 6
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+                # Complete is False for the items alone: nothing is unlisted.
+                (conditions[?type == 'Complete']):
+                  - status: "False"
+                    reason: ItemsWithoutPrice
+                    "(contains(message, 'items left off the page: cpu-by-name ('))": true
+                    (contains(message, 'ghost (the default Offer has no price for metric')): true
+                (length(unlistedPrices || `[]`)): 0
+                # Only the items that can be priced are on the page.
+                (length(sections || `[]`)): 1
+                (length(sections[0].items || `[]`)): 2
+                sections:
+                  - name: main
+                    items:
+                      - name: vcpu
+                      - name: storage
+                # Listed by item name.
+                (length(itemsWithoutPrice || `[]`)): 4
+                itemsWithoutPrice:
+                  - item: cpu-by-name
+                    reason: "e2e-pl-cpu is a usage price: name its metric e2e.billing.miloapis.com/pricelist/cpu instead"
+                  - item: ghost
+                    reason: the default Offer has no price for metric e2e.billing.miloapis.com/pricelist/ghost
+                  - item: missing-fee
+                    reason: the default Offer has no price named e2e-pl-no-such-fee
+                  - item: storage-ap
+                    reason: "the price e2e-pl-storage has no rate for region: ap"
+
+    - name: metrics-items-without-price
+      description: |
+        Four items are without a price.
+      try:
+        - script:
+            content: |
+              TOKEN=$(kubectl -n billing-system create token e2e-pl-metrics) sh ../pricelist-fixtures/metrics.sh e2e-pl-layout 1 0 0 4
+
+    - name: items-without-price-and-unlisted
+      description: |
+        With a price unlisted as well, the reason is UnlistedPrices and the message says both.
+      try:
+        - script:
+            content: |
+              kubectl replace -f layout-without-price-and-unlisted.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-layout
+                generation: 7
+              status:
+                observedGeneration: 7
+                (conditions[?type == 'Complete']):
+                  - status: "False"
+                    reason: UnlistedPrices
+                    "(contains(message, 'prices neither shown nor hidden: e2e.billing.miloapis.com/pricelist/egress'))": true
+                    "(contains(message, 'items left off the page: cpu-by-name'))": true
+                (length(unlistedPrices || `[]`)): 1
+                (length(itemsWithoutPrice || `[]`)): 4
+
+    - name: partly-shown-price
+      description: |
+        Scenario: storage has rates for us, eu and everything else; the only item shows eu.
+        unlistedPrices names the price with unshownRates us and the catch-all.
+      try:
+        - script:
+            content: |
+              kubectl replace -f layout-partly-eu.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-layout
+                generation: 8
+              status:
+                observedGeneration: 8
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+                (conditions[?type == 'Complete']):
+                  - status: "False"
+                    reason: UnlistedPrices
+                    message: "prices neither shown nor hidden: e2e.billing.miloapis.com/pricelist/storage (no item shows its rate for region: us, every other value)."
+                (length(itemsWithoutPrice || `[]`)): 0
+                (length(sections[0].items || `[]`)): 1
+                (length(unlistedPrices || `[]`)): 1
+                unlistedPrices:
+                  - servicePricing: e2e-pl-storage
+                    metric: e2e.billing.miloapis.com/pricelist/storage
+                    (length(unshownRates || `[]`)): 2
+                    unshownRates:
+                      - match:
+                          dimension: region
+                          value: us
+                      # The rate for every other value has no match.
+                      - (match == null): true
+
+    - name: metrics-partly-shown
+      description: |
+        A partly shown price counts as unlisted.
+      try:
+        - script:
+            content: |
+              TOKEN=$(kubectl -n billing-system create token e2e-pl-metrics) sh ../pricelist-fixtures/metrics.sh e2e-pl-layout 1 0 1 0
+
+    - name: partly-shown-us-added
+      description: |
+        An item for us leaves only the catch-all rate unshown.
+      try:
+        - script:
+            content: |
+              kubectl replace -f layout-partly-eu-us.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-layout
+                generation: 9
+              status:
+                observedGeneration: 9
+                (conditions[?type == 'Complete']):
+                  - status: "False"
+                    reason: UnlistedPrices
+                    message: "prices neither shown nor hidden: e2e.billing.miloapis.com/pricelist/storage (no item shows its rate for every other value)."
+                (length(unlistedPrices || `[]`)): 1
+                unlistedPrices:
+                  - servicePricing: e2e-pl-storage
+                    (length(unshownRates || `[]`)): 1
+                    unshownRates:
+                      - (match == null): true
+
+    - name: partly-shown-whole-price-added
+      description: |
+        A whole-price item (no match) shows every rate: nothing is unlisted.
+      try:
+        - script:
+            content: |
+              kubectl replace -f layout-partly-all.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-layout
+                generation: 10
+              status:
+                observedGeneration: 10
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                    reason: AllPricesPlaced
+                (length(unlistedPrices || `[]`)): 0
+                (length(sections[0].items || `[]`)): 3
+
+    - name: partly-shown-only-whole-price
+      description: |
+        The eu item with a whole-price item alone is complete too, and metrics agree.
+      try:
+        - script:
+            content: |
+              kubectl replace -f layout-partly-only-whole.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: e2e-pl-layout
+                generation: 11
+              status:
+                observedGeneration: 11
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                (length(unlistedPrices || `[]`)): 0
+                (length(sections[0].items || `[]`)): 2
+        - script:
+            content: |
+              TOKEN=$(kubectl -n billing-system create token e2e-pl-metrics) sh ../pricelist-fixtures/metrics.sh e2e-pl-layout 1 1 0 0

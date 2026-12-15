@@ -19,6 +19,9 @@ func DeletedWithParent(ctx context.Context, c client.Reader, obj client.Object, 
 	if !obj.GetDeletionTimestamp().IsZero() {
 		return true, nil
 	}
+	if c == nil {
+		return false, nil
+	}
 	if obj.GetNamespace() != "" {
 		var ns corev1.Namespace
 		if err := c.Get(ctx, client.ObjectKey{Name: obj.GetNamespace()}, &ns); err == nil && !ns.DeletionTimestamp.IsZero() {

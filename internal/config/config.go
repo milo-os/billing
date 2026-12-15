@@ -56,6 +56,16 @@ type BillingOperator struct {
 	// to the one marked defaultForNewProjects.
 	DisableProjectAutoBinding bool `json:"disableProjectAutoBinding,omitempty"`
 
+	// OrganizationBillingAccounts sets whether billing creates each
+	// organization's billing account from the organization's contact
+	// details, for organizations without one:
+	//
+	//   - Off (the default, or unset): it creates none; clients do.
+	//   - DryRun: it logs each organization it would create an account
+	//     for, and creates none.
+	//   - On: it creates them.
+	OrganizationBillingAccounts OrganizationBillingAccountsMode `json:"organizationBillingAccounts,omitempty"`
+
 	// DisableQuarantineOnAttributionFailure disables publishing quarantined
 	// events to NATS when attribution fails (e.g. no billing account/binding exists).
 	// TODO: Disable / remove this configuration once all projects have a billing account.
@@ -72,6 +82,54 @@ type BillingOperator struct {
 	// PaymentTermsApplicationEmails configures the emails sent about
 	// payment terms applications.
 	PaymentTermsApplicationEmails PaymentTermsApplicationEmailsConfig `json:"paymentTermsApplicationEmails"`
+
+	// InvoiceRun sets whether billing builds accounts' invoices:
+	//
+	//   - Off (the default, or unset): it doesn't. OpenMeter invoices.
+	//   - On: it keeps each account's upcoming InvoiceDraft up to date and
+	//     freezes it on its date, from the account's switch date: its first
+	//     invoice date after this is turned on. Needs the
+	//     BillingBuiltInvoices feature gate, and the Invoice Operator role
+	//     and platform usage queries for billing's controller.
+	InvoiceRun InvoiceRunMode `json:"invoiceRun,omitempty"`
+}
+
+// InvoiceRunMode is whether billing builds invoices. See
+// BillingOperator.InvoiceRun.
+type InvoiceRunMode string
+
+const (
+	InvoiceRunOff InvoiceRunMode = "Off"
+	InvoiceRunOn  InvoiceRunMode = "On"
+)
+
+// Validate reports an error for a mode other than Off, On or unset.
+func (m InvoiceRunMode) Validate() error {
+	switch m {
+	case "", InvoiceRunOff, InvoiceRunOn:
+		return nil
+	}
+	return fmt.Errorf("invoiceRun must be %s or %s, not %q", InvoiceRunOff, InvoiceRunOn, m)
+}
+
+// OrganizationBillingAccountsMode is whether billing creates organizations'
+// billing accounts. See BillingOperator.OrganizationBillingAccounts.
+type OrganizationBillingAccountsMode string
+
+const (
+	OrganizationBillingAccountsOff    OrganizationBillingAccountsMode = "Off"
+	OrganizationBillingAccountsDryRun OrganizationBillingAccountsMode = "DryRun"
+	OrganizationBillingAccountsOn     OrganizationBillingAccountsMode = "On"
+)
+
+// Validate reports an error for a mode other than Off, DryRun, On or unset.
+func (m OrganizationBillingAccountsMode) Validate() error {
+	switch m {
+	case "", OrganizationBillingAccountsOff, OrganizationBillingAccountsDryRun, OrganizationBillingAccountsOn:
+		return nil
+	}
+	return fmt.Errorf("organizationBillingAccounts must be %s, %s or %s, not %q",
+		OrganizationBillingAccountsOff, OrganizationBillingAccountsDryRun, OrganizationBillingAccountsOn, m)
 }
 
 // +k8s:deepcopy-gen=true

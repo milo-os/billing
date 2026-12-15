@@ -1,0 +1,11 @@
+# Published, with the GA Offer as the default. Every list in this test
+# resolves from it.
+apiVersion: services.miloapis.com/v1alpha1
+kind: ServiceConfiguration
+metadata:
+  name: e2e-pl-billing
+spec:
+  serviceRef:
+    name: billing-miloapis-com
+  phase: Published
+  defaultOffer: e2e-pl-ga

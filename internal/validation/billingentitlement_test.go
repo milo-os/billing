@@ -268,3 +268,46 @@ func TestValidateBillingEntitlementUpdate_BackdatedOfferUnreadable(t *testing.T)
 		t.Errorf("errors = %v, want the contract refused while the offer can't be read", errs)
 	}
 }
+
+func TestValidateSwitching(t *testing.T) {
+	now := time.Date(2027, time.January, 10, 12, 0, 0, 0, time.UTC)
+	switching := func() *billingv1alpha1.BillingEntitlement {
+		return &billingv1alpha1.BillingEntitlement{
+			ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{
+				billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation: "2027-01-15",
+			}},
+			Spec: billingv1alpha1.BillingEntitlementSpec{
+				OfferRef: billingv1alpha1.OfferReference{Name: "acme-v1"},
+				Contract: &billingv1alpha1.BillingContract{StartsAt: metav1.NewTime(time.Date(2026, time.June, 15, 0, 0, 0, 0, time.UTC))},
+			},
+		}
+	}
+
+	newOffer := switching()
+	newOffer.Spec.OfferRef.Name = "acme-v2"
+	if errs := validateSwitching(switching(), newOffer, now); len(errs) != 1 || errs[0].Field != "spec.offerRef" {
+		t.Errorf("an Offer change before the switch date: %v, want refused", errs)
+	}
+
+	newContract := switching()
+	newContract.Spec.Contract.Term = &billingv1alpha1.ContractTerm{Months: 12}
+	if errs := validateSwitching(switching(), newContract, now); len(errs) != 1 || errs[0].Field != "spec.contract" {
+		t.Errorf("a contract change before the switch date: %v, want refused", errs)
+	}
+
+	if errs := validateSwitching(switching(), newOffer, time.Date(2027, time.January, 15, 0, 0, 0, 0, time.UTC)); len(errs) != 0 {
+		t.Errorf("an Offer change on the switch date: %v, want allowed", errs)
+	}
+
+	notSwitched := switching()
+	notSwitched.Annotations = nil
+	if errs := validateSwitching(notSwitched, newOffer, now); len(errs) != 0 {
+		t.Errorf("an Offer change on an account that hasn't switched: %v, want allowed", errs)
+	}
+
+	invoiceDay := switching()
+	invoiceDay.Spec.InvoiceDay = 15
+	if errs := validateSwitching(switching(), invoiceDay, now); len(errs) != 0 {
+		t.Errorf("another change before the switch date: %v, want allowed", errs)
+	}
+}

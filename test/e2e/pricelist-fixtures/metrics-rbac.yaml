@@ -1,0 +1,27 @@
+# Lets a token scrape the controller manager's secured /metrics endpoint.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: e2e-pl-metrics
+  namespace: billing-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: e2e-pl-metrics
+rules:
+  - nonResourceURLs: ["/metrics"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: e2e-pl-metrics
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: e2e-pl-metrics
+subjects:
+  - kind: ServiceAccount
+    name: e2e-pl-metrics
+    namespace: billing-system

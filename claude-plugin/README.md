@@ -36,7 +36,8 @@ claude plugin install milo-billing@datum-claude-code-plugins
   it.
 - The billing plugin for datumctl: `datumctl plugin install billing`. Keep it
   current with `datumctl plugin upgrade billing`; the account, invoice,
-  payment method, price and credit commands need a recent version.
+  payment method, price, credit and estimate commands need a recent
+  version.
 - An organization role for anything beyond usage. A project's usage is
   readable with the billing viewer role that an organization's Viewer, Editor
   and Owner roles include; the billing account, its invoices and its payment

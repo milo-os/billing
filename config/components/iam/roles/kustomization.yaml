@@ -10,6 +10,7 @@ resources:
   - billing-arrangement-admin.yaml
   - billing-arrangement-viewer.yaml
   - billing-charge-admin.yaml
+  - billing-invoice-admin.yaml
   - billing-entitlement-admin.yaml
   - billing-entitlement-viewer.yaml
   - meter-definition-admin.yaml
@@ -18,9 +19,12 @@ resources:
   - monitored-resource-type-viewer.yaml
   - offer-admin.yaml
   - offer-operator.yaml
+  - invoice-operator.yaml
   - offer-viewer.yaml
   - payment-method-class-admin.yaml
   - payment-method-class-viewer.yaml
+  - price-list-admin.yaml
+  - price-list-viewer.yaml
   - service-pricing-admin.yaml
   - service-pricing-creator.yaml
   - service-pricing-viewer.yaml

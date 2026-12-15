@@ -13,9 +13,10 @@
 //
 // The server holds no credential of its own. Each request is served by a
 // fresh MCP server whose tools read through Milo with the caller's bearer
-// token, in the project named by the X-Datum-Project header. A tool call
-// never sees more than the person who asked, and Milo and the usage API
-// remain the only enforcement points.
+// token, in the project named by the X-Datum-Project header. Every tool
+// needs that header except list_public_prices, which reads only the
+// platform's public price list. A tool call never sees more than the person
+// who asked, and Milo and the usage API remain the only enforcement points.
 package mcpserver
 
 import (
@@ -51,7 +52,8 @@ type Options struct {
 	// BaseConfig supplies the Milo API endpoint and CA. Any credentials it
 	// carries are ignored. It must pass CheckBaseConfig.
 	BaseConfig *rest.Config
-	// Name and Version identify the server to MCP clients.
+	// Name and Version identify the server to MCP clients. Version also goes
+	// in the User-Agent of the server's reads through Milo.
 	Name    string
 	Version string
 	// Now is the clock tools read the current billing cycle from; it
@@ -95,7 +97,8 @@ func newMCPHandler(opts Options) http.Handler {
 		func(r *http.Request) *mcp.Server {
 			s := mcp.NewServer(&mcp.Implementation{Name: opts.Name, Version: opts.Version}, nil)
 			s.AddReceivingMiddleware(recoverMiddleware)
-			registerTools(s, &tools{resolve: resolverFromRequest(r, opts.BaseConfig), now: opts.Now})
+			withProject, anyProject := resolversFromRequest(r, opts.BaseConfig, opts.Version)
+			registerTools(s, &tools{resolve: withProject, resolveUser: anyProject, now: opts.Now})
 			return s
 		},
 		// The tools are read-only and need no session; stateless also keeps

@@ -144,6 +144,26 @@ webhooks:
     service:
       name: billing-webhook
       namespace: system
+      path: /mutate-billing-miloapis-com-v1alpha1-invoicedraft
+  failurePolicy: Fail
+  name: minvoicedraft.kb.io
+  rules:
+  - apiGroups:
+    - billing.miloapis.com
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - invoicedrafts
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: billing-webhook
+      namespace: system
       path: /mutate-billing-miloapis-com-v1alpha1-invoicerequest
   failurePolicy: Fail
   name: minvoicerequest.kb.io
@@ -395,6 +415,27 @@ webhooks:
     service:
       name: billing-webhook
       namespace: system
+      path: /validate-billing-miloapis-com-v1alpha1-invoicedraft
+  failurePolicy: Fail
+  name: vinvoicedraft.kb.io
+  rules:
+  - apiGroups:
+    - billing.miloapis.com
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    - DELETE
+    resources:
+    - invoicedrafts
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: billing-webhook
+      namespace: system
       path: /validate-billing-miloapis-com-v1alpha1-invoicerequest
   failurePolicy: Fail
   name: vinvoicerequest.kb.io
@@ -512,6 +553,26 @@ webhooks:
     - UPDATE
     resources:
     - paymentmethodclasses
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: billing-webhook
+      namespace: system
+      path: /validate-billing-miloapis-com-v1alpha1-pricelist
+  failurePolicy: Fail
+  name: vpricelist.kb.io
+  rules:
+  - apiGroups:
+    - billing.miloapis.com
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - pricelists
   sideEffects: None
 - admissionReviewVersions:
   - v1

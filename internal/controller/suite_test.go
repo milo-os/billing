@@ -229,6 +229,11 @@ var _ = BeforeSuite(func() {
 	err = (&SignupCreditReconciler{}).SetupWithManager(mgr)
 	Expect(err).NotTo(HaveOccurred())
 
+	// The production PriceList reconciler, with a short resync so a change to
+	// the default Offer in service-catalog shows up quickly.
+	err = (&PriceListReconciler{Resync: 500 * time.Millisecond}).SetupWithManager(mgr)
+	Expect(err).NotTo(HaveOccurred())
+
 	// Get the cached client from the manager (supports field indexers)
 	cachedClient = mgr.GetClient()
 

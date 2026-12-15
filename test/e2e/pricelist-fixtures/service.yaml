@@ -1,0 +1,14 @@
+# The Service whose spec.serviceName is billing.miloapis.com, the one the
+# PriceList controller looks for. Applied, not created, so a cluster that
+# already has billing's own Service (config/milo/service.yaml) is left as is.
+apiVersion: services.miloapis.com/v1alpha1
+kind: Service
+metadata:
+  name: billing-miloapis-com
+spec:
+  serviceName: billing.miloapis.com
+  phase: Published
+  displayName: Billing
+  owner:
+    producerProjectRef:
+      name: e2e-pl

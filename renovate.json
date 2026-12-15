@@ -1,0 +1,56 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "github>milo-os/.github:renovate-config"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Bump the service-catalog release that supplies the Service and ServiceConfiguration CRDs to envtest and e2e. Billing reads those kinds unstructured, so the pull request these pins move in is where an upstream schema or GVK change fails, before it reaches main.",
+      "managerFilePatterns": [
+        "/^config/dependencies/servicecatalog/kustomization\\.yaml$/",
+        "/^Taskfile\\.yaml$/",
+        "/^\\.github/workflows/ci\\.yaml$/"
+      ],
+      "matchStrings": [
+        "raw\\.githubusercontent\\.com/milo-os/service-catalog/refs/tags/(?<currentValue>v\\d+\\.\\d+\\.\\d+)",
+        "SERVICE_CATALOG_REF: \"(?<currentValue>v\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "depNameTemplate": "milo-os/service-catalog",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "Keep the Project CRD refs level with the go.miloapis.com/milo module in go.mod. Grouped with that module below, so one pull request moves the module and every raw URL together.",
+      "managerFilePatterns": [
+        "/^config/dependencies/resourcemanager/kustomization\\.yaml$/",
+        "/^Taskfile\\.yaml$/",
+        "/^\\.github/workflows/ci\\.yaml$/"
+      ],
+      "matchStrings": [
+        "raw\\.githubusercontent\\.com/milo-os/milo/refs/tags/(?<currentValue>v\\d+\\.\\d+\\.\\d+)",
+        "MILO_REPO_REF: \"(?<currentValue>v\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "depNameTemplate": "milo-os/milo",
+      "datasourceTemplate": "github-releases"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The Project CRD URLs track the go.miloapis.com/milo module, so bump them in the same pull request as go.mod",
+      "matchPackageNames": [
+        "go.miloapis.com/milo",
+        "milo-os/milo"
+      ],
+      "groupName": "milo"
+    },
+    {
+      "description": "Every service-catalog pin names the same release; bump all of them together",
+      "matchPackageNames": [
+        "milo-os/service-catalog"
+      ],
+      "groupName": "service-catalog CRDs"
+    }
+  ]
+}

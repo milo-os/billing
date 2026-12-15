@@ -9,8 +9,9 @@ package v1alpha1
 //
 // InvoiceSpec defines the desired state of an Invoice.
 //
-// Invoice is created and updated exclusively by an invoicing provider —
-// never by a consumer or the portal. Spec fields are immutable once set.
+// An Invoice is created by an invoicing provider, from an invoice in its
+// own system, or by billing, when it sends an InvoiceDraft. Never by a
+// consumer or the portal. Spec fields are immutable once set.
 type InvoiceSpecApplyConfiguration struct {
 	// BillingAccountRef references the BillingAccount this invoice
 	// belongs to. The BillingAccount must reside in the same namespace.
@@ -18,6 +19,13 @@ type InvoiceSpecApplyConfiguration struct {
 	BillingAccountRef *BillingAccountRefApplyConfiguration `json:"billingAccountRef,omitempty"`
 	// Period is the billing period this invoice covers. Immutable once set.
 	Period *InvoicePeriodApplyConfiguration `json:"period,omitempty"`
+	// Lines, on an invoice billing built, are what it bills: the lines of
+	// the InvoiceDraft it was sent from, without their staff notes or who
+	// added them. The
+	// invoicing provider writes them to its system and reports back in
+	// status. An invoice a provider made from its own system has none.
+	// Immutable once set. At most 250, the most a Stripe invoice takes.
+	Lines []InvoiceLineApplyConfiguration `json:"lines,omitempty"`
 }
 
 // InvoiceSpecApplyConfiguration constructs a declarative configuration of the InvoiceSpec type for use with
@@ -39,5 +47,18 @@ func (b *InvoiceSpecApplyConfiguration) WithBillingAccountRef(value *BillingAcco
 // If called multiple times, the Period field is set to the value of the last call.
 func (b *InvoiceSpecApplyConfiguration) WithPeriod(value *InvoicePeriodApplyConfiguration) *InvoiceSpecApplyConfiguration {
 	b.Period = value
+	return b
+}
+
+// WithLines adds the given value to the Lines field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Lines field.
+func (b *InvoiceSpecApplyConfiguration) WithLines(values ...*InvoiceLineApplyConfiguration) *InvoiceSpecApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithLines")
+		}
+		b.Lines = append(b.Lines, *values[i])
+	}
 	return b
 }

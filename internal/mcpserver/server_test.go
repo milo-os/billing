@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -22,7 +23,9 @@ import (
 // fakeMilo stands in for the Milo API: it records UsageQuery requests and
 // answers with a small catalog and one meter's usage.
 type fakeMilo struct {
-	mu           sync.Mutex
+	mu sync.Mutex
+	// userAgents records the User-Agent of every request.
+	userAgents   []string
 	queryPaths   []string
 	queryAuth    []string
 	querySpecs   []map[string]any
@@ -35,11 +38,37 @@ type fakeMilo struct {
 	// noBalance and noGrants fail the balance and credit grant reads.
 	noBalance, noGrants bool
 	entitlementReads    int
+	// unpublished serves the account with no prices and no contract.
+	unpublished bool
+	// priceList is the public PriceList's JSON; empty serves a 404.
+	// priceListStatus fails reading it with that status instead.
+	priceList       string
+	priceListStatus int
+	priceListReads  []string
 }
 
 func (f *fakeMilo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	f.userAgents = append(f.userAgents, r.Header.Get("User-Agent"))
+	f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case r.URL.Path == "/apis/billing.miloapis.com/v1alpha1/pricelists/public":
+		f.mu.Lock()
+		f.priceListReads = append(f.priceListReads, r.Header.Get("Authorization"))
+		f.mu.Unlock()
+		switch {
+		case f.priceListStatus != 0:
+			w.WriteHeader(f.priceListStatus)
+			_, _ = io.WriteString(w, `{"message":"failed"}`)
+		case f.priceList == "":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"pricelists.billing.miloapis.com \"public\" not found"}`)
+		default:
+			_, _ = io.WriteString(w, f.priceList)
+		}
+	case strings.HasSuffix(r.URL.Path, "/billingaccounts/acme-main") && f.unpublished:
+		_, _ = io.WriteString(w, `{"metadata":{"name":"acme-main"},"spec":{"currencyCode":"USD"},"status":{"phase":"Ready"}}`)
 	case r.URL.Path == "/apis/billing.miloapis.com/v1alpha1/meterdefinitions":
 		_, _ = io.WriteString(w, `{"items":[
 			{"metadata":{"name":"egress"},"spec":{"meterName":"networking.datumapis.com/gateway/egress-bytes","displayName":"ALB Egress","phase":"Published","measurement":{"unit":"By","aggregation":"Sum","dimensions":["region"]}},"status":{"systemDimensions":["project_name"]}},
@@ -170,6 +199,7 @@ func setup(t *testing.T, headers map[string]string) (*fakeMilo, *mcp.ClientSessi
 
 	handler, err := NewHandler(Options{
 		BaseConfig: &rest.Config{Host: miloServer.URL},
+		Version:    "v1.2.3",
 		Now:        func() time.Time { return time.Date(2026, time.October, 21, 12, 0, 0, 0, time.UTC) },
 	})
 	if err != nil {
@@ -249,6 +279,24 @@ func TestUsageSummaryReadsTheProjectAsTheCaller(t *testing.T) {
 	// months, and the notes say so.
 	if report.Period.Label != "1 Oct - 1 Nov 2026" || len(report.Notes) != 1 || !strings.Contains(report.Notes[0], "calendar months") {
 		t.Errorf("period = %+v, notes = %v", report.Period, report.Notes)
+	}
+}
+
+func TestReadsNameTheServerInTheUserAgent(t *testing.T) {
+	milo, session, _ := setup(t, asCaller)
+	milo.paymentTerms = true
+	if text, isErr := call(t, session, ToolUsageSummary, nil); isErr {
+		t.Fatalf("error: %s", text)
+	}
+
+	want := "datum-billing-mcp/v1.2.3 (" + runtime.GOOS + "/" + runtime.GOARCH + ")"
+	if len(milo.userAgents) == 0 {
+		t.Fatal("no requests reached Milo")
+	}
+	for _, got := range milo.userAgents {
+		if got != want {
+			t.Errorf("User-Agent = %q, want %q", got, want)
+		}
 	}
 }
 

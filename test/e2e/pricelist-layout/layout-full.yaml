@@ -1,0 +1,68 @@
+# Every kind of item, and every price in the Offer shown.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  name: e2e-pl-layout
+spec:
+  sections:
+    - name: compute
+      title: Compute
+      description: Priced by the [hour](https://example.com/hour).
+      items:
+        - name: vcpu
+          kind: Priced
+          title: vCPU
+          description: Allocated virtual CPUs.
+          tooltip: Averaged over the hour.
+          badge: New
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/cpu
+          contactUsAbove: "500"
+        - name: vcpu-written
+          kind: Priced
+          title: vCPU, written our way
+          priceDisplay: From $0.03 per vCPU
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/cpu
+        - name: egress
+          kind: Priced
+          title: Egress data
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/egress
+        - name: support
+          kind: Priced
+          title: Support plan
+          price:
+            servicePricing: e2e-pl-support-plan
+    - name: other
+      title: Other
+      items:
+        - name: ingress
+          kind: Free
+          title: Ingress data
+        - name: backups
+          kind: Free
+          title: Backups
+          freeLabel: Included
+        - name: soon
+          kind: Announced
+          title: Archive storage
+          badge: Soon
+          announcedPrice: $0.10 per GB
+        - name: storage-us
+          kind: Priced
+          title: Storage in the US
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/storage
+            match:
+              dimension: region
+              value: us
+        - name: storage
+          kind: Priced
+          title: Storage
+          price:
+            metric: e2e.billing.miloapis.com/pricelist/storage
+  hiddenPrices:
+    # The Offer has neither: they're ignored.
+    - metric: e2e.billing.miloapis.com/pricelist/retired
+    - servicePricing: e2e-pl-retired-fee

@@ -1,0 +1,51 @@
+# An example price list layout. Prices aren't written here: a Priced item
+# names a price in the default Offer, and the controller fills it in in
+# status. Name a usage price by the meter it bills, so the item follows the
+# next price change without an edit; name a fee by its ServicePricing.
+#
+# The sections, meters and amounts are examples. A meter the default Offer
+# doesn't bill leaves its item off the page, listed in
+# status.itemsWithoutPrice.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: PriceList
+metadata:
+  labels:
+    app.kubernetes.io/name: billing
+    app.kubernetes.io/managed-by: kustomize
+  name: public
+spec:
+  sections:
+    - name: networking
+      title: Networking
+      items:
+        - name: data-transfer
+          kind: Priced
+          title: Data transfer
+          tooltip: Data sent out of the network.
+          price:
+            metric: example.miloapis.com/network/transfer-bytes
+          # Wording only: usage above 100 TB is still billed at the Offer's rate.
+          contactUsAbove: "100000"
+        - name: data-received
+          kind: Free
+          title: Data received
+        - name: private-links
+          kind: Announced
+          title: Private links
+          announcedPrice: $0.10 per GB
+          badge: Soon
+    - name: compute
+      title: Compute
+      items:
+        - name: cpu
+          kind: Priced
+          title: CPU
+          price:
+            metric: example.miloapis.com/compute/cpu-allocated
+        - name: snapshots
+          kind: Free
+          title: Snapshots
+          freeLabel: Always free
+  # Off the pricing page, but still in the public price list and estimates.
+  hiddenPrices:
+    - metric: example.miloapis.com/compute/build-minutes

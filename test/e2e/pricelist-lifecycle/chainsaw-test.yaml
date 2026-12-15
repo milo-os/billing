@@ -1,0 +1,139 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: pricelist-lifecycle
+spec:
+  # Sets billing's default Offer, which the other pricelist-* tests set too:
+  # it must not overlap with them.
+  concurrent: false
+  description: |
+    Tests the public PriceList end to end, against service-catalog's real
+    Service and ServiceConfiguration CRDs (installed by
+    config/dependencies/servicecatalog, pinned to a service-catalog release):
+    - With no default Offer set, the list reports DefaultOfferUnset
+    - Setting spec.defaultOffer on billing's Published ServiceConfiguration
+      to a GA Offer fills in status from that Offer
+    - The webhook rejects a repeated item name and an item whose price is
+      also hidden
+    If service-catalog changes the GVK or schema billing reads, this test
+    fails.
+
+  steps:
+    - name: ensure-milo-system
+      try:
+        - script:
+            content: |
+              kubectl create namespace milo-system --dry-run=client -o yaml | kubectl apply --server-side -f -
+
+    - name: create-published-default-offer
+      description: Create the meter, ServicePricing and a GA Offer the list will price from.
+      try:
+        - create:
+            file: 01-meter.yaml
+        - assert:
+            timeout: 30s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: MeterDefinition
+              metadata:
+                name: e2e-pl-cpu-allocated
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+                (conditions[?type == 'Published']):
+                  - status: "True"
+        - create:
+            file: 01-servicepricing.yaml
+        - create:
+            file: 01-offer.yaml
+        - script:
+            content: |
+              kubectl patch offer e2e-pl-default --type=merge --patch '{"spec":{"launchStage":"GA"}}'
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: Offer
+              metadata:
+                name: e2e-pl-default
+              spec:
+                launchStage: GA
+                servicePricings:
+                  - name: e2e-pl-cpu-allocated
+              status:
+                (conditions[?type == 'Published']):
+                  - status: "True"
+
+    - name: no-default-offer
+      description: A Published ServiceConfiguration without defaultOffer leaves the list without prices.
+      try:
+        - apply:
+            file: 02-service.yaml
+        - create:
+            file: 02-service-configuration.yaml
+        - create:
+            file: 02-pricelist.yaml
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: public
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: "False"
+                    reason: DefaultOfferUnset
+
+    - name: set-default-offer
+      description: Naming the Offer on the ServiceConfiguration resolves the list from it.
+      try:
+        - script:
+            content: |
+              kubectl patch serviceconfiguration e2e-pl-billing --type=merge --patch '{"spec":{"defaultOffer":"e2e-pl-default"}}'
+        # The controller re-checks service-catalog on a one-minute resync.
+        - assert:
+            timeout: 120s
+            resource:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: PriceList
+              metadata:
+                name: public
+              status:
+                offerRef:
+                  name: e2e-pl-default
+                (conditions[?type == 'Ready']):
+                  - status: "True"
+                    reason: PricesResolved
+                (conditions[?type == 'Complete']):
+                  - status: "True"
+                sections:
+                  - name: hosted
+                    items:
+                      - name: vcpu
+                        kind: Priced
+                        price:
+                          chargeType: Usage
+                          currency: USD
+                          rates:
+                            - flat: "0.031"
+                      - name: ingress
+                        kind: Free
+
+    - name: reject-repeated-item-name
+      try:
+        - create:
+            file: test-data/duplicate-item.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'Duplicate value')): true
+
+    - name: reject-shown-and-hidden-price
+      try:
+        - create:
+            file: test-data/shown-and-hidden.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'hiddenPrices')): true

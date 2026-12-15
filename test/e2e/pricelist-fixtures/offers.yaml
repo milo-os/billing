@@ -1,0 +1,52 @@
+# Draft Offer: not a usable default.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: Offer
+metadata:
+  name: e2e-pl-draft
+  annotations:
+    kubernetes.io/display-name: E2E PriceList Draft
+spec:
+  chargeTypes:
+    - Usage
+  launchStage: Draft
+  servicePricingRefs:
+    - name: e2e-pl-cpu
+      namespace: milo-system
+---
+# Published by patching launchStage to GA once created.
+apiVersion: billing.miloapis.com/v1alpha1
+kind: Offer
+metadata:
+  name: e2e-pl-ga
+  annotations:
+    kubernetes.io/display-name: E2E PriceList GA
+spec:
+  chargeTypes:
+    - Usage
+    - Recurring
+  launchStage: Draft
+  servicePricingRefs:
+    - name: e2e-pl-cpu
+      namespace: milo-system
+    - name: e2e-pl-egress
+      namespace: milo-system
+    - name: e2e-pl-storage
+      namespace: milo-system
+    - name: e2e-pl-support-plan
+      namespace: milo-system
+---
+apiVersion: billing.miloapis.com/v1alpha1
+kind: Offer
+metadata:
+  name: e2e-pl-ga-v2
+  annotations:
+    kubernetes.io/display-name: E2E PriceList GA v2
+spec:
+  chargeTypes:
+    - Usage
+  launchStage: Draft
+  servicePricingRefs:
+    - name: e2e-pl-cpu-v2
+      namespace: milo-system
+    - name: e2e-pl-egress-v2
+      namespace: milo-system

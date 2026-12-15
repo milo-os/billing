@@ -1,0 +1,23 @@
+# Setup links are written only by controllers (billing creates and deletes
+# them, the provider fills in status), so only reading is granted.
+apiVersion: iam.miloapis.com/v1alpha1
+kind: ProtectedResource
+metadata:
+  name: billing.miloapis.com-paymentmethodsetuplink
+spec:
+  serviceRef:
+    name: "billing.miloapis.com"
+  kind: PaymentMethodSetupLink
+  plural: paymentmethodsetuplinks
+  singular: paymentmethodsetuplink
+  permissions:
+    - list
+    - get
+    - watch
+  subresources:
+    - name: status
+      permissions:
+        - get
+  parentResources:
+    - apiGroup: resourcemanager.miloapis.com
+      kind: Organization

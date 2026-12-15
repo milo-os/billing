@@ -67,8 +67,9 @@ func registerAccountTools(server *mcp.Server, t *tools) {
 		Name: ToolListPrices,
 		Description: "What this project's billing account is charged: every usage rate (per GB, per million " +
 			"requests, per vCPU-hour, with tiers and free allowances) and every fixed fee, each with its discount. " +
-			"These are the account's own prices, which can differ from the public price list. Use it for \"what " +
-			"does X cost\" and \"what are my rates\"; narrow a long list with search or type.",
+			"These are the account's own prices, which can differ from the public price list; where one differs, " +
+			"standard gives the public price for the same item. Use it for \"what does X cost\" and \"what are my " +
+			"rates\"; narrow a long list with search or type.",
 		Annotations: readOnly(),
 	}, t.listPrices)
 
@@ -107,25 +108,38 @@ const errNoAccount = "This project isn't bound to a billing account, so there is
 	"method or invoice to show. An organization owner can bind it to one on the organization's Billing page."
 
 // account finds the billing account the conversation's project is bound to.
-// A nil account with no error means the project has none; the returned
-// string is a tool error message when something failed.
+// The returned string is a tool error message when something failed,
+// including when the project has no billing account.
 func (t *tools) account(ctx context.Context) (*accountContext, string) {
+	ac, msg, _ := t.lookupAccount(ctx)
+	return ac, msg
+}
+
+// lookupAccount is account, also saying when the failure is that the person
+// has no billing account to read: the project has none, or they may not see
+// it. The public price list still answers a price question then.
+func (t *tools) lookupAccount(ctx context.Context) (ac *accountContext, msg string, noAccount bool) {
 	c, err := t.resolve(ctx)
 	if err != nil {
-		return nil, err.Error()
+		return nil, err.Error(), false
 	}
 	org, err := c.client.ProjectOrganization(ctx, c.project)
 	if err != nil {
-		return nil, describeAccountError(err, c.project)
+		return nil, describeAccountError(err, c.project), isForbidden(err)
 	}
 	account, err := c.client.ProjectBillingAccount(ctx, org, c.project)
 	if err != nil {
-		return nil, describeAccountError(err, c.project)
+		return nil, describeAccountError(err, c.project), isForbidden(err)
 	}
 	if account == nil {
-		return nil, errNoAccount
+		return nil, errNoAccount, true
 	}
-	return &accountContext{caller: c, org: org, account: account}, ""
+	return &accountContext{caller: c, org: org, account: account}, "", false
+}
+
+func isForbidden(err error) bool {
+	var apiErr *usagereport.APIError
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusForbidden
 }
 
 func (t *tools) getBillingAccount(ctx context.Context, _ *mcp.CallToolRequest, _ GetBillingAccountArgs) (*mcp.CallToolResult, any, error) {
@@ -160,31 +174,57 @@ type priceList struct {
 	Notes []string `json:"notes,omitempty"`
 }
 
-func (t *tools) listPrices(ctx context.Context, _ *mcp.CallToolRequest, args ListPricesArgs) (*mcp.CallToolResult, any, error) {
-	filter := usagereport.PriceFilter{Search: strings.TrimSpace(args.Search), Type: strings.ToLower(strings.TrimSpace(args.Type))}
-	switch filter.Type {
-	case "", usagereport.PriceTypeUsage, usagereport.PriceTypeFees:
-	case "fee":
-		filter.Type = usagereport.PriceTypeFees
-	default:
-		return errorResult(fmt.Sprintf("Unknown type %q; use usage or fees.", args.Type)), nil, nil
-	}
+// Notes list_prices gives about standard prices. The agent docs say the
+// same.
+const (
+	standardPriceNote = "standard is Datum's public price for the same item, given only where it differs from " +
+		"this account's price. Lead with price (the account's own); give standard after it, labelled as the " +
+		"standard public price. It can be higher or lower."
+	standardSameNote   = "This account's prices are the standard public prices; say so if asked how they compare."
+	standardUnreadNote = "The public price list couldn't be read, so standard prices aren't compared."
+)
 
-	ac, msg := t.account(ctx)
+func (t *tools) listPrices(ctx context.Context, _ *mcp.CallToolRequest, args ListPricesArgs) (*mcp.CallToolResult, any, error) {
+	filter, msg := priceFilter(args.Search, args.Type)
 	if msg != "" {
 		return errorResult(msg), nil, nil
 	}
+
+	ac, msg, noAccount := t.lookupAccount(ctx)
+	if msg != "" {
+		if noAccount {
+			msg += " " + publicPricesForAccountNote
+		}
+		return errorResult(msg), nil, nil
+	}
 	all := usagereport.SummarizePrices(ac.account, usagereport.PriceFilter{})
+
+	// The standard prices only add to the account's: a list that isn't
+	// published yet says nothing, and one that can't be read adds a note.
+	var public *usagereport.PublicPrices
+	unreadable := false
+	if len(all) > 0 {
+		pl, err := ac.caller.client.GetPriceList(ctx, billingv1alpha1.PublicPriceListName)
+		switch {
+		case err == nil:
+			public = usagereport.NewPublicPrices(pl)
+		case !isNotFound(err):
+			unreadable = true
+		}
+	}
+	prices, compared := usagereport.ComparePrices(ac.account, filter, public)
+
 	out := priceList{
 		BillingAccount: ac.account.Name,
 		Currency:       ac.account.Spec.CurrencyCode,
 		Discounts:      usagereport.SummarizeDiscounts(ac.account),
-		Prices:         usagereport.SummarizePrices(ac.account, filter),
+		Prices:         prices,
 	}
 	switch {
 	case len(all) == 0:
 		out.Notes = append(out.Notes, "This account's prices aren't published: it has no plan yet, or its plan "+
-			"isn't published. Don't quote public list prices as the account's own.")
+			"isn't published. Call list_public_prices for Datum's public prices and say they are the public "+
+			"prices, not this account's.")
 	case len(out.Prices) == 0:
 		out.Total = len(all)
 		out.Notes = append(out.Notes, fmt.Sprintf("None of the account's %d prices match; call list_prices "+
@@ -194,6 +234,18 @@ func (t *tools) listPrices(ctx context.Context, _ *mcp.CallToolRequest, args Lis
 			out.Total = len(all)
 		}
 		out.Notes = append(out.Notes, "Prices are before discounts and taxes; discountPercent is what comes off each.")
+		withStandard := false
+		for _, p := range out.Prices {
+			withStandard = withStandard || p.Standard != nil
+		}
+		switch {
+		case withStandard:
+			out.Notes = append(out.Notes, standardPriceNote)
+		case unreadable:
+			out.Notes = append(out.Notes, standardUnreadNote)
+		case compared > 0:
+			out.Notes = append(out.Notes, standardSameNote)
+		}
 	}
 	return jsonResult(out)
 }

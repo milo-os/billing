@@ -1,0 +1,14 @@
+apiVersion: iam.miloapis.com/v1alpha1
+kind: Role
+metadata:
+  name: billing.miloapis.com-price-list-viewer
+  annotations:
+    kubernetes.io/display-name: Price List Viewer
+    kubernetes.io/description: "View access to price lists"
+spec:
+  launchStage: Alpha
+  includedPermissions:
+    - billing.miloapis.com/pricelists.list
+    - billing.miloapis.com/pricelists.get
+    - billing.miloapis.com/pricelists/status.get
+    - billing.miloapis.com/pricelists.watch
