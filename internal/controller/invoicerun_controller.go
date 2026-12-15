@@ -304,7 +304,7 @@ func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1a
 	if err := r.client.Get(ctx, types.NamespacedName{Namespace: be.Namespace, Name: be.Spec.BillingAccountRef.Name}, &account); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	contract := be.Spec.Contract
+	contract := runningContract(be)
 	if contract != nil && contract.StartsAt.After(now) {
 		return r.notSwitched(ctx, be, "ContractNotStarted",
 			fmt.Sprintf("the contract starts on %s; the account switches once it has", contract.StartsAt.UTC().Format(time.DateOnly)),
@@ -381,11 +381,9 @@ func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1a
 	// A contract that stops before the switch date moves the account onto
 	// another Offer in between: switch once it has.
 	if stop := validation.ContractStopDate(contract, validation.AccountInvoiceDay(&account)); !stop.IsZero() && stop.Before(switchDate) {
-		if _, stopped := be.Annotations[billingv1alpha1.BillingEntitlementContractStoppedAtAnnotation]; !stopped {
-			return r.notSwitched(ctx, be, "ContractStopsFirst", fmt.Sprintf(
-				"the contract stops on %s, before the switch date %s; the account switches after it has",
-				stop.UTC().Format(time.DateOnly), switchDate.Format(time.DateOnly)), stop.Sub(now)+time.Minute)
-		}
+		return r.notSwitched(ctx, be, "ContractStopsFirst", fmt.Sprintf(
+			"the contract stops on %s, before the switch date %s; the account switches after it has",
+			stop.UTC().Format(time.DateOnly), switchDate.Format(time.DateOnly)), stop.Sub(now)+time.Minute)
 	}
 	base := be.DeepCopy()
 	if be.Annotations == nil {
@@ -422,6 +420,16 @@ func openMeterBillingDay(contract *billingv1alpha1.BillingContract, account *bil
 	return int32(contract.StartsAt.UTC().Day())
 }
 
+// runningContract is the account's contract, nil without one or once it
+// has stopped: from then OpenMeter bills the account as one without a
+// contract, on its invoice day.
+func runningContract(be *billingv1alpha1.BillingEntitlement) *billingv1alpha1.BillingContract {
+	if _, stopped := be.Annotations[billingv1alpha1.BillingEntitlementContractStoppedAtAnnotation]; stopped {
+		return nil
+	}
+	return be.Spec.Contract
+}
+
 // openMeterPeriodAnchor is the date OpenMeter counts the periods of the
 // account's recurring fees from, as openmeter-provider sets it: the start
 // of a contract that bills on the day it starts, else the billing day in
@@ -453,7 +461,7 @@ func (r *InvoiceRunReconciler) periodAnchor(ctx context.Context, be *billingv1al
 		}
 		return time.Time{}, 0, fmt.Errorf("reading the billing account: %w", err)
 	}
-	anchor = openMeterPeriodAnchor(be.Spec.Contract, &account)
+	anchor = openMeterPeriodAnchor(runningContract(be), &account)
 	base := be.DeepCopy()
 	be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunPeriodAnchorAnnotation] = anchor.Format(time.DateOnly)
 	if err := r.client.Patch(ctx, be, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})); err != nil {

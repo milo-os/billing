@@ -458,6 +458,28 @@ func TestInvoiceRunKeepsOpenMetersFeePeriods(t *testing.T) {
 	}
 }
 
+// TestInvoiceRunSwitchesAfterAContractStopped: a contract from 3 November,
+// billed on the 3rd, has stopped. OpenMeter bills the account on its
+// invoice day, the 15th, again.
+func TestInvoiceRunSwitchesAfterAContractStopped(t *testing.T) {
+	cl := runWorld(t, 0, &billingv1alpha1.BillingContract{StartsAt: metav1.NewTime(runDay("2026-11-03"))})
+	be := getEntitlement(t, cl)
+	be.Annotations = map[string]string{billingv1alpha1.BillingEntitlementContractStoppedAtAnnotation: "2026-12-03T00:00:00Z"}
+	if err := cl.Update(context.Background(), be); err != nil {
+		t.Fatal(err)
+	}
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
+	openMeterReports(t, cl, openMeterReasonSynced)
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:01Z")
+	be = getEntitlement(t, cl)
+	if got := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; be.Spec.InvoiceDay != 15 || got != "2027-01-15" {
+		t.Errorf("invoice day %d, switch date %q, want 15 and 2027-01-15", be.Spec.InvoiceDay, got)
+	}
+	if got := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunPeriodAnchorAnnotation]; got != "2025-01-15" {
+		t.Errorf("period anchor = %q, want 2025-01-15", got)
+	}
+}
+
 func TestInvoiceRunDoesNotSwitchAcrossAServicesPeriods(t *testing.T) {
 	cl := runWorld(t, 15)
 	var offer billingv1alpha1.Offer
