@@ -393,6 +393,19 @@ quantity, service period, tax code, discount and a note, as they do on a
 invoice is frozen. Nothing is held back until a day before the invoice
 date.
 
+Billing fills a line in, works out its amount and discount and records who
+added it when it's added or changed. After that it's left alone: a price
+that changes in the price list later doesn't change a line already on a
+draft. A line never takes money off an invoice. Giving money back is a
+[credit](#credits).
+
+A separate invoice is an `InvoiceDraft` with `spec.send: Manual` while staff
+prepare it. Changing that to `Now` sends it, and from then on it can't be
+changed or taken back. It can also be made with `Now` and sent straight
+away. It doesn't move the account's invoice date. Its period runs from the
+first to the last day its lines are for. Staff can discard it until they
+send it.
+
 That replaces `Charge` and `ChargeDraft`:
 
 | Today | After |
@@ -507,8 +520,8 @@ This needs nothing beyond staff lines, and comes after the rest.
 |---|---|
 | Offer line (`ServicePricingRef`) | `key`: the line's identity across Offer versions, defaulting to the price and location. `startsAt` (activation), `billingStartsAt`, `endsAt`, `alignToInvoiceDate` and `parentKey` (for a child service). `location` and `note` come from [Pricing by Location][location-pricing]. `periods` stays, as another way to set `endsAt`. |
 | `BillingEntitlement` | `spec.invoiceDay` (1 to 28), set by billing at first use and changeable by staff. It replaces `contract.billingDay` and `billingDayOfMonth`. `status.services`: each line's last billed period and next renewal date. `status.offers`: every Offer the account has been on, from when it applied and when it was made, which gives each service its terms over time. `contract.term` stays: at its end, `Stop` ends the lines and moves the account to `offerAfterRef`, as today. |
-| `InvoiceDraft` (new) | An invoice before it's sent, which only staff can read. Billing keeps the account's upcoming one, and staff make separate ones. `spec.date`, `spec.send` (now, or on the date) and `spec.release` (for a held draft). `spec.lines`, each with a `source` (`Service`, `Usage`, `Credit` or `Staff`), description, service key, location, period, quantity, unit amount, unit, amount, discount, `servicePricingRef`, SKU, tax code, and a staff note. Phases `Draft`, `Frozen`, `Held`, `Sent` and `Skipped` (frozen with no lines, so nothing was sent), with the hold reasons. Account drafts are named `<account>-<date>`. |
-| `Invoice` | `spec.lines`. Billing creates it from a draft when the draft is sent, with the same name and lines, without staff notes, and its lines never change. Its period is the month up to the draft's date, the usage it bills. Customers read it as today. |
+| `InvoiceDraft` (new) | An invoice before it's sent, which only staff can read. Billing keeps the account's upcoming one, and staff make separate ones. `spec.date`, `spec.send` (`OnDate` for the upcoming one; `Manual`, then `Now`, for a separate one) and `spec.release` (for a held draft). `spec.lines`, each with a `source` (`Service`, `Usage`, `Credit` or `Staff`), description, service key, location, period, quantity, unit amount, unit, amount, discount, `servicePricing`, SKU, tax code, and on a staff line its discount percentage, a note and who added it. Phases `Draft`, `Frozen`, `Held`, `Sent` and `Skipped` (frozen with no lines, so nothing was sent), with the hold reasons. Account drafts are named `<account>-<date>`. |
+| `Invoice` | `spec.lines`. Billing creates it from a draft when the draft is sent, with the same name and lines, without staff notes or who added them, and its lines never change. Its period is the month up to the draft's date, the usage it bills, or the days its lines are for on a separate invoice. Customers read it as today. |
 | `Charge`, `ChargeDraft` | Removed. See [One-Time Fees and Staff Lines](#one-time-fees-and-staff-lines). |
 | `UsageQuery` | A priced mode: an account, a period split by Offer, and the start of the usage period for tiers. It returns one line per usage price, with metered quantity, amount before discounts and discount. |
 | `InvoiceRequest` | Previews of an Offer change call the run as a dry run instead of the provider. Charge-draft previews go: a draft invoice previews itself. |
@@ -591,10 +604,14 @@ it twice.
   `Usage` or `Credit`.
 - Staff can add, change and remove `Staff` lines while the draft is in
   `Draft`, and set `spec.release` on a held draft.
+- Only billing makes an account's upcoming invoice. Staff make separate
+  ones, for an account in USD whose invoices are written to Stripe, under a
+  name no upcoming invoice or `Invoice` has, with at most 250 lines.
 - A staff line has the same limits as a `Charge` today: quantity, unit
   amount precision, USD only, a service period of whole days, and a tax
   code from the allowed list.
-- A frozen draft's lines can't change.
+- A frozen draft's lines can't change, and it can't be deleted while its
+  account exists: later invoices are worked out from what it billed.
 
 ### RBAC
 
@@ -833,6 +850,8 @@ billing to one invoicing provider. Rejected.
 - 2026-12-15: Sending a draft. A frozen draft, or a held one staff release,
   becomes the customer's `Invoice`, with `spec.lines`. A draft with no
   lines is `Skipped`.
+- 2026-12-15: Staff lines are filled in and worked out by billing, and
+  separate invoices are prepared as `Manual` and sent as `Now`.
 - 2026-12-15: A Stripe invoice takes 250 lines: a draft with more is held.
 - 2026-12-15: Split at the switch date. OpenMeter's subscription ends on
   it and its last invoice bills what came before; billing bills from it.

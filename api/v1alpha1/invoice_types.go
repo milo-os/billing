@@ -56,7 +56,8 @@ type InvoiceSpec struct {
 	Period InvoicePeriod `json:"period"`
 
 	// Lines, on an invoice billing built, are what it bills: the lines of
-	// the InvoiceDraft it was sent from, without their staff notes. The
+	// the InvoiceDraft it was sent from, without their staff notes or who
+	// added them. The
 	// invoicing provider writes them to its system and reports back in
 	// status. An invoice a provider made from its own system has none.
 	// Immutable once set. At most 250, the most a Stripe invoice takes.
@@ -64,6 +65,7 @@ type InvoiceSpec struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxItems=250
 	// +kubebuilder:validation:XValidation:rule="self.all(l, !has(l.note))",message="an invoice's lines have no staff notes"
+	// +kubebuilder:validation:XValidation:rule="self.all(l, !has(l.addedBy))",message="an invoice's lines don't say which staff added them"
 	// +listType=atomic
 	Lines []InvoiceLine `json:"lines,omitempty"`
 }

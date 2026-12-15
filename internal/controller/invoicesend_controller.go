@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -17,22 +18,20 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
+	"go.miloapis.com/billing/internal/validation"
 )
 
 // InvoiceDraftLabel names, on an Invoice billing sent, the InvoiceDraft it
 // was sent from.
 const InvoiceDraftLabel = "billing.miloapis.com/invoice-draft"
 
-const (
-	// MaxInvoiceLines is the most lines an Invoice has: the most a Stripe
-	// invoice takes.
-	MaxInvoiceLines = 250
-	// InvoiceDraftHoldTooManyLines holds a draft with more lines than an
-	// Invoice takes.
-	InvoiceDraftHoldTooManyLines = "TooManyLines"
-)
+// InvoiceDraftHoldTooManyLines holds a draft with more lines than an
+// Invoice takes.
+const InvoiceDraftHoldTooManyLines = "TooManyLines"
 
-// InvoiceSendReconciler sends invoice drafts. Once a draft is frozen, or
+// InvoiceSendReconciler sends invoice drafts. A separate invoice staff make
+// is kept a Draft, with its total, until they send it (spec.send Now), and
+// then frozen here; the invoice run freezes the upcoming one. Once a draft is frozen, or
 // held and then released by staff, it creates the customer's Invoice from
 // it, under the draft's name, with its lines and without staff notes, and
 // marks the draft Sent. The invoicing provider writes the Invoice to
@@ -45,6 +44,7 @@ const (
 // that's retried finds the Invoice it made.
 type InvoiceSendReconciler struct {
 	client client.Client
+	now    func() time.Time
 }
 
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoicedrafts,verbs=get;list;watch
@@ -58,7 +58,13 @@ func (r *InvoiceSendReconciler) Reconcile(ctx context.Context, req reconcile.Req
 	if err := r.client.Get(ctx, req.NamespacedName, &draft); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	if !draft.DeletionTimestamp.IsZero() || !readyToSend(&draft) {
+	if !draft.DeletionTimestamp.IsZero() {
+		return ctrl.Result{}, nil
+	}
+	if err := r.prepareSeparateInvoice(ctx, &draft); err != nil {
+		return ctrl.Result{}, err
+	}
+	if !readyToSend(&draft) {
 		return ctrl.Result{}, nil
 	}
 
@@ -71,14 +77,14 @@ func (r *InvoiceSendReconciler) Reconcile(ctx context.Context, req reconcile.Req
 		return ctrl.Result{}, nil
 	}
 
-	if n := len(draft.Spec.Lines); n > MaxInvoiceLines {
+	if n := len(draft.Spec.Lines); n > validation.MaxInvoiceLines {
 		if draft.Status.Phase == billingv1alpha1.InvoiceDraftPhaseHeld && hasHold(&draft, InvoiceDraftHoldTooManyLines) {
 			return ctrl.Result{}, nil
 		}
 		draft.Status.Phase = billingv1alpha1.InvoiceDraftPhaseHeld
 		draft.Status.Holds = append(draft.Status.Holds, billingv1alpha1.InvoiceDraftHold{
 			Check:   InvoiceDraftHoldTooManyLines,
-			Message: fmt.Sprintf("it has %d lines; an invoice takes %d", n, MaxInvoiceLines),
+			Message: fmt.Sprintf("it has %d lines; an invoice takes %d", n, validation.MaxInvoiceLines),
 		})
 		if err := r.client.Status().Update(ctx, &draft); err != nil {
 			return ctrl.Result{}, fmt.Errorf("updating invoice draft %s: %w", draft.Name, err)
@@ -115,6 +121,36 @@ func (r *InvoiceSendReconciler) Reconcile(ctx context.Context, req reconcile.Req
 	return ctrl.Result{}, nil
 }
 
+// prepareSeparateInvoice keeps the status of a separate invoice staff are
+// preparing, and freezes it once they send it. The write fails if the draft
+// changed since it was read, so what's frozen is what was sent.
+func (r *InvoiceSendReconciler) prepareSeparateInvoice(ctx context.Context, d *billingv1alpha1.InvoiceDraft) error {
+	if !validation.IsSeparateInvoice(d) || (d.Status.Phase != "" && d.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft) {
+		return nil
+	}
+	status := d.Status.DeepCopy()
+	status.Phase = billingv1alpha1.InvoiceDraftPhaseDraft
+	if d.Spec.Send == billingv1alpha1.InvoiceDraftSendNow {
+		status.Phase = billingv1alpha1.InvoiceDraftPhaseFrozen
+	}
+	status.Total = draftTotal(d.Spec.Lines)
+	status.ObservedGeneration = d.Generation
+	if apiequality.Semantic.DeepEqual(*status, d.Status) {
+		return nil
+	}
+	built := metav1.NewTime(nowFrom(r.now).UTC())
+	status.BuiltAt = &built
+	d.Status = *status
+	if err := r.client.Status().Update(ctx, d); err != nil {
+		return fmt.Errorf("updating invoice draft %s: %w", d.Name, err)
+	}
+	if status.Phase == billingv1alpha1.InvoiceDraftPhaseFrozen {
+		log.FromContext(ctx).Info("froze a separate invoice to send", "invoiceDraft", d.Name,
+			"billingAccount", d.Spec.BillingAccountRef.Name, "lines", len(d.Spec.Lines), "total", status.Total)
+	}
+	return nil
+}
+
 // readyToSend reports whether a draft is to be sent now: it's frozen, or
 // it was held and staff released it.
 func readyToSend(d *billingv1alpha1.InvoiceDraft) bool {
@@ -137,11 +173,11 @@ func hasHold(d *billingv1alpha1.InvoiceDraft, check string) bool {
 }
 
 // invoiceFromDraft is the customer's Invoice for a draft: its lines without
-// staff notes, owned by the billing account as a provider's invoices are.
+// staff notes or who added them, owned by the billing account as a provider's invoices are.
 func invoiceFromDraft(d *billingv1alpha1.InvoiceDraft, account *billingv1alpha1.BillingAccount) *billingv1alpha1.Invoice {
 	lines := make([]billingv1alpha1.InvoiceLine, len(d.Spec.Lines))
 	for i, l := range d.Spec.Lines {
-		l.Note = ""
+		l.Note, l.AddedBy = "", ""
 		lines[i] = l
 	}
 	return &billingv1alpha1.Invoice{
@@ -171,17 +207,32 @@ func invoiceFromDraft(d *billingv1alpha1.InvoiceDraft, account *billingv1alpha1.
 
 // invoicePeriod is the period an Invoice sent from a draft covers, with an
 // inclusive end as on a provider's invoices: the month up to the draft's
-// date for the account's invoice, whose usage it bills, or just its date
-// for a separate invoice sent straight away.
+// date for the account's invoice, whose usage it bills, or from the first
+// to the last day its lines are for, for a separate invoice.
 func invoicePeriod(d *billingv1alpha1.InvoiceDraft) billingv1alpha1.InvoicePeriod {
 	date := d.Spec.Date.UTC()
-	if d.Spec.Send == billingv1alpha1.InvoiceDraftSendNow {
+	if !validation.IsSeparateInvoice(d) {
+		return billingv1alpha1.InvoicePeriod{
+			Start: metav1.NewTime(date.AddDate(0, -1, 0)),
+			End:   metav1.NewTime(date.Add(-time.Second)),
+		}
+	}
+	var start, end time.Time
+	for _, l := range d.Spec.Lines {
+		if l.Period == nil {
+			continue
+		}
+		if s := l.Period.Start.UTC(); start.IsZero() || s.Before(start) {
+			start = s
+		}
+		if e := l.Period.End.UTC(); e.After(end) {
+			end = e
+		}
+	}
+	if start.IsZero() {
 		return billingv1alpha1.InvoicePeriod{Start: metav1.NewTime(date), End: metav1.NewTime(date)}
 	}
-	return billingv1alpha1.InvoicePeriod{
-		Start: metav1.NewTime(date.AddDate(0, -1, 0)),
-		End:   metav1.NewTime(date.Add(-time.Second)),
-	}
+	return billingv1alpha1.InvoicePeriod{Start: metav1.NewTime(start), End: metav1.NewTime(end.Add(-time.Second))}
 }
 
 // SetupWithManager sets up the controller with the Manager.

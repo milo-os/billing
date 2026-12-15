@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -268,13 +269,16 @@ func openMeterStops(be *billingv1alpha1.BillingEntitlement) bool {
 }
 
 // accountDrafts lists the account's invoice drafts that billing builds.
+// Separate invoices staff make aren't among them: they don't move its
+// invoice date.
 func (r *InvoiceRunReconciler) accountDrafts(ctx context.Context, namespace, account string) ([]billingv1alpha1.InvoiceDraft, error) {
 	var list billingv1alpha1.InvoiceDraftList
 	if err := r.client.List(ctx, &list, client.InNamespace(namespace), client.MatchingLabels{InvoiceRunAccountLabel: account}); err != nil {
 		return nil, fmt.Errorf("listing invoice drafts: %w", err)
 	}
-	sort.Slice(list.Items, func(i, j int) bool { return list.Items[i].Spec.Date.Before(&list.Items[j].Spec.Date) })
-	return list.Items, nil
+	drafts := slices.DeleteFunc(list.Items, func(d billingv1alpha1.InvoiceDraft) bool { return validation.IsSeparateInvoice(&d) })
+	sort.Slice(drafts, func(i, j int) bool { return drafts[i].Spec.Date.Before(&drafts[j].Spec.Date) })
+	return drafts, nil
 }
 
 // nextInvoiceDate is the date of the invoice to build: a month after the
@@ -751,6 +755,8 @@ func (r *InvoiceRunReconciler) writeDraft(ctx context.Context, be *billingv1alph
 		return &draft, nil
 	case err != nil:
 		return nil, fmt.Errorf("reading invoice draft %s: %w", name, err)
+	case validation.IsSeparateInvoice(&draft):
+		return nil, fmt.Errorf("invoice draft %s is a separate invoice, and has the name of the account's upcoming one", name)
 	}
 	var staff []billingv1alpha1.InvoiceLine
 	for _, l := range draft.Spec.Lines {

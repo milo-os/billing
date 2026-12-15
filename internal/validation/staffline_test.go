@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package validation
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation/field"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
+)
+
+var staffLineNow = time.Date(2027, time.January, 20, 15, 0, 0, 0, time.UTC)
+
+func staffDays(start, end string) *billingv1alpha1.BilledPeriod {
+	s, err1 := time.Parse(time.DateOnly, start)
+	e, err2 := time.Parse(time.DateOnly, end)
+	if err1 != nil || err2 != nil {
+		panic("bad date")
+	}
+	return &billingv1alpha1.BilledPeriod{Start: metav1.NewTime(s), End: metav1.NewTime(e)}
+}
+
+// remoteHands is a custom line staff add, complete.
+func remoteHands(change ...func(*billingv1alpha1.InvoiceLine)) billingv1alpha1.InvoiceLine {
+	l := billingv1alpha1.InvoiceLine{
+		Source: billingv1alpha1.InvoiceLineSourceStaff, Description: "Remote hands",
+		Quantity: "2", UnitAmount: "150.00", Amount: "300.00", Period: staffDays("2027-01-18", "2027-01-19"),
+	}
+	for _, c := range change {
+		c(&l)
+	}
+	return l
+}
+
+func staffLineAccount() *billingv1alpha1.BillingAccount {
+	return &billingv1alpha1.BillingAccount{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "org-acme", Name: "acme", UID: "acme-uid"},
+		Spec: billingv1alpha1.BillingAccountSpec{
+			CurrencyCode: "USD", PaymentTerms: &billingv1alpha1.PaymentTerms{InvoiceDayOfMonth: 15},
+		},
+		Status: billingv1alpha1.BillingAccountStatus{Conditions: []metav1.Condition{{
+			Type: billingv1alpha1.BillingAccountConditionInvoiceWriterReady, Status: metav1.ConditionTrue,
+		}}},
+	}
+}
+
+func staffLinePricing(name string, spec billingv1alpha1.ServicePricingSpec) *billingv1alpha1.ServicePricing {
+	return &billingv1alpha1.ServicePricing{ObjectMeta: metav1.ObjectMeta{Namespace: "milo-system", Name: name}, Spec: spec}
+}
+
+func staffLineReader(t *testing.T, objs ...client.Object) client.Reader {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := billingv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+}
+
+func TestCompleteStaffLine(t *testing.T) {
+	install := staffLinePricing("cross-connect-install-v1", billingv1alpha1.ServicePricingSpec{
+		ChargeType: billingv1alpha1.ChargeTypeOneTime, DisplayName: "Cross connect install", Amount: "300",
+		PricingUnit: "each", SKU: "XC-INSTALL", Tax: &billingv1alpha1.PricingTax{Code: "txcd_10000000"},
+	})
+	untaxed := staffLinePricing("deposit-v1", billingv1alpha1.ServicePricingSpec{
+		ChargeType: billingv1alpha1.ChargeTypeOneTime, Amount: "1000", Tax: &billingv1alpha1.PricingTax{Taxable: ptr.To(false)},
+	})
+	tests := []struct {
+		name    string
+		line    billingv1alpha1.InvoiceLine
+		pricing *billingv1alpha1.ServicePricing
+		want    billingv1alpha1.InvoiceLine
+		wantErr string
+	}{
+		{
+			name:    "from the price list",
+			line:    billingv1alpha1.InvoiceLine{ServicePricing: install.Name, Quantity: "2"},
+			pricing: install,
+			want: billingv1alpha1.InvoiceLine{
+				ServicePricing: install.Name, Description: "Cross connect install", Quantity: "2", UnitAmount: "300.00", Unit: "each",
+				Amount: "600.00", SKU: "XC-INSTALL", TaxCode: "txcd_10000000", Period: staffDays("2027-01-15", "2027-02-15"),
+			},
+		},
+		{
+			name: "from the price list, with their own price, words and discount",
+			line: billingv1alpha1.InvoiceLine{
+				ServicePricing: install.Name, Description: "Install, cage 4", Quantity: "1", UnitAmount: "250", DiscountPercent: "10",
+				TaxCode: "txcd_20000000", Period: staffDays("2027-01-18", "2027-01-19"), SKU: "SOMETHING-ELSE",
+			},
+			pricing: install,
+			want: billingv1alpha1.InvoiceLine{
+				ServicePricing: install.Name, Description: "Install, cage 4", Quantity: "1", UnitAmount: "250", Unit: "each", DiscountPercent: "10",
+				Amount: "250.00", Discount: "25.00", SKU: "XC-INSTALL", TaxCode: "txcd_20000000", Period: staffDays("2027-01-18", "2027-01-19"),
+			},
+		},
+		{
+			name:    "from an item that's never taxed",
+			line:    billingv1alpha1.InvoiceLine{ServicePricing: untaxed.Name, Quantity: "1", Period: staffDays("2027-01-18", "2027-01-19")},
+			pricing: untaxed,
+			want: billingv1alpha1.InvoiceLine{
+				ServicePricing: untaxed.Name, Description: "deposit-v1", Quantity: "1", UnitAmount: "1000.00", Amount: "1000.00",
+				TaxCode: billingv1alpha1.NontaxableTaxCode, Period: staffDays("2027-01-18", "2027-01-19"),
+			},
+		},
+		{
+			name: "a custom item, with an amount that isn't theirs to set",
+			line: remoteHands(func(l *billingv1alpha1.InvoiceLine) {
+				l.UnitAmount, l.Amount, l.SKU = "26.480729", "1.00", "RH"
+			}),
+			want: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.UnitAmount, l.Amount = "26.480729", "52.96" }),
+		},
+		{
+			name: "a discount taken off again",
+			line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Discount = "30.00" }), wantErr: "set discountPercent",
+		},
+		{name: "no quantity", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Quantity = "" }), wantErr: "a quantity is required"},
+		{name: "a fraction too fine", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Quantity = "1.125" }), wantErr: "up to two decimal places"},
+		{name: "no price", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.UnitAmount = "" }), wantErr: "a custom item needs a price"},
+		{name: "money back", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.UnitAmount = "-50" }), wantErr: "not a negative line"},
+		{
+			name:    "an item that isn't there",
+			line:    billingv1alpha1.InvoiceLine{ServicePricing: "gone-v1", Quantity: "1"},
+			wantErr: `service pricing "gone-v1" doesn't exist`,
+		},
+		{
+			name: "half a cent",
+			line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Quantity, l.UnitAmount = "0.5", "0.01" }), wantErr: "exactly half a cent",
+		},
+		{
+			name:    "a discount in fractions of a cent",
+			line:    remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Quantity, l.UnitAmount, l.DiscountPercent = "1", "0.99", "33" }),
+			wantErr: "isn't whole cents",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.line
+			errs := CompleteStaffLine(&got, tt.pricing, staffLineAccount(), staffLineNow, field.NewPath("spec", "lines").Index(0))
+			assertErr(t, errs, tt.wantErr)
+			if tt.wantErr == "" && !sameStaffLine(got, tt.want) {
+				t.Errorf("line = %+v\nwant   %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestChangedStaffLines(t *testing.T) {
+	by := func(who string) func(*billingv1alpha1.InvoiceLine) {
+		return func(l *billingv1alpha1.InvoiceLine) { l.AddedBy = who }
+	}
+	service := draftLine(billingv1alpha1.InvoiceLineSourceService, "1000.00")
+	old := invoiceDraft("", service, remoteHands(by("sam@example.com")), remoteHands(by("sam@example.com")))
+	// One kept without saying who added it, one kept claiming someone else
+	// did, one more the same, and one that's new.
+	changed := invoiceDraft("", service, remoteHands(), remoteHands(by("alex@example.com")), remoteHands(),
+		remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Quantity = "3" }))
+	got := ChangedStaffLines(old, changed)
+	if len(got) != 2 || got[0] != 3 || got[1] != 4 {
+		t.Fatalf("changed = %v, want lines 3 and 4", got)
+	}
+	for _, i := range []int{1, 2} {
+		if who := changed.Spec.Lines[i].AddedBy; who != "sam@example.com" {
+			t.Errorf("line %d was added by %q, want who added it at first", i, who)
+		}
+	}
+}
+
+func TestValidateStaffLines(t *testing.T) {
+	usage := staffLinePricing("cpu-v1", billingv1alpha1.ServicePricingSpec{ChargeType: billingv1alpha1.ChargeTypeUsage})
+	theirs := staffLinePricing("other-rack-v1", billingv1alpha1.ServicePricingSpec{
+		ChargeType: billingv1alpha1.ChargeTypeRecurring, Amount: "900", BasedOn: "rack",
+	})
+	untaxed := staffLinePricing("deposit-v1", billingv1alpha1.ServicePricingSpec{
+		ChargeType: billingv1alpha1.ChargeTypeOneTime, Tax: &billingv1alpha1.PricingTax{Taxable: ptr.To(false)},
+	})
+	reader := staffLineReader(t, usage, theirs, untaxed)
+	tests := []struct {
+		name    string
+		line    billingv1alpha1.InvoiceLine
+		wantErr string
+	}{
+		{name: "a custom item", line: remoteHands()},
+		{name: "a usage price", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.ServicePricing = usage.Name }), wantErr: "needs a OneTime or Recurring one"},
+		{name: "another customer's price", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.ServicePricing = theirs.Name }), wantErr: "a customer's own price"},
+		{name: "an item that isn't there", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.ServicePricing = "gone-v1" }), wantErr: "Not found"},
+		{name: "no description", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Description = " " }), wantErr: "a description is required"},
+		{name: "a service key", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.ServiceKey = "rack" }), wantErr: "only lines billing writes"},
+		{name: "untaxed without saying why", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.TaxCode = billingv1alpha1.NontaxableTaxCode }), wantErr: "needs a note saying why"},
+		{name: "untaxed, with why", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) {
+			l.TaxCode, l.Note = billingv1alpha1.NontaxableTaxCode, "Reimbursed shipping"
+		})},
+		{name: "an item that's never taxed", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) {
+			l.TaxCode, l.ServicePricing = billingv1alpha1.NontaxableTaxCode, untaxed.Name
+		})},
+		{name: "no service period", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Period = nil }), wantErr: "a service period is required"},
+		{name: "part of a day", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) {
+			l.Period.End = metav1.NewTime(l.Period.End.Add(time.Hour))
+		}), wantErr: "must be midnight UTC"},
+		{name: "the wrong year", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Period = staffDays("2007-01-01", "2007-02-01") }), wantErr: "more than 2 years ago"},
+		{name: "backwards", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Period = staffDays("2027-02-01", "2027-01-01") }), wantErr: "must end after it starts"},
+		{name: "five whole years", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Period = staffDays("2027-01-01", "2032-01-01") })},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertErr(t, ValidateStaffLines(context.Background(), reader, invoiceDraft(""), invoiceDraft("", tt.line), staffLineAccount(), staffLineNow), tt.wantErr)
+			// Already on the draft, it isn't checked again.
+			assertErr(t, ValidateStaffLines(context.Background(), reader, invoiceDraft("", tt.line), invoiceDraft("", tt.line), staffLineAccount(), staffLineNow), "")
+		})
+	}
+}
+
+func TestValidateSeparateInvoice(t *testing.T) {
+	draft := separate(billingv1alpha1.InvoiceDraftSendManual)
+	draft.Namespace = "org-acme"
+	eur, waiting := staffLineAccount(), staffLineAccount()
+	eur.Spec.CurrencyCode = "EUR"
+	waiting.Status.Conditions = nil
+	taken := &billingv1alpha1.Invoice{ObjectMeta: metav1.ObjectMeta{Namespace: "org-acme", Name: draft.Name}}
+	tests := []struct {
+		name    string
+		objs    []client.Object
+		wantErr string
+	}{
+		{name: "an account that can be invoiced", objs: []client.Object{staffLineAccount()}},
+		{name: "no account", wantErr: "Not found"},
+		{name: "not in USD", objs: []client.Object{eur}, wantErr: "USD only"},
+		{name: "not written to Stripe", objs: []client.Object{waiting}, wantErr: "can't be sent an invoice yet"},
+		{name: "a name an invoice has", objs: []client.Object{staffLineAccount(), taken}, wantErr: "already has this name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, errs := ValidateSeparateInvoice(context.Background(), staffLineReader(t, tt.objs...), draft)
+			assertErr(t, errs, tt.wantErr)
+		})
+	}
+}
+
+func TestValidateInvoiceDraftDelete(t *testing.T) {
+	draft := func(phase billingv1alpha1.InvoiceDraftPhase) *billingv1alpha1.InvoiceDraft {
+		d := invoiceDraft(phase)
+		d.Namespace, d.Spec.BillingAccountRef.Name = "org-acme", "acme"
+		return d
+	}
+	account := staffLineReader(t, staffLineAccount())
+	assertErr(t, ValidateInvoiceDraftDelete(context.Background(), account, draft(billingv1alpha1.InvoiceDraftPhaseDraft)), "")
+	assertErr(t, ValidateInvoiceDraftDelete(context.Background(), account, draft(billingv1alpha1.InvoiceDraftPhaseSent)), "record of what was billed")
+	assertErr(t, ValidateInvoiceDraftDelete(context.Background(), account, draft(billingv1alpha1.InvoiceDraftPhaseHeld)), "record of what was billed")
+	// Its account is gone, so it goes too.
+	assertErr(t, ValidateInvoiceDraftDelete(context.Background(), staffLineReader(t), draft(billingv1alpha1.InvoiceDraftPhaseSent)), "")
+}

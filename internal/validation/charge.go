@@ -129,34 +129,43 @@ const defaultPricingNamespace = "milo-system"
 // amount, so the tie is left for staff to settle. The discount must come to
 // whole cents of the rounded amount, for the same reason.
 func ChargeAmounts(spec *billingv1alpha1.ChargeSpec) (amount, amountDue string, err error) {
-	qty, ok := new(big.Rat).SetString(spec.Quantity)
-	if !ok || qty.Sign() <= 0 {
-		return "", "", fmt.Errorf("quantity %q isn't a positive decimal", spec.Quantity)
+	total, discount, err := lineAmounts(spec.Quantity, spec.UnitAmount, spec.DiscountPercent)
+	if err != nil {
+		return "", "", err
 	}
-	unit, ok := new(big.Rat).SetString(spec.UnitAmount)
+	return total.FloatString(2), new(big.Rat).Sub(total, discount).FloatString(2), nil
+}
+
+// lineAmounts works out what a charge or staff line comes to, rounded to
+// the cent, and what its discount takes off.
+func lineAmounts(quantity, unitAmount, discountPercent string) (total, discount *big.Rat, err error) {
+	qty, ok := new(big.Rat).SetString(quantity)
+	if !ok || qty.Sign() <= 0 {
+		return nil, nil, fmt.Errorf("quantity %q isn't a positive decimal", quantity)
+	}
+	unit, ok := new(big.Rat).SetString(unitAmount)
 	if !ok || unit.Sign() < 0 {
-		return "", "", fmt.Errorf("unitAmount %q isn't a decimal amount", spec.UnitAmount)
+		return nil, nil, fmt.Errorf("unitAmount %q isn't a decimal amount", unitAmount)
 	}
 	exact := new(big.Rat).Mul(qty, unit)
-	total, ok := roundToCents(exact)
+	total, ok = roundToCents(exact)
 	if !ok {
-		return "", "", fmt.Errorf("%s × %s comes to %s, exactly half a cent, which Stripe may round either way; change the quantity or the price",
-			spec.Quantity, spec.UnitAmount, exact.FloatString(3))
+		return nil, nil, fmt.Errorf("%s × %s comes to %s, exactly half a cent, which Stripe may round either way; change the quantity or the price",
+			quantity, unitAmount, exact.FloatString(3))
 	}
-	due := total
-	if spec.DiscountPercent != "" {
-		pct, ok := new(big.Rat).SetString(spec.DiscountPercent)
+	discount = new(big.Rat)
+	if discountPercent != "" {
+		pct, ok := new(big.Rat).SetString(discountPercent)
 		if !ok || pct.Sign() <= 0 || pct.Cmp(big.NewRat(100, 1)) > 0 {
-			return "", "", fmt.Errorf("discountPercent %q must be more than 0 and at most 100", spec.DiscountPercent)
+			return nil, nil, fmt.Errorf("discountPercent %q must be more than 0 and at most 100", discountPercent)
 		}
-		discount := new(big.Rat).Mul(total, new(big.Rat).Quo(pct, big.NewRat(100, 1)))
+		discount.Mul(total, new(big.Rat).Quo(pct, big.NewRat(100, 1)))
 		if !wholeCents(discount) {
-			return "", "", fmt.Errorf("a %s%% discount on %s comes to %s, which isn't whole cents; change the discount",
-				spec.DiscountPercent, total.FloatString(2), discount.FloatString(4))
+			return nil, nil, fmt.Errorf("a %s%% discount on %s comes to %s, which isn't whole cents; change the discount",
+				discountPercent, total.FloatString(2), discount.FloatString(4))
 		}
-		due = new(big.Rat).Sub(total, discount)
 	}
-	return total.FloatString(2), due.FloatString(2), nil
+	return total, discount, nil
 }
 
 // roundToCents rounds a non-negative r to the nearest cent. It returns
@@ -530,30 +539,10 @@ func ValidateChargeDelete(ctx context.Context, c client.Reader, charge *billingv
 	if !invoiced && !ChargeOnInvoice(charge) {
 		return nil
 	}
-	if c != nil && charge.Namespace != "" {
-		var ns corev1.Namespace
-		if err := c.Get(ctx, client.ObjectKey{Name: charge.Namespace}, &ns); err == nil && !ns.DeletionTimestamp.IsZero() {
-			return nil
-		}
-	}
-	if c != nil && charge.Spec.BillingAccountRef.Name != "" {
-		var account billingv1alpha1.BillingAccount
-		key := client.ObjectKey{Namespace: charge.Namespace, Name: charge.Spec.BillingAccountRef.Name}
-		if err := c.Get(ctx, key, &account); err != nil {
-			if apierrors.IsNotFound(err) {
-				return nil
-			}
-			return field.ErrorList{field.InternalError(field.NewPath("spec", "billingAccountRef", "name"),
-				fmt.Errorf("reading billing account: %w", err))}
-		}
-		for _, ref := range charge.GetOwnerReferences() {
-			if ref.Kind == "BillingAccount" && ref.UID != "" && ref.UID != account.UID {
-				return nil
-			}
-		}
-		if !account.DeletionTimestamp.IsZero() {
-			return nil
-		}
+	if going, err := accountGoing(ctx, c, charge, charge.Spec.BillingAccountRef.Name); err != nil {
+		return field.ErrorList{field.InternalError(field.NewPath("spec", "billingAccountRef", "name"), err)}
+	} else if going {
+		return nil
 	}
 	if invoiced {
 		return field.ErrorList{field.Forbidden(field.NewPath("metadata"),
@@ -567,4 +556,35 @@ func ValidateChargeDelete(ctx context.Context, c client.Reader, charge *billingv
 // on an invoice, or has started to (ChargeConditionOnInvoice is True).
 func ChargeOnInvoice(charge *billingv1alpha1.Charge) bool {
 	return apimeta.IsStatusConditionTrue(charge.Status.Conditions, billingv1alpha1.ChargeConditionOnInvoice)
+}
+
+// accountGoing reports whether obj's billing account or namespace is being
+// deleted or already gone. Records kept for an account's history are let go
+// with it.
+func accountGoing(ctx context.Context, c client.Reader, obj client.Object, accountName string) (bool, error) {
+	if c == nil {
+		return false, nil
+	}
+	if obj.GetNamespace() != "" {
+		var ns corev1.Namespace
+		if err := c.Get(ctx, client.ObjectKey{Name: obj.GetNamespace()}, &ns); err == nil && !ns.DeletionTimestamp.IsZero() {
+			return true, nil
+		}
+	}
+	if accountName == "" {
+		return false, nil
+	}
+	var account billingv1alpha1.BillingAccount
+	if err := c.Get(ctx, client.ObjectKey{Namespace: obj.GetNamespace(), Name: accountName}, &account); err != nil {
+		if apierrors.IsNotFound(err) {
+			return true, nil
+		}
+		return false, fmt.Errorf("reading billing account: %w", err)
+	}
+	for _, ref := range obj.GetOwnerReferences() {
+		if ref.Kind == "BillingAccount" && ref.UID != "" && ref.UID != account.UID {
+			return true, nil
+		}
+	}
+	return !account.DeletionTimestamp.IsZero(), nil
 }

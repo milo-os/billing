@@ -95,7 +95,8 @@ spec:
               lines:
                 description: |-
                   Lines, on an invoice billing built, are what it bills: the lines of
-                  the InvoiceDraft it was sent from, without their staff notes. The
+                  the InvoiceDraft it was sent from, without their staff notes or who
+                  added them. The
                   invoicing provider writes them to its system and reports back in
                   status. An invoice a provider made from its own system has none.
                   Immutable once set. At most 250, the most a Stripe invoice takes.
@@ -103,9 +104,22 @@ spec:
                   description: |-
                     InvoiceLine is one line of an invoice. Amounts are decimal strings in
                     the account's currency, rounded to the cent; negative for a credit.
+
+                    On a Staff line, staff give a quantity, and either a servicePricing from
+                    the price list or a description and unitAmount of their own. Billing
+                    fills in what they leave out from the price list when the line is added
+                    or changed, and always works out amount and discount, and sets sku and
+                    addedBy, itself.
                   properties:
+                    addedBy:
+                      description: |-
+                        AddedBy is who added a Staff line, or last changed it. Billing sets
+                        it from the request. Like the note, it stays on the draft.
+                      type: string
                     amount:
-                      description: Amount is the line's amount before its discount.
+                      description: |-
+                        Amount is the line's amount before its discount. On a Staff line it's
+                        quantity × unitAmount, which billing works out.
                       maxLength: 32
                       pattern: ^-?[0-9]+(\.[0-9]{1,2})?$
                       type: string
@@ -115,9 +129,18 @@ spec:
                       minLength: 1
                       type: string
                     discount:
-                      description: Discount is what comes off Amount. Unset is none.
+                      description: |-
+                        Discount is what comes off Amount. Unset is none. On a Staff line
+                        it's worked out from discountPercent.
                       maxLength: 32
                       pattern: ^-?[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    discountPercent:
+                      description: |-
+                        DiscountPercent, on a Staff line, is a percentage off it, more than 0
+                        and up to 100, with up to two decimal places (e.g. "10"). Billing
+                        works out discount from it, which must come to whole cents.
+                      pattern: ^(100(\.0{1,2})?|[1-9]?[0-9](\.[0-9]{1,2})?)$
                       type: string
                     note:
                       description: |-
@@ -128,7 +151,9 @@ spec:
                     period:
                       description: |-
                         Period is what the line bills for: a service's period, or a usage
-                        period. Every billing line has one.
+                        period. Every billing line has one. On a Staff line it's the service
+                        period, in whole UTC days, and defaults to the account's current
+                        billing period.
                       properties:
                         end:
                           description: End is when the next period starts.
@@ -167,7 +192,8 @@ spec:
                     servicePricing:
                       description: |-
                         ServicePricing is the name of the ServicePricing the line is priced
-                        from, when it is.
+                        from, when it is. On a Staff line, a OneTime or Recurring one from the
+                        price list; without it the line is a custom item.
                       maxLength: 253
                       type: string
                     sku:
@@ -185,7 +211,10 @@ spec:
                       - Staff
                       type: string
                     taxCode:
-                      description: TaxCode is the line's tax code.
+                      description: |-
+                        TaxCode is the line's tax code. On a Staff line it defaults to the
+                        servicePricing's, and NontaxableTaxCode, for a line that's never
+                        taxed, needs a note saying why unless the servicePricing has it.
                       maxLength: 64
                       type: string
                     unit:
@@ -193,8 +222,9 @@ spec:
                       maxLength: 64
                       type: string
                     unitAmount:
-                      description: UnitAmount is the price of one unit, when the line
-                        has one.
+                      description: |-
+                        UnitAmount is the price of one unit, when the line has one. On a
+                        Staff line it defaults to the servicePricing's amount.
                       maxLength: 32
                       pattern: ^-?[0-9]+(\.[0-9]+)?$
                       type: string
@@ -209,6 +239,8 @@ spec:
                 x-kubernetes-validations:
                 - message: an invoice's lines have no staff notes
                   rule: self.all(l, !has(l.note))
+                - message: an invoice's lines don't say which staff added them
+                  rule: self.all(l, !has(l.addedBy))
               period:
                 description: Period is the billing period this invoice covers. Immutable
                   once set.

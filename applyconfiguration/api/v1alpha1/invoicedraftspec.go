@@ -18,18 +18,21 @@ type InvoiceDraftSpecApplyConfiguration struct {
 	// same namespace.
 	BillingAccountRef *BillingAccountRefApplyConfiguration `json:"billingAccountRef,omitempty"`
 	// Date is the invoice's date, at midnight UTC: the account's invoice
-	// date for its upcoming invoice, or the day a separate invoice is made.
+	// date for its upcoming invoice, or the day a separate invoice is made,
+	// which is filled in when it's left out.
 	Date *v1.Time `json:"date,omitempty"`
 	// Send is when the draft is sent: OnDate, the default, on spec.date,
-	// or Now, as soon as it passes its checks.
+	// for the upcoming invoice billing builds; Manual, not until staff
+	// change it to Now, for a separate invoice they're preparing; or Now, as
+	// soon as it passes its checks. Once it's Now it can't be changed back.
 	Send *apiv1alpha1.InvoiceDraftSend `json:"send,omitempty"`
 	// Release sends a held draft anyway, once staff have looked at why it
 	// was held. Only staff set it.
 	Release *bool `json:"release,omitempty"`
 	// Lines are the invoice's lines. Billing rebuilds the lines it writes
 	// (Service, Usage and Credit) whenever it updates the draft, and never
-	// changes or drops a Staff line. Nothing changes once the draft is
-	// frozen.
+	// changes or drops a Staff line. Staff add, change and remove Staff
+	// lines. Nothing changes once the draft is frozen.
 	Lines []InvoiceLineApplyConfiguration `json:"lines,omitempty"`
 }
 
