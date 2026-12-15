@@ -196,6 +196,31 @@ func TestInvoiceDraftWebhook_StaffLines(t *testing.T) {
 		t.Errorf("lines = %+v\n%+v", first, second)
 	}
 
+	// Both changes are noted for the timeline, and nobody but billing's
+	// controller can take them off or make one up.
+	waiting := changed.Annotations[validation.StaffLineChangesAnnotation]
+	if got, err := validation.StaffLineChanges(changed); err != nil || len(got) != 2 || got[0].By != "sam@example.com" || got[1].By != "alex@example.com" || got[1].Description != "Remote hands" {
+		t.Errorf("changes = %+v (%v)", got, err)
+	}
+	for _, value := range []string{"", `[{"reason":"InvoiceLineRemoved","by":"sam@example.com","description":"Made up"}]`} {
+		tampered := changed.DeepCopy()
+		tampered.Annotations[validation.StaffLineChangesAnnotation] = value
+		if err := w.Default(request(admissionv1.Update, "alex@example.com", changed), tampered); err != nil {
+			t.Fatal(err)
+		}
+		if got := tampered.Annotations[validation.StaffLineChangesAnnotation]; got != waiting {
+			t.Errorf("changes = %s, want them as they were: %s", got, waiting)
+		}
+	}
+	removed := changed.DeepCopy()
+	removed.Spec.Lines = removed.Spec.Lines[1:]
+	if err := w.Default(request(admissionv1.Update, "alex@example.com", changed), removed); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := validation.StaffLineChanges(removed); err != nil || len(got) != 3 || got[2].Reason != billingv1alpha1.EventReasonInvoiceLineRemoved || got[2].Description != "Cross connect install" {
+		t.Errorf("changes after a removal = %+v (%v)", got, err)
+	}
+
 	// Refused for why, not for the amount it's left without.
 	bad := draft.DeepCopy()
 	bad.Spec.Lines[0].Quantity = ""
