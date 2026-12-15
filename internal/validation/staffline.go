@@ -4,7 +4,9 @@ package validation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math/big"
 	"regexp"
 	"strings"
 	"time"
@@ -299,4 +301,106 @@ func validateStaffLinePeriod(period *billingv1alpha1.BilledPeriod, now time.Time
 			fmt.Sprintf("the service period can't end more than %d years from now", chargePeriodMaxYearsAhead)))
 	}
 	return errs
+}
+
+// StaffLineChangesAnnotation holds, on an InvoiceDraft, the changes to its
+// Staff lines that billing hasn't put on the activity timeline yet, as a
+// JSON list of StaffLineChange. The webhook adds to it, since only it sees
+// who made a request and what was there before; billing's controller takes
+// them off as it records them. Nobody else can change it.
+const StaffLineChangesAnnotation = "billing.miloapis.com/staff-line-changes"
+
+// maxStaffLineChanges bounds the changes waiting to be recorded. Billing
+// records them within seconds, so there are only more when it's down, and
+// then the oldest go.
+const maxStaffLineChanges = 100
+
+// StaffLineChange is one line someone added, changed or removed.
+type StaffLineChange struct {
+	// Reason is the timeline event's reason, such as InvoiceLineAdded.
+	Reason string `json:"reason"`
+	// By is who did it.
+	By string `json:"by,omitempty"`
+	// Description and Amount are the line's, as it is now, or as it was
+	// when it was removed. Amount is after its discount.
+	Description string `json:"description"`
+	Amount      string `json:"amount,omitempty"`
+}
+
+// RecordStaffLineChanges notes on newDraft what by changed in its Staff
+// lines since oldDraft, for the timeline. changed is ChangedStaffLines'
+// answer. Lines that went and lines that came in one request are taken as
+// the same ones changed, in order. Call it once the lines have their
+// amounts.
+func RecordStaffLineChanges(oldDraft, newDraft *billingv1alpha1.InvoiceDraft, changed []int, by string) error {
+	var changes []StaffLineChange
+	removed := removedStaffLines(oldDraft, newDraft)
+	for n, i := range changed {
+		reason := billingv1alpha1.EventReasonInvoiceLineAdded
+		if n < len(removed) {
+			reason = billingv1alpha1.EventReasonInvoiceLineChanged
+		}
+		changes = append(changes, staffLineChange(reason, by, newDraft.Spec.Lines[i]))
+	}
+	for n := len(changed); n < len(removed); n++ {
+		changes = append(changes, staffLineChange(billingv1alpha1.EventReasonInvoiceLineRemoved, by, removed[n]))
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	waiting, err := StaffLineChanges(newDraft)
+	if err != nil {
+		return err
+	}
+	waiting = append(waiting, changes...)
+	if extra := len(waiting) - maxStaffLineChanges; extra > 0 {
+		waiting = waiting[extra:]
+	}
+	raw, err := json.Marshal(waiting)
+	if err != nil {
+		return err
+	}
+	if newDraft.Annotations == nil {
+		newDraft.Annotations = map[string]string{}
+	}
+	newDraft.Annotations[StaffLineChangesAnnotation] = string(raw)
+	return nil
+}
+
+// StaffLineChanges reads the changes waiting to be recorded on a draft.
+func StaffLineChanges(d *billingv1alpha1.InvoiceDraft) ([]StaffLineChange, error) {
+	raw := d.Annotations[StaffLineChangesAnnotation]
+	if raw == "" {
+		return nil, nil
+	}
+	var changes []StaffLineChange
+	if err := json.Unmarshal([]byte(raw), &changes); err != nil {
+		return nil, fmt.Errorf("reading annotation %s: %w", StaffLineChangesAnnotation, err)
+	}
+	return changes, nil
+}
+
+func staffLineChange(reason, by string, l billingv1alpha1.InvoiceLine) StaffLineChange {
+	c := StaffLineChange{Reason: reason, By: by, Description: l.Description, Amount: l.Amount}
+	amount, ok1 := new(big.Rat).SetString(l.Amount)
+	discount, ok2 := new(big.Rat).SetString(l.Discount)
+	if ok1 && ok2 {
+		c.Amount = amount.Sub(amount, discount).FloatString(2)
+	}
+	return c
+}
+
+// removedStaffLines is oldDraft's Staff lines that newDraft doesn't have.
+func removedStaffLines(oldDraft, newDraft *billingv1alpha1.InvoiceDraft) []billingv1alpha1.InvoiceLine {
+	if oldDraft == nil {
+		return nil
+	}
+	// The same comparison the other way round, on copies: it fills in who
+	// added the lines it matches.
+	before, after := oldDraft.DeepCopy(), newDraft.DeepCopy()
+	var out []billingv1alpha1.InvoiceLine
+	for _, i := range ChangedStaffLines(after, before) {
+		out = append(out, oldDraft.Spec.Lines[i])
+	}
+	return out
 }

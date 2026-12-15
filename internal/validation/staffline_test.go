@@ -4,6 +4,7 @@ package validation
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -297,6 +298,37 @@ func TestStaffLineDefaultPeriod(t *testing.T) {
 			}
 			if !got.Start.Equal(&tt.want.Start) || !got.End.Equal(&tt.want.End) {
 				t.Errorf("period = %s to %s, want %s to %s", got.Start, got.End, tt.want.Start, tt.want.End)
+			}
+		})
+	}
+}
+
+func TestRecordStaffLineChanges(t *testing.T) {
+	hands := remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Discount = "30.00" })
+	cable := remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Description, l.Amount = "Cable", "12.00" })
+	more := remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Quantity, l.Amount = "3", "450.00" })
+	service := draftLine(billingv1alpha1.InvoiceLineSourceService, "1000.00")
+	added, changed, removed := billingv1alpha1.EventReasonInvoiceLineAdded, billingv1alpha1.EventReasonInvoiceLineChanged, billingv1alpha1.EventReasonInvoiceLineRemoved
+	tests := []struct {
+		name     string
+		old, new *billingv1alpha1.InvoiceDraft
+		want     []StaffLineChange
+	}{
+		{name: "a new invoice", new: invoiceDraft("", hands), want: []StaffLineChange{{added, "sam", "Remote hands", "270.00"}}},
+		{name: "a line added", old: invoiceDraft("", service, hands), new: invoiceDraft("", service, hands, cable), want: []StaffLineChange{{added, "sam", "Cable", "12.00"}}},
+		{name: "one of two the same removed", old: invoiceDraft("", hands, hands), new: invoiceDraft("", hands), want: []StaffLineChange{{removed, "sam", "Remote hands", "270.00"}}},
+		{name: "a line changed", old: invoiceDraft("", hands, cable), new: invoiceDraft("", more, cable), want: []StaffLineChange{{changed, "sam", "Remote hands", "450.00"}}},
+		{name: "one changed and one removed", old: invoiceDraft("", hands, cable), new: invoiceDraft("", more), want: []StaffLineChange{{changed, "sam", "Remote hands", "450.00"}, {removed, "sam", "Cable", "12.00"}}},
+		{name: "billing's own lines", old: invoiceDraft("", service, hands), new: invoiceDraft("", hands)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := RecordStaffLineChanges(tt.old, tt.new, ChangedStaffLines(tt.old, tt.new), "sam"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := StaffLineChanges(tt.new)
+			if err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("changes = %+v (%v), want %+v", got, err, tt.want)
 			}
 		})
 	}

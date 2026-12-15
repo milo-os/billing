@@ -82,9 +82,13 @@ func (r *invoiceDraftWebhook) Default(ctx context.Context, draft *billingv1alpha
 			return errors.NewInternalError(fmt.Errorf("reading the invoice draft being changed: %w", err))
 		}
 	}
+	if err := r.keepLineChanges(ctx, req, old, draft); err != nil {
+		return err
+	}
 	changed := validation.ChangedStaffLines(old, draft)
 	if old != nil && len(changed) == 0 {
-		return nil
+		// Lines may still have been removed.
+		return r.recordLineChanges(req, old, draft, nil)
 	}
 
 	account := r.account(ctx, draft)
@@ -125,7 +129,49 @@ func (r *invoiceDraftWebhook) Default(ctx context.Context, draft *billingv1alpha
 	// Refused here rather than in validation: without an amount, the CRD's
 	// schema would refuse the line first, for the amount and not for why
 	// it couldn't be worked out.
-	return invalidInvoiceDraft(draft, errs)
+	if err := invalidInvoiceDraft(draft, errs); err != nil {
+		return err
+	}
+	if keepAddedBy {
+		// Billing moving charges: adding each is on the timeline already.
+		return nil
+	}
+	return r.recordLineChanges(req, old, draft, changed)
+}
+
+// keepLineChanges puts back the line changes waiting to be recorded on the
+// timeline, unless it's billing's controller taking them off as it records
+// them.
+func (r *invoiceDraftWebhook) keepLineChanges(ctx context.Context, req admission.Request, old, draft *billingv1alpha1.InvoiceDraft) error {
+	const key = validation.StaffLineChangesAnnotation
+	waiting := ""
+	if old != nil {
+		waiting = old.Annotations[key]
+	}
+	if draft.Annotations[key] == waiting {
+		return nil
+	}
+	if billing, err := r.canWriteBillingLines(ctx, req, draft); err != nil || billing {
+		return err
+	}
+	if waiting == "" {
+		delete(draft.Annotations, key)
+		return nil
+	}
+	if draft.Annotations == nil {
+		draft.Annotations = map[string]string{}
+	}
+	draft.Annotations[key] = waiting
+	return nil
+}
+
+// recordLineChanges notes what a request changed in the draft's Staff lines,
+// for billing's controller to record on the timeline.
+func (r *invoiceDraftWebhook) recordLineChanges(req admission.Request, old, draft *billingv1alpha1.InvoiceDraft, changed []int) error {
+	if err := validation.RecordStaffLineChanges(old, draft, changed, req.UserInfo.Username); err != nil {
+		return errors.NewInternalError(fmt.Errorf("noting the line changes for the timeline: %w", err))
+	}
+	return nil
 }
 
 // account reads the draft's billing account, or nil when it can't be read;
