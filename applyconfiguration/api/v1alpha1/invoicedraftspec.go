@@ -26,6 +26,11 @@ type InvoiceDraftSpecApplyConfiguration struct {
 	// change it to Now, for a separate invoice they're preparing; or Now, as
 	// soon as it passes its checks. Once it's Now it can't be changed back.
 	Send *apiv1alpha1.InvoiceDraftSend `json:"send,omitempty"`
+	// DaysUntilDue is how many days the customer has to pay a separate
+	// invoice, in place of the net days of the account's payment terms. Only
+	// for an account on payment terms, whose invoices are sent rather than
+	// charged to its payment method.
+	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
 	// Release sends a held draft anyway, once staff have looked at why it
 	// was held. Only staff set it.
 	Release *bool `json:"release,omitempty"`
@@ -63,6 +68,14 @@ func (b *InvoiceDraftSpecApplyConfiguration) WithDate(value v1.Time) *InvoiceDra
 // If called multiple times, the Send field is set to the value of the last call.
 func (b *InvoiceDraftSpecApplyConfiguration) WithSend(value apiv1alpha1.InvoiceDraftSend) *InvoiceDraftSpecApplyConfiguration {
 	b.Send = &value
+	return b
+}
+
+// WithDaysUntilDue sets the DaysUntilDue field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the DaysUntilDue field is set to the value of the last call.
+func (b *InvoiceDraftSpecApplyConfiguration) WithDaysUntilDue(value int32) *InvoiceDraftSpecApplyConfiguration {
+	b.DaysUntilDue = &value
 	return b
 }
 

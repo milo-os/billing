@@ -1661,6 +1661,11 @@ func (in *InvoiceDraftSpec) DeepCopyInto(out *InvoiceDraftSpec) {
 	*out = *in
 	out.BillingAccountRef = in.BillingAccountRef
 	in.Date.DeepCopyInto(&out.Date)
+	if in.DaysUntilDue != nil {
+		in, out := &in.DaysUntilDue, &out.DaysUntilDue
+		*out = new(int32)
+		**out = **in
+	}
 	if in.Lines != nil {
 		in, out := &in.Lines, &out.Lines
 		*out = make([]InvoiceLine, len(*in))
@@ -1993,6 +1998,11 @@ func (in *InvoiceSpec) DeepCopyInto(out *InvoiceSpec) {
 	*out = *in
 	out.BillingAccountRef = in.BillingAccountRef
 	in.Period.DeepCopyInto(&out.Period)
+	if in.DaysUntilDue != nil {
+		in, out := &in.DaysUntilDue, &out.DaysUntilDue
+		*out = new(int32)
+		**out = **in
+	}
 	if in.Lines != nil {
 		in, out := &in.Lines, &out.Lines
 		*out = make([]InvoiceLine, len(*in))

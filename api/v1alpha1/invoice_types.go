@@ -39,6 +39,7 @@ const InvoiceConditionReady = "Ready"
 // own system, or by billing, when it sends an InvoiceDraft. Never by a
 // consumer or the portal. Spec fields are immutable once set.
 //
+// +kubebuilder:validation:XValidation:rule="has(self.daysUntilDue) == has(oldSelf.daysUntilDue) && (!has(self.daysUntilDue) || self.daysUntilDue == oldSelf.daysUntilDue)",message="daysUntilDue is immutable"
 // +kubebuilder:validation:XValidation:rule="has(self.lines) == has(oldSelf.lines) && (!has(self.lines) || self.lines == oldSelf.lines)",message="lines are immutable"
 type InvoiceSpec struct {
 	// BillingAccountRef references the BillingAccount this invoice
@@ -54,6 +55,15 @@ type InvoiceSpec struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="period is immutable"
 	Period InvoicePeriod `json:"period"`
+
+	// DaysUntilDue, on an invoice billing built, is how many days the
+	// customer has to pay it, in place of the net days of the account's
+	// payment terms. Immutable once set.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=365
+	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
 
 	// Lines, on an invoice billing built, are what it bills: the lines of
 	// the InvoiceDraft it was sent from, without their staff notes or who

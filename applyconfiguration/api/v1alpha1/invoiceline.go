@@ -68,7 +68,8 @@ type InvoiceLineApplyConfiguration struct {
 	// stays on the draft and isn't copied to the customer's Invoice.
 	Note *string `json:"note,omitempty"`
 	// AddedBy is who added a Staff line, or last changed it. Billing sets
-	// it from the request. Like the note, it stays on the draft.
+	// it from the request, or from the Charge a line was moved from. Like
+	// the note, it stays on the draft.
 	AddedBy *string `json:"addedBy,omitempty"`
 }
 

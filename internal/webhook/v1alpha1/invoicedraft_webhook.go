@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"slices"
 	"time"
 
 	admissionv1 "k8s.io/api/admission/v1"
@@ -94,10 +96,23 @@ func (r *invoiceDraftWebhook) Default(ctx context.Context, draft *billingv1alpha
 			addOwnerReference(draft, "BillingAccount", account.Name, account.UID)
 		}
 	}
+	// A line billing moves from a Charge keeps who added the charge. Anyone
+	// else's says who's asking, whatever they sent.
+	keepAddedBy := false
+	if slices.ContainsFunc(changed, func(i int) bool {
+		by := draft.Spec.Lines[i].AddedBy
+		return by != "" && by != req.UserInfo.Username
+	}) {
+		if keepAddedBy, err = r.canWriteBillingLines(ctx, req, draft); err != nil {
+			return err
+		}
+	}
 	var errs field.ErrorList
 	for _, i := range changed {
 		line := &draft.Spec.Lines[i]
-		line.AddedBy = req.UserInfo.Username
+		if !keepAddedBy || line.AddedBy == "" {
+			line.AddedBy = req.UserInfo.Username
+		}
 		errs = append(errs, validation.CompleteStaffLine(line, validation.StaffLinePricing(ctx, r.reader, line), account, r.clock(),
 			field.NewPath("spec", "lines").Index(i))...)
 	}
@@ -134,6 +149,7 @@ func (r *invoiceDraftWebhook) ValidateCreate(ctx context.Context, obj *billingv1
 		var accountErrs field.ErrorList
 		account, accountErrs = validation.ValidateSeparateInvoice(ctx, r.reader, obj)
 		errs = append(errs, accountErrs...)
+		errs = append(errs, validation.ValidateInvoiceDraftDueDate(obj, account)...)
 	} else {
 		account = r.account(ctx, obj)
 	}
@@ -148,8 +164,14 @@ func (r *invoiceDraftWebhook) ValidateUpdate(ctx context.Context, oldObj, newObj
 		return nil, err
 	}
 	errs := validation.ValidateInvoiceDraftUpdate(oldObj, newObj, opts)
-	if len(validation.ChangedStaffLines(oldObj, newObj)) > 0 {
-		errs = append(errs, validation.ValidateStaffLines(ctx, r.reader, oldObj, newObj, r.account(ctx, newObj), r.clock())...)
+	staffLines := len(validation.ChangedStaffLines(oldObj, newObj)) > 0
+	dueDate := newObj.Spec.DaysUntilDue != nil && !reflect.DeepEqual(oldObj.Spec.DaysUntilDue, newObj.Spec.DaysUntilDue)
+	if staffLines || dueDate {
+		account := r.account(ctx, newObj)
+		errs = append(errs, validation.ValidateStaffLines(ctx, r.reader, oldObj, newObj, account, r.clock())...)
+		if dueDate {
+			errs = append(errs, validation.ValidateInvoiceDraftDueDate(newObj, account)...)
+		}
 	}
 	return nil, invalidInvoiceDraft(newObj, errs)
 }
@@ -181,14 +203,21 @@ func (r *invoiceDraftWebhook) options(ctx context.Context, oldObj, newObj *billi
 		invoiceDraftLog.Error(err, "failed to retrieve admission request; denying billing line writes")
 		return opts, nil
 	}
+	opts.CanWriteBillingLines, err = r.canWriteBillingLines(ctx, req, newObj)
+	return opts, err
+}
+
+// canWriteBillingLines asks IAM whether whoever made a request holds
+// invoicedrafts.writeBillingLines: billing's controller.
+func (r *invoiceDraftWebhook) canWriteBillingLines(ctx context.Context, req admission.Request, draft *billingv1alpha1.InvoiceDraft) (bool, error) {
 	sar := &authorizationv1.SubjectAccessReview{
 		Spec: authorizationv1.SubjectAccessReviewSpec{
 			ResourceAttributes: &authorizationv1.ResourceAttributes{
 				Verb:      validation.InvoiceDraftBillingLinesVerb,
 				Group:     billingv1alpha1.GroupVersion.Group,
 				Resource:  "invoicedrafts",
-				Namespace: newObj.Namespace,
-				Name:      newObj.Name,
+				Namespace: draft.Namespace,
+				Name:      draft.Name,
 			},
 			User:   req.UserInfo.Username,
 			Groups: req.UserInfo.Groups,
@@ -198,9 +227,8 @@ func (r *invoiceDraftWebhook) options(ctx context.Context, oldObj, newObj *billi
 	}
 	if err := r.Create(ctx, sar); err != nil {
 		invoiceDraftLog.Error(err, "failed to evaluate SubjectAccessReview for invoice draft billing lines",
-			"invoiceDraft", newObj.Name, "user", req.UserInfo.Username)
-		return opts, errors.NewInternalError(fmt.Errorf("couldn't verify permission to write billing lines: %w", err))
+			"invoiceDraft", draft.Name, "user", req.UserInfo.Username)
+		return false, errors.NewInternalError(fmt.Errorf("couldn't verify permission to write billing lines: %w", err))
 	}
-	opts.CanWriteBillingLines = sar.Status.Allowed
-	return opts, nil
+	return sar.Status.Allowed, nil
 }

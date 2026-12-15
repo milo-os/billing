@@ -406,6 +406,23 @@ away. It doesn't move the account's invoice date. Its period runs from the
 first to the last day its lines are for. Staff can discard it until they
 send it.
 
+A separate invoice for an account on payment terms can have its own due
+date, `spec.daysUntilDue`, which the `Invoice` carries to the invoicing
+provider.
+
+Until charges are removed, billing takes over the ones OpenMeter won't
+invoice. openmeter-provider marks a charge `InvoicedByBilling` when it would
+be invoiced after its account's switch date. Billing then makes it a staff
+line, with its note and who added it, and deletes the charge:
+
+- one due on the next invoice goes on the upcoming invoice;
+- one invoiced now goes on a separate invoice, with the rest of its invoice
+  group, which is sent straight away.
+
+The draft records which charges it took, so a move that's interrupted never
+bills one twice. A charge that can't be moved stays as it is, for staff to
+add by hand.
+
 That replaces `Charge` and `ChargeDraft`:
 
 | Today | After |
@@ -733,7 +750,8 @@ the switch date: **before it is OpenMeter's, from it is billing's.**
   OpenMeter billed after the switch date and annotate the entitlement
   `openmeter.miloapis.com/invoice-run-overlap-credited`. Staff release
   drafts already held with `spec.release`.
-- Charges still waiting become staff lines on the first draft.
+- A charge due by the switch date goes on OpenMeter's last invoice. Any due
+  after it become [staff lines](#one-time-fees-and-staff-lines).
 
 On the switch date the customer gets two invoices, once: OpenMeter's last,
 for the month before in arrears, and billing's first, for what's billed in
@@ -851,7 +869,8 @@ billing to one invoicing provider. Rejected.
   becomes the customer's `Invoice`, with `spec.lines`. A draft with no
   lines is `Skipped`.
 - 2026-12-15: Staff lines are filled in and worked out by billing, and
-  separate invoices are prepared as `Manual` and sent as `Now`.
+  separate invoices are prepared as `Manual` and sent as `Now`. Charges due
+  after an account's switch date become staff lines.
 - 2026-12-15: A Stripe invoice takes 250 lines: a draft with more is held.
 - 2026-12-15: Split at the switch date. OpenMeter's subscription ends on
   it and its last invoice bills what came before; billing bills from it.
