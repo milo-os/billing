@@ -50,7 +50,7 @@ type UsagePricer interface {
 }
 
 // InvoiceRunReconciler keeps each account's upcoming InvoiceDraft up to
-// date, and freezes it on its date. Sending a frozen draft comes next.
+// date, and freezes it on its date. InvoiceSendReconciler sends it.
 //
 // For each BillingEntitlement it:
 //  1. switches the account, once: its invoice day has to be the day
@@ -125,8 +125,8 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 
 	usageStart := be.Status.Offers[0].From.Time
-	if shadowStart := first.AddDate(0, -1, 0); shadowStart.After(usageStart) {
-		usageStart = shadowStart
+	if switchedFrom := first.AddDate(0, -1, 0); switchedFrom.After(usageStart) {
+		usageStart = switchedFrom
 	}
 	periods := invoicerun.UsagePeriods(date, usageStart)
 	usage, rates, complete, usageErr := r.priceUsage(ctx, types.NamespacedName{Namespace: be.Namespace, Name: account}, periods, be.Status.Offers, pricings)

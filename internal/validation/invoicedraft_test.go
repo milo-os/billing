@@ -146,6 +146,12 @@ func TestValidateInvoiceDraftUpdate(t *testing.T) {
 			wantErr: "can't change once it's Sent",
 		},
 		{
+			name:    "a skipped draft's lines",
+			old:     invoiceDraft(billingv1alpha1.InvoiceDraftPhaseSkipped),
+			new:     invoiceDraft(billingv1alpha1.InvoiceDraftPhaseSkipped, staff),
+			wantErr: "can't change once it's Skipped",
+		},
+		{
 			name: "releasing a held draft",
 			old:  invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service),
 			new: func() *billingv1alpha1.InvoiceDraft {

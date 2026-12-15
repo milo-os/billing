@@ -8,7 +8,7 @@ import (
 
 // InvoiceDraftPhase is where an invoice draft is on its way to being sent.
 //
-// +kubebuilder:validation:Enum=Draft;Frozen;Held;Sent
+// +kubebuilder:validation:Enum=Draft;Frozen;Held;Sent;Skipped
 type InvoiceDraftPhase string
 
 const (
@@ -24,6 +24,9 @@ const (
 	// InvoiceDraftPhaseSent has been sent: billing created the customer's
 	// Invoice from it, named in status.invoiceRef.
 	InvoiceDraftPhaseSent InvoiceDraftPhase = "Sent"
+	// InvoiceDraftPhaseSkipped had no lines when it was frozen, so no
+	// Invoice was made from it.
+	InvoiceDraftPhaseSkipped InvoiceDraftPhase = "Skipped"
 )
 
 // InvoiceDraftSend is when an invoice draft is sent.
@@ -221,7 +224,7 @@ type LocalInvoiceReference struct {
 
 // InvoiceDraftStatus is where a draft is.
 type InvoiceDraftStatus struct {
-	// Phase is Draft, Frozen, Held or Sent.
+	// Phase is Draft, Frozen, Held, Sent or Skipped.
 	//
 	// +kubebuilder:validation:Optional
 	Phase InvoiceDraftPhase `json:"phase,omitempty"`

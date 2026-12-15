@@ -317,12 +317,13 @@ spec:
                 format: int64
                 type: integer
               phase:
-                description: Phase is Draft, Frozen, Held or Sent.
+                description: Phase is Draft, Frozen, Held, Sent or Skipped.
                 enum:
                 - Draft
                 - Frozen
                 - Held
                 - Sent
+                - Skipped
                 type: string
               total:
                 description: Total is the sum of the lines after their discounts,

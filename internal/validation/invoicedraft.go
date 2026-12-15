@@ -79,13 +79,13 @@ func ValidateInvoiceDraftUpdate(oldDraft, newDraft *billingv1alpha1.InvoiceDraft
 	lines := field.NewPath("spec", "lines")
 
 	switch oldDraft.Status.Phase {
-	case billingv1alpha1.InvoiceDraftPhaseFrozen, billingv1alpha1.InvoiceDraftPhaseHeld, billingv1alpha1.InvoiceDraftPhaseSent:
+	case "", billingv1alpha1.InvoiceDraftPhaseDraft:
+		errs = append(errs, validateInvoiceDraftLines(oldDraft, newDraft, opts)...)
+	default:
 		if !apiequality.Semantic.DeepEqual(oldDraft.Spec.Lines, newDraft.Spec.Lines) {
 			errs = append(errs, field.Forbidden(lines,
 				"a draft's lines can't change once it's "+string(oldDraft.Status.Phase)))
 		}
-	default:
-		errs = append(errs, validateInvoiceDraftLines(oldDraft, newDraft, opts)...)
 	}
 
 	if newDraft.Spec.Release && !oldDraft.Spec.Release && oldDraft.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld {
