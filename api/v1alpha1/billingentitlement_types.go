@@ -21,6 +21,15 @@ const BillingEntitlementConditionOfferAssigned = "OfferAssigned"
 // switch date. Billing sets it once, when it switches the account.
 const BillingEntitlementInvoiceRunSwitchDateAnnotation = "billing.miloapis.com/invoice-run-switch-date"
 
+// BillingEntitlementInvoiceRunPeriodAnchorAnnotation records the date, as
+// YYYY-MM-DD, that OpenMeter counted the periods of the account's
+// recurring fees from: the start of a contract that bills on the day it
+// starts, else the account's billing day in January 2025. Fees OpenMeter
+// was billing keep those periods. Billing sets it once, with the switch
+// date, so a contract or payment terms that change later don't move fees
+// already running.
+const BillingEntitlementInvoiceRunPeriodAnchorAnnotation = "billing.miloapis.com/invoice-run-period-anchor"
+
 // BillingEntitlementConditionInvoiceRun is True once billing builds the
 // account's invoices, and False with the reason when it can't switch it.
 const BillingEntitlementConditionInvoiceRun = "InvoiceRun"

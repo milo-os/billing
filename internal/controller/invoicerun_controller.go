@@ -129,7 +129,11 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	services, err := invoicerun.ServicesFromOffers(offers)
+	anchor, retry, err := r.periodAnchor(ctx, &be)
+	if err != nil || retry > 0 {
+		return ctrl.Result{RequeueAfter: retry}, err
+	}
+	services, err := invoicerun.ServicesFromOffers(offers, invoicerun.OpenMeterPeriods{Anchor: anchor, SwitchDate: first})
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("building the account's services: %w", err)
 	}
@@ -337,7 +341,8 @@ func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1a
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	services, err := invoicerun.ServicesFromOffers(offers)
+	anchor := openMeterPeriodAnchor(contract, &account)
+	services, err := invoicerun.ServicesFromOffers(offers, invoicerun.OpenMeterPeriods{Anchor: anchor})
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("building the account's services: %w", err)
 	}
@@ -387,6 +392,7 @@ func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1a
 		be.Annotations = map[string]string{}
 	}
 	be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation] = switchDate.Format(time.DateOnly)
+	be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunPeriodAnchorAnnotation] = anchor.Format(time.DateOnly)
 	// Optimistically: if the Offer changed since this read, the switch is
 	// worked out again rather than freezing openmeter-provider on terms it
 	// hasn't applied.
@@ -414,6 +420,49 @@ func openMeterBillingDay(contract *billingv1alpha1.BillingContract, account *bil
 		return day
 	}
 	return int32(contract.StartsAt.UTC().Day())
+}
+
+// openMeterPeriodAnchor is the date OpenMeter counts the periods of the
+// account's recurring fees from, as openmeter-provider sets it: the start
+// of a contract that bills on the day it starts, else the billing day in
+// January 2025.
+func openMeterPeriodAnchor(contract *billingv1alpha1.BillingContract, account *billingv1alpha1.BillingAccount) time.Time {
+	if contract != nil {
+		if _, set := validation.ContractSetBillingDay(contract, validation.AccountInvoiceDay(account)); !set {
+			return contract.StartsAt.UTC().Truncate(24 * time.Hour)
+		}
+	}
+	return time.Date(2025, time.January, int(openMeterBillingDay(contract, account)), 0, 0, 0, 0, time.UTC)
+}
+
+// periodAnchor is the date OpenMeter counted a switched account's fees
+// from. An account switched before billing recorded it gets it now, while
+// its contract can't have changed yet. retry is set when that has to be
+// tried again.
+func (r *InvoiceRunReconciler) periodAnchor(ctx context.Context, be *billingv1alpha1.BillingEntitlement) (anchor time.Time, retry time.Duration, err error) {
+	if v, recorded := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunPeriodAnchorAnnotation]; recorded {
+		if anchor, err = time.Parse(time.DateOnly, v); err != nil {
+			return time.Time{}, 0, fmt.Errorf("reading the date the account's fees are counted from %q: %w", v, err)
+		}
+		return anchor, 0, nil
+	}
+	var account billingv1alpha1.BillingAccount
+	if err := r.client.Get(ctx, types.NamespacedName{Namespace: be.Namespace, Name: be.Spec.BillingAccountRef.Name}, &account); err != nil {
+		if apierrors.IsNotFound(err) {
+			return time.Time{}, switchRetry, nil
+		}
+		return time.Time{}, 0, fmt.Errorf("reading the billing account: %w", err)
+	}
+	anchor = openMeterPeriodAnchor(be.Spec.Contract, &account)
+	base := be.DeepCopy()
+	be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunPeriodAnchorAnnotation] = anchor.Format(time.DateOnly)
+	if err := r.client.Patch(ctx, be, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})); err != nil {
+		if apierrors.IsConflict(err) {
+			return time.Time{}, time.Second, nil
+		}
+		return time.Time{}, 0, fmt.Errorf("recording the date the account's fees are counted from: %w", err)
+	}
+	return anchor, 0, nil
 }
 
 // notSwitched records why an account isn't switched, and looks again
