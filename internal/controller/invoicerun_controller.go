@@ -55,7 +55,7 @@ type UsagePricer interface {
 // For each BillingEntitlement it:
 //  1. switches the account, once: its invoice day has to be the day
 //     OpenMeter bills it on, and its switch date, the first invoice date
-//     from then, is recorded on the entitlement;
+//     from then, and when it switched are recorded on the entitlement;
 //  2. works out the next invoice date: a month after the last frozen
 //     draft's, or the switch date before any;
 //  3. builds the lines due on it with internal/invoicerun, from the
@@ -124,9 +124,17 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		return ctrl.Result{}, fmt.Errorf("building the account's services: %w", err)
 	}
 
+	// OpenMeter's last invoice, on the switch date, bills the usage
+	// before it.
 	usageStart := be.Status.Offers[0].From.Time
-	if switchedFrom := first.AddDate(0, -1, 0); switchedFrom.After(usageStart) {
-		usageStart = switchedFrom
+	if first.After(usageStart) {
+		usageStart = first
+	}
+	var switchedAt time.Time
+	if at := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchedAtAnnotation]; at != "" {
+		if switchedAt, err = time.Parse(time.RFC3339, at); err != nil {
+			return ctrl.Result{}, fmt.Errorf("reading when the account switched %q: %w", at, err)
+		}
 	}
 	periods := invoicerun.UsagePeriods(date, usageStart)
 	usage, rates, complete, usageErr := r.priceUsage(ctx, types.NamespacedName{Namespace: be.Namespace, Name: account}, periods, be.Status.Offers, pricings)
@@ -138,6 +146,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		Usage:        usage,
 		Billed:       billedLines(drafts, date),
 		BilledBefore: first,
+		SwitchedAt:   switchedAt,
 	})
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("working out the invoice for %s: %w", date.Format(time.DateOnly), err)
@@ -166,7 +175,9 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 	if !now.Before(date) {
 		switch {
-		case usageErr == nil && !complete.Before(date):
+		// With no usage period on it, such as the first invoice after the
+		// switch, there's no usage to wait for.
+		case usageErr == nil && (len(periods) == 0 || !complete.Before(date)):
 			status.Phase = billingv1alpha1.InvoiceDraftPhaseFrozen
 			result = ctrl.Result{RequeueAfter: time.Second}
 		case now.After(date.Add(r.usageWait())):
@@ -216,11 +227,13 @@ func nextInvoiceDate(drafts []billingv1alpha1.InvoiceDraft, switchDate time.Time
 }
 
 // switchAccount moves an account onto invoices billing builds, from the
-// first invoice date after today, its switch date. Its invoice day has to
-// be the day OpenMeter bills it on, so billing's first invoice lands one
-// cycle after OpenMeter's last and nothing is billed twice or missed: it's
-// set from that day when unset, and an account whose days differ, or
-// whose billing day isn't the 1st to the 28th, isn't switched.
+// first invoice date after today, its switch date, and records when it
+// switched. openmeter-provider ends OpenMeter's subscription on the switch
+// date, so OpenMeter's last invoice, that day, bills what was used before
+// it, and billing's first, the same day, bills from it on. The invoice day
+// has to be the day OpenMeter bills it on, so their periods meet: it's set
+// from that day when unset, and an account whose days differ, or whose
+// billing day isn't the 1st to the 28th, isn't switched.
 func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1alpha1.BillingEntitlement, now time.Time) (ctrl.Result, error) {
 	var account billingv1alpha1.BillingAccount
 	if err := r.client.Get(ctx, types.NamespacedName{Namespace: be.Namespace, Name: be.Spec.BillingAccountRef.Name}, &account); err != nil {
@@ -261,6 +274,7 @@ func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1a
 		be.Annotations = map[string]string{}
 	}
 	be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation] = switchDate.Format(time.DateOnly)
+	be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchedAtAnnotation] = now.UTC().Format(time.RFC3339)
 	if err := r.client.Patch(ctx, be, client.MergeFrom(base)); err != nil {
 		return ctrl.Result{}, fmt.Errorf("recording the switch date: %w", err)
 	}

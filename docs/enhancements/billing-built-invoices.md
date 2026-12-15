@@ -645,9 +645,8 @@ Events, following the [billing activity](billing-activity.md) contract:
 2. **The run, and sending what it builds,** behind `invoiceRun` in billing's
    configuration, off by default.
 3. **Staging switches**, by configuration. For a switched account,
-   openmeter-provider stops writing its OpenMeter invoices to Stripe and
-   removes its subscription, and billing takes over from the account's
-   [switch date](#switching-an-account). Charges still waiting become staff
+   openmeter-provider ends its subscription on the account's [switch
+   date](#switching-an-account), and billing takes over from it. Charges still waiting become staff
    lines on the account's upcoming invoice. The staff portal adds lines to
    invoices instead of making charges.
 4. **Two or three staging cycles** checked against invoices worked out by
@@ -665,24 +664,35 @@ step 5.
 The never-twice rule subtracts what's already been billed. Rather than copy
 OpenMeter's past invoices in as lines, billing takes over from a **switch
 date**: the first invoice date after the day it switches, recorded on the
-`BillingEntitlement`. On the billing day itself, OpenMeter may already have
-invoiced, so it starts from the next one.
+`BillingEntitlement` with when it switched. On the billing day itself,
+OpenMeter may already have invoiced, so it starts from the next one.
+
+openmeter-provider ends the account's OpenMeter subscription on the switch
+date, and leaves it as it is until then. Ending a subscription always
+leaves OpenMeter one last invoice, for what was used up to the end, and
+nothing OpenMeter billed in advance is credited. So the account is split at
+the switch date: **before it is OpenMeter's, from it is billing's.**
 
 - The account's invoice day is the day OpenMeter bills it on: its
   contract's billing day once the contract has started, or its invoice day.
-  So billing's first invoice lands one cycle after OpenMeter's last. An
-  account whose invoice day differs, whose billing day is the 29th to the
-  31st, or whose contract hasn't started yet, isn't switched until that's
-  fixed; the entitlement's `InvoiceRun` condition says why.
-- A service period due on an invoice before the switch date was billed by
-  OpenMeter, and billing doesn't bill it again. One due on the switch date
-  or after is billing's.
-- Usage is billing's from the start of the usage period that ends on the
-  switch date.
+  So billing's periods start where OpenMeter's end. An account whose
+  invoice day differs, whose billing day is the 29th to the 31st, or whose
+  contract hasn't started yet, isn't switched until that's fixed; the
+  entitlement's `InvoiceRun` condition says why.
+- A service period that starts before the switch date was billed by
+  OpenMeter: in advance, or in arrears on its last invoice. Billing doesn't
+  bill it again. One that starts on the switch date or after is billing's.
+- A service added after the account switched never reached OpenMeter,
+  whose subscription had stopped changing, so billing bills all of it,
+  including days before the switch date.
+- Usage is billing's from the switch date. OpenMeter's last invoice bills
+  the usage before it.
 - Charges still waiting become staff lines on the first draft.
 
-So the first invoice billing builds picks up exactly where OpenMeter's last
-one left off.
+On the switch date the customer gets two invoices, once: OpenMeter's last,
+for the month before in arrears, and billing's first, for what's billed in
+advance from the switch date. Usage from the switch date is on billing's
+second invoice.
 
 ## Testing
 
@@ -696,8 +706,8 @@ one left off.
   its own dates; a change of quantity or amount taking effect from the next
   renewal, in advance and in arrears; each run twice.
 - **Switching:** an account switched mid-period. The first invoice bills
-  nothing due on an invoice before the switch date, and everything due
-  from it.
+  no period that starts before the switch date and no usage, unless its
+  service was added after the account switched.
 - **Child services:** overage bills once, on the master's period, and the
   same meter never appears in the account's usage lines.
 - **Ending before an invoiced period starts:** the whole period comes back
@@ -795,5 +805,8 @@ billing to one invoicing provider. Rejected.
   becomes the customer's `Invoice`, with `spec.lines`. A draft with no
   lines is `Skipped`.
 - 2026-12-15: A Stripe invoice takes 250 lines: a draft with more is held.
+- 2026-12-15: Split at the switch date. OpenMeter's subscription ends on
+  it and its last invoice bills what came before. Billing bills from it,
+  plus any service added after the account switched.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953
