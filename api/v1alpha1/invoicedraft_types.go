@@ -98,6 +98,16 @@ type InvoiceDraftSpec struct {
 	// +kubebuilder:default=OnDate
 	Send InvoiceDraftSend `json:"send,omitempty"`
 
+	// DaysUntilDue is how many days the customer has to pay a separate
+	// invoice, in place of the net days of the account's payment terms. Only
+	// for an account on payment terms, whose invoices are sent rather than
+	// charged to its payment method.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=365
+	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
+
 	// Release sends a held draft anyway, once staff have looked at why it
 	// was held. Only staff set it.
 	//
@@ -235,7 +245,8 @@ type InvoiceLine struct {
 	Note string `json:"note,omitempty"`
 
 	// AddedBy is who added a Staff line, or last changed it. Billing sets
-	// it from the request. Like the note, it stays on the draft.
+	// it from the request, or from the Charge a line was moved from. Like
+	// the note, it stays on the draft.
 	//
 	// +kubebuilder:validation:Optional
 	AddedBy string `json:"addedBy,omitempty"`

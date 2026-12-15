@@ -80,11 +80,19 @@ rules:
   - billingarrangementdeclines
   - billingarrangements
   - chargedrafts
-  - charges
   - paymentmethodclasses
   - pricelists
   - servicepricings
   verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - billing.miloapis.com
+  resources:
+  - charges
+  verbs:
+  - delete
   - get
   - list
   - watch

@@ -82,6 +82,16 @@ spec:
                   which is filled in when it's left out.
                 format: date-time
                 type: string
+              daysUntilDue:
+                description: |-
+                  DaysUntilDue is how many days the customer has to pay a separate
+                  invoice, in place of the net days of the account's payment terms. Only
+                  for an account on payment terms, whose invoices are sent rather than
+                  charged to its payment method.
+                format: int32
+                maximum: 365
+                minimum: 1
+                type: integer
               lines:
                 description: |-
                   Lines are the invoice's lines. Billing rebuilds the lines it writes
@@ -102,7 +112,8 @@ spec:
                     addedBy:
                       description: |-
                         AddedBy is who added a Staff line, or last changed it. Billing sets
-                        it from the request. Like the note, it stays on the draft.
+                        it from the request, or from the Charge a line was moved from. Like
+                        the note, it stays on the draft.
                       type: string
                     amount:
                       description: |-

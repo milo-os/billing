@@ -256,3 +256,13 @@ func TestValidateInvoiceDraftDelete(t *testing.T) {
 	// Its account is gone, so it goes too.
 	assertErr(t, ValidateInvoiceDraftDelete(context.Background(), staffLineReader(t), draft(billingv1alpha1.InvoiceDraftPhaseSent)), "")
 }
+
+func TestValidateInvoiceDraftDueDate(t *testing.T) {
+	card, terms := staffLineAccount(), staffLineAccount()
+	terms.Status.PaymentArrangement = &billingv1alpha1.BillingAccountPaymentArrangement{Type: billingv1alpha1.BillingArrangementTypeInvoice}
+	draft := draftDueIn(45, separate(billingv1alpha1.InvoiceDraftSendManual))
+	assertErr(t, ValidateInvoiceDraftDueDate(draft, terms), "")
+	assertErr(t, ValidateInvoiceDraftDueDate(draft, card), "isn't on payment terms")
+	draft.Spec.DaysUntilDue = nil
+	assertErr(t, ValidateInvoiceDraftDueDate(draft, card), "")
+}

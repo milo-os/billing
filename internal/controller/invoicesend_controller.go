@@ -200,6 +200,7 @@ func invoiceFromDraft(d *billingv1alpha1.InvoiceDraft, account *billingv1alpha1.
 		Spec: billingv1alpha1.InvoiceSpec{
 			BillingAccountRef: d.Spec.BillingAccountRef,
 			Period:            invoicePeriod(d),
+			DaysUntilDue:      d.Spec.DaysUntilDue,
 			Lines:             lines,
 		},
 	}

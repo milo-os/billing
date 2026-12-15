@@ -86,6 +86,10 @@ func ValidateInvoiceDraftCreate(d *billingv1alpha1.InvoiceDraft, opts InvoiceDra
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "release"), "only a held draft can be released"))
 	}
 	if !IsSeparateInvoice(d) {
+		if d.Spec.DaysUntilDue != nil {
+			errs = append(errs, field.Forbidden(field.NewPath("spec", "daysUntilDue"),
+				"the upcoming invoice is due by the account's payment terms; only a separate invoice has its own due date"))
+		}
 		if !opts.CanWriteBillingLines {
 			errs = append(errs, field.Forbidden(field.NewPath("spec", "send"),
 				"only billing makes an account's upcoming invoice, sent on its date; a separate invoice is Manual, until it's ready to send, or Now"))
@@ -137,6 +141,11 @@ func ValidateInvoiceDraftUpdate(oldDraft, newDraft *billingv1alpha1.InvoiceDraft
 			errs = append(errs, field.Forbidden(lines,
 				"a draft's lines can't change once it's "+string(oldDraft.Status.Phase)))
 		}
+	}
+
+	if !equalDays(oldDraft.Spec.DaysUntilDue, newDraft.Spec.DaysUntilDue) && oldDraft.Spec.Send != billingv1alpha1.InvoiceDraftSendManual {
+		errs = append(errs, field.Forbidden(field.NewPath("spec", "daysUntilDue"),
+			"only a separate invoice that hasn't been sent can have its due date changed"))
 	}
 
 	if from, to := invoiceDraftSend(oldDraft), invoiceDraftSend(newDraft); from != to &&
@@ -191,6 +200,17 @@ func ValidateSeparateInvoice(ctx context.Context, c client.Reader, d *billingv1a
 		}
 	}
 	return account, errs
+}
+
+// ValidateInvoiceDraftDueDate checks a separate invoice's own due date: only
+// for an account on payment terms. One that pays by card is charged straight
+// away, so its invoices have no due date to change.
+func ValidateInvoiceDraftDueDate(d *billingv1alpha1.InvoiceDraft, account *billingv1alpha1.BillingAccount) field.ErrorList {
+	if d.Spec.DaysUntilDue == nil || account == nil || accountSentInvoices(account) {
+		return nil
+	}
+	return field.ErrorList{field.Invalid(field.NewPath("spec", "daysUntilDue"), *d.Spec.DaysUntilDue, fmt.Sprintf(
+		"billing account %q isn't on payment terms, so its invoices are charged to its payment method straight away and have no due date", account.Name))}
 }
 
 // ValidateInvoiceDraftDelete refuses to delete a draft once it's frozen:

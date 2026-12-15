@@ -19,6 +19,10 @@ type InvoiceSpecApplyConfiguration struct {
 	BillingAccountRef *BillingAccountRefApplyConfiguration `json:"billingAccountRef,omitempty"`
 	// Period is the billing period this invoice covers. Immutable once set.
 	Period *InvoicePeriodApplyConfiguration `json:"period,omitempty"`
+	// DaysUntilDue, on an invoice billing built, is how many days the
+	// customer has to pay it, in place of the net days of the account's
+	// payment terms. Immutable once set.
+	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
 	// Lines, on an invoice billing built, are what it bills: the lines of
 	// the InvoiceDraft it was sent from, without their staff notes or who
 	// added them. The
@@ -47,6 +51,14 @@ func (b *InvoiceSpecApplyConfiguration) WithBillingAccountRef(value *BillingAcco
 // If called multiple times, the Period field is set to the value of the last call.
 func (b *InvoiceSpecApplyConfiguration) WithPeriod(value *InvoicePeriodApplyConfiguration) *InvoiceSpecApplyConfiguration {
 	b.Period = value
+	return b
+}
+
+// WithDaysUntilDue sets the DaysUntilDue field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the DaysUntilDue field is set to the value of the last call.
+func (b *InvoiceSpecApplyConfiguration) WithDaysUntilDue(value int32) *InvoiceSpecApplyConfiguration {
+	b.DaysUntilDue = &value
 	return b
 }
 

@@ -84,6 +84,19 @@ func TestInvoiceDraftWebhook_BillingLines(t *testing.T) {
 	if sars != before {
 		t.Error("asked IAM about an update that doesn't touch billing's lines")
 	}
+
+	// A line billing moves from a charge keeps who added it. Staff can't
+	// say it was someone else.
+	for user, want := range map[string]string{controller: "sam@example.com", "staff@example.com": "staff@example.com"} {
+		moved := draft(staff)
+		moved.Spec.Lines[0].Quantity, moved.Spec.Lines[0].UnitAmount, moved.Spec.Lines[0].AddedBy = "1", "150.00", "sam@example.com"
+		if err := w.Default(as(user), moved); err != nil {
+			t.Fatal(err)
+		}
+		if got := moved.Spec.Lines[0].AddedBy; got != want {
+			t.Errorf("a line %s adds for sam was added by %s, want %s", user, got, want)
+		}
+	}
 	if _, err := w.ValidateCreate(as(controller), draft()); err != nil {
 		t.Errorf("billing making an upcoming invoice with nothing on it yet: %v", err)
 	}
@@ -110,7 +123,18 @@ func TestInvoiceDraftWebhook_StaffLines(t *testing.T) {
 			ChargeType: billingv1alpha1.ChargeTypeOneTime, DisplayName: "Cross connect install", Amount: "300", SKU: "XC-INSTALL",
 		},
 	}
-	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(account, install).Build()
+	if err := authorizationv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	// No one here is billing's controller.
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(account, install).WithInterceptorFuncs(interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if _, ok := obj.(*authorizationv1.SubjectAccessReview); ok {
+				return nil
+			}
+			return c.Create(ctx, obj, opts...)
+		},
+	}).Build()
 	now := time.Date(2027, time.January, 20, 15, 0, 0, 0, time.UTC)
 	w := &invoiceDraftWebhook{Client: cl, reader: cl, sends: true, now: func() time.Time { return now }}
 	request := func(op admissionv1.Operation, user string, old *billingv1alpha1.InvoiceDraft) context.Context {

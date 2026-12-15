@@ -92,6 +92,15 @@ spec:
                 x-kubernetes-validations:
                 - message: billingAccountRef is immutable
                   rule: self == oldSelf
+              daysUntilDue:
+                description: |-
+                  DaysUntilDue, on an invoice billing built, is how many days the
+                  customer has to pay it, in place of the net days of the account's
+                  payment terms. Immutable once set.
+                format: int32
+                maximum: 365
+                minimum: 1
+                type: integer
               lines:
                 description: |-
                   Lines, on an invoice billing built, are what it bills: the lines of
@@ -114,7 +123,8 @@ spec:
                     addedBy:
                       description: |-
                         AddedBy is who added a Staff line, or last changed it. Billing sets
-                        it from the request. Like the note, it stays on the draft.
+                        it from the request, or from the Charge a line was moved from. Like
+                        the note, it stays on the draft.
                       type: string
                     amount:
                       description: |-
@@ -267,6 +277,9 @@ spec:
             - period
             type: object
             x-kubernetes-validations:
+            - message: daysUntilDue is immutable
+              rule: has(self.daysUntilDue) == has(oldSelf.daysUntilDue) && (!has(self.daysUntilDue)
+                || self.daysUntilDue == oldSelf.daysUntilDue)
             - message: lines are immutable
               rule: has(self.lines) == has(oldSelf.lines) && (!has(self.lines) ||
                 self.lines == oldSelf.lines)
