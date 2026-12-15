@@ -187,11 +187,6 @@ type Input struct {
 	// that starts before it, in advance or on its last invoice, on the
 	// switch date, so those aren't billed again.
 	BilledBefore time.Time
-	// SwitchedAt is when the account switched. OpenMeter's subscription
-	// stopped changing then, so a service added after it was never billed
-	// by OpenMeter, whenever its periods start. Unset, every service is
-	// taken to be OpenMeter's before BilledBefore.
-	SwitchedAt time.Time
 }
 
 // NextInvoiceDate is the invoice date after date.
@@ -232,7 +227,7 @@ func Lines(in Input) ([]Line, error) {
 				}
 			}
 		}
-		got, err := serviceLines(svc, date, in.InvoiceDay, billed, others, in.BilledBefore, in.SwitchedAt)
+		got, err := serviceLines(svc, date, in.InvoiceDay, billed, others, in.BilledBefore)
 		if err != nil {
 			return nil, fmt.Errorf("service %s: %w", svc.Key, err)
 		}

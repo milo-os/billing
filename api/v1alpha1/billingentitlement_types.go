@@ -12,19 +12,13 @@ const BillingEntitlementConditionOfferAssigned = "OfferAssigned"
 
 // BillingEntitlementInvoiceRunSwitchDateAnnotation records the account's
 // switch date, as YYYY-MM-DD: the first invoice date billing builds for
-// it. OpenMeter's subscription ends on it, and its last invoice, that day,
-// bills what was used before it. Billing bills from it on: usage from the
-// switch date, and every service period that starts on or after it, or
-// that belongs to a service added after the account switched. Billing sets
-// it once, when it switches the account.
+// it, a billing day no service's period runs across. OpenMeter's
+// subscription ends on it, and its last invoice, that day, bills what was
+// used before it. Billing bills from it on: usage from the switch date, and
+// every service period that starts on or after it. The account's Offer and
+// contract can't change between switching and the switch date. Billing
+// sets it once, when it switches the account.
 const BillingEntitlementInvoiceRunSwitchDateAnnotation = "billing.miloapis.com/invoice-run-switch-date"
-
-// BillingEntitlementInvoiceRunSwitchedAtAnnotation records when billing
-// switched the account, as RFC 3339. From then on openmeter-provider
-// leaves its subscription as it is until it ends on the switch date, so a
-// service added after it is billed by billing in full. Billing sets it
-// with the switch date.
-const BillingEntitlementInvoiceRunSwitchedAtAnnotation = "billing.miloapis.com/invoice-run-switched-at"
 
 // BillingEntitlementConditionInvoiceRun is True once billing builds the
 // account's invoices, and False with the reason when it can't switch it.

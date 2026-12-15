@@ -130,12 +130,6 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if first.After(usageStart) {
 		usageStart = first
 	}
-	var switchedAt time.Time
-	if at := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchedAtAnnotation]; at != "" {
-		if switchedAt, err = time.Parse(time.RFC3339, at); err != nil {
-			return ctrl.Result{}, fmt.Errorf("reading when the account switched %q: %w", at, err)
-		}
-	}
 	periods := invoicerun.UsagePeriods(date, usageStart)
 	usage, rates, complete, usageErr := r.priceUsage(ctx, types.NamespacedName{Namespace: be.Namespace, Name: account}, periods, be.Status.Offers, pricings)
 
@@ -146,7 +140,6 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		Usage:        usage,
 		Billed:       billedLines(drafts, date),
 		BilledBefore: first,
-		SwitchedAt:   switchedAt,
 	})
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("working out the invoice for %s: %w", date.Format(time.DateOnly), err)
@@ -176,17 +169,23 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if !now.Before(date) {
 		switch {
 		// With no usage period on it, such as the first invoice after the
-		// switch, there's no usage to wait for.
-		case usageErr == nil && (len(periods) == 0 || !complete.Before(date)):
+		// switch, there's no usage to wait for. The first also waits for
+		// OpenMeter's subscription to end on the switch date, or OpenMeter
+		// would bill the month ahead as well.
+		case usageErr == nil && (len(periods) == 0 || !complete.Before(date)) && (!date.Equal(first) || openMeterStops(&be)):
 			status.Phase = billingv1alpha1.InvoiceDraftPhaseFrozen
 			result = ctrl.Result{RequeueAfter: time.Second}
 		case now.After(date.Add(r.usageWait())):
 			status.Phase = billingv1alpha1.InvoiceDraftPhaseHeld
-			msg := fmt.Sprintf("usage is complete through %s, not the invoice date", complete.Format(time.RFC3339))
-			if usageErr != nil {
+			check, msg := "MissingDays", fmt.Sprintf("usage is complete through %s, not the invoice date", complete.Format(time.RFC3339))
+			switch {
+			case usageErr != nil:
 				msg = "usage couldn't be priced: " + usageErr.Error()
+			case len(periods) == 0 || !complete.Before(date):
+				check, msg = InvoiceDraftHoldOpenMeterNotStopped,
+					"openmeter-provider hasn't reported that the account's OpenMeter subscription ends on the switch date, so OpenMeter may invoice it too"
 			}
-			status.Holds = []billingv1alpha1.InvoiceDraftHold{{Check: "MissingDays", Message: msg}}
+			status.Holds = []billingv1alpha1.InvoiceDraftHold{{Check: check, Message: msg}}
 			result = ctrl.Result{}
 		}
 	}
@@ -200,6 +199,42 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	logger.Info("built the upcoming invoice", "invoiceDraft", draft.Name, "phase", status.Phase,
 		"lines", len(draft.Spec.Lines), "total", status.Total)
 	return result, nil
+}
+
+const (
+	// maxSwitchMonths is how far ahead an account's switch date is looked
+	// for: far enough for every service billed annually to renew.
+	maxSwitchMonths = 12
+	// switchRetry is how soon an account that can't switch yet is tried
+	// again.
+	switchRetry = 10 * time.Minute
+
+	// InvoiceDraftHoldOpenMeterNotStopped holds the first draft after the
+	// switch when openmeter-provider hasn't reported that OpenMeter's
+	// subscription ends on the switch date.
+	InvoiceDraftHoldOpenMeterNotStopped = "OpenMeterNotStopped"
+
+	// openMeterSubscriptionSynced is openmeter-provider's condition on a
+	// BillingEntitlement, and the reasons billing reads from it.
+	openMeterSubscriptionSynced      = "OpenMeterSubscriptionSynced"
+	openMeterReasonSynced            = "Synced"
+	openMeterReasonSwitchScheduled   = "InvoiceRunSwitchScheduled"
+	openMeterReasonInvoicedByBilling = "InvoicedByBilling"
+)
+
+// openMeterInSync reports whether openmeter-provider says the account's
+// OpenMeter subscription is in step with its current Offer.
+func openMeterInSync(be *billingv1alpha1.BillingEntitlement) bool {
+	c := apimeta.FindStatusCondition(be.Status.Conditions, openMeterSubscriptionSynced)
+	return c != nil && c.Status == metav1.ConditionTrue && c.Reason == openMeterReasonSynced && c.ObservedGeneration == be.Generation
+}
+
+// openMeterStops reports whether openmeter-provider says the account's
+// OpenMeter subscription ends on its switch date, or has.
+func openMeterStops(be *billingv1alpha1.BillingEntitlement) bool {
+	c := apimeta.FindStatusCondition(be.Status.Conditions, openMeterSubscriptionSynced)
+	return c != nil && c.Status == metav1.ConditionTrue &&
+		(c.Reason == openMeterReasonSwitchScheduled || c.Reason == openMeterReasonInvoicedByBilling)
 }
 
 // accountDrafts lists the account's invoice drafts that billing builds.
@@ -262,19 +297,62 @@ func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1a
 			fmt.Sprintf("the invoice day is the %d and OpenMeter bills the account on the %d", be.Spec.InvoiceDay, day), 0)
 	}
 
-	// The first billing day after today: on the billing day itself,
-	// OpenMeter may already have invoiced it.
+	// OpenMeter's subscription has to be the account's current Offer, so
+	// what it bills before the switch date is what billing expects.
+	if !openMeterInSync(be) {
+		return r.notSwitched(ctx, be, "OpenMeterNotSynced",
+			"waiting for openmeter-provider to report the account's OpenMeter subscription in step with its Offer", switchRetry)
+	}
+
+	// The first billing day after today (on the billing day itself,
+	// OpenMeter may already have invoiced it) on which no service's period
+	// runs across it, so each period is wholly OpenMeter's or billing's.
+	offers, _, err := r.offerHistory(ctx, be)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	services, err := invoicerun.ServicesFromOffers(offers)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("building the account's services: %w", err)
+	}
 	today := now.Truncate(24 * time.Hour)
 	switchDate := time.Date(today.Year(), today.Month(), int(day), 0, 0, 0, 0, time.UTC)
 	if !switchDate.After(today) {
 		switchDate = switchDate.AddDate(0, 1, 0)
+	}
+	var across []string
+	for range maxSwitchMonths {
+		across = across[:0]
+		for _, svc := range services {
+			if !invoicerun.NoPeriodAcross(svc, int(day), switchDate) {
+				across = append(across, svc.Key)
+			}
+		}
+		if len(across) == 0 {
+			break
+		}
+		switchDate = switchDate.AddDate(0, 1, 0)
+	}
+	if len(across) > 0 {
+		return r.notSwitched(ctx, be, "ServicesRenewOnOtherDays", fmt.Sprintf(
+			"no billing day in the next %d months starts a new period for every service; these renew on other days: %s",
+			maxSwitchMonths, strings.Join(across, ", ")), switchRetry)
+	}
+
+	// A contract that stops before the switch date moves the account onto
+	// another Offer in between: switch once it has.
+	if stop := validation.ContractStopDate(contract, validation.AccountInvoiceDay(&account)); !stop.IsZero() && stop.Before(switchDate) {
+		if _, stopped := be.Annotations[billingv1alpha1.BillingEntitlementContractStoppedAtAnnotation]; !stopped {
+			return r.notSwitched(ctx, be, "ContractStopsFirst", fmt.Sprintf(
+				"the contract stops on %s, before the switch date %s; the account switches after it has",
+				stop.UTC().Format(time.DateOnly), switchDate.Format(time.DateOnly)), stop.Sub(now)+time.Minute)
+		}
 	}
 	base := be.DeepCopy()
 	if be.Annotations == nil {
 		be.Annotations = map[string]string{}
 	}
 	be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation] = switchDate.Format(time.DateOnly)
-	be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchedAtAnnotation] = now.UTC().Format(time.RFC3339)
 	if err := r.client.Patch(ctx, be, client.MergeFrom(base)); err != nil {
 		return ctrl.Result{}, fmt.Errorf("recording the switch date: %w", err)
 	}
