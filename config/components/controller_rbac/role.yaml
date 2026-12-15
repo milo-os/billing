@@ -61,7 +61,6 @@ rules:
   - billingarrangementapplications/status
   - billingarrangements/status
   - billingentitlements/status
-  - charges/status
   - creditgrants/status
   - invoicedrafts/status
   - meterdefinitions/status
@@ -79,20 +78,10 @@ rules:
   - billingarrangementapplications
   - billingarrangementdeclines
   - billingarrangements
-  - chargedrafts
   - paymentmethodclasses
   - pricelists
   - servicepricings
   verbs:
-  - get
-  - list
-  - watch
-- apiGroups:
-  - billing.miloapis.com
-  resources:
-  - charges
-  verbs:
-  - delete
   - get
   - list
   - watch

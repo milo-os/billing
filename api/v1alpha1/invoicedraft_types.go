@@ -245,8 +245,7 @@ type InvoiceLine struct {
 	Note string `json:"note,omitempty"`
 
 	// AddedBy is who added a Staff line, or last changed it. Billing sets
-	// it from the request, or from the Charge a line was moved from. Like
-	// the note, it stays on the draft.
+	// it from the request. Like the note, it stays on the draft.
 	//
 	// +kubebuilder:validation:Optional
 	AddedBy string `json:"addedBy,omitempty"`

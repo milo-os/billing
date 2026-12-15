@@ -19,9 +19,8 @@ import (
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 )
 
-// Limits on what staff type on a line: the quantity and unit price a
-// charge takes, which are tighter than what billing writes on its own
-// lines.
+// Limits on what staff type on a line, which are tighter than what billing
+// writes on its own lines.
 const (
 	staffLineDescriptionMaxLength = 256
 	staffLineUnitMaxLength        = 64
@@ -79,7 +78,14 @@ func StaffLinePricing(ctx context.Context, c client.Reader, line *billingv1alpha
 	if line.ServicePricing == "" {
 		return nil
 	}
-	return chargePricing(ctx, c, &billingv1alpha1.ChargeServicePricingRef{Name: line.ServicePricing})
+	if c == nil {
+		return nil
+	}
+	var pricing billingv1alpha1.ServicePricing
+	if c.Get(ctx, types.NamespacedName{Namespace: defaultPricingNamespace, Name: line.ServicePricing}, &pricing) != nil {
+		return nil
+	}
+	return &pricing
 }
 
 // CompleteStaffLine fills in what staff left out of a line they add or
@@ -164,7 +170,7 @@ func StaffLineDefaultPeriod(ctx context.Context, c client.Reader, account *billi
 	if account == nil {
 		return nil, nil
 	}
-	day := ChargeBillingDay(account, now)
+	day := accountBillingDay(account, now)
 	var entitlements billingv1alpha1.BillingEntitlementList
 	if err := c.List(ctx, &entitlements, client.InNamespace(account.Namespace)); err != nil {
 		return nil, fmt.Errorf("listing billing entitlements: %w", err)
@@ -178,11 +184,11 @@ func StaffLineDefaultPeriod(ctx context.Context, c client.Reader, account *billi
 		}
 	}
 	days := billingPeriodContaining(day, now)
-	start, err := time.Parse(ChargeDateLayout, days.Start)
+	start, err := time.Parse(serviceDateLayout, days.Start)
 	if err != nil {
 		return nil, err
 	}
-	last, err := time.Parse(ChargeDateLayout, days.End)
+	last, err := time.Parse(serviceDateLayout, days.End)
 	if err != nil {
 		return nil, err
 	}
@@ -231,9 +237,9 @@ func validateStaffLine(ctx context.Context, c client.Reader, line *billingv1alph
 	return append(errs, validateStaffLinePeriod(line.Period, now, fldPath.Child("period"))...)
 }
 
-// validateStaffLinePricing checks a line's catalog item, as a charge's: a
-// OneTime or Recurring pricing in USD, and a customer's own price only for
-// the account whose contract has it.
+// validateStaffLinePricing checks a line's catalog item: a OneTime or
+// Recurring pricing in USD, and a customer's own price only for the account
+// whose contract has it.
 func validateStaffLinePricing(ctx context.Context, c client.Reader, name string,
 	account *billingv1alpha1.BillingAccount, fldPath *field.Path) (*billingv1alpha1.ServicePricing, field.ErrorList) {
 	var pricing billingv1alpha1.ServicePricing
@@ -267,7 +273,7 @@ func validateStaffLinePricing(ctx context.Context, c client.Reader, name string,
 }
 
 // validateStaffLinePeriod checks a line's service period: whole UTC days,
-// within the bounds a charge's has, which catch typos in the year.
+// within bounds that catch typos in the year.
 func validateStaffLinePeriod(period *billingv1alpha1.BilledPeriod, now time.Time, fldPath *field.Path) field.ErrorList {
 	if period == nil {
 		return field.ErrorList{field.Required(fldPath, "a service period is required")}
@@ -286,17 +292,17 @@ func validateStaffLinePeriod(period *billingv1alpha1.BilledPeriod, now time.Time
 	switch {
 	case !end.After(start):
 		errs = append(errs, field.Invalid(fldPath.Child("end"), end.Format(time.RFC3339), "the service period must end after it starts"))
-	case end.After(start.AddDate(chargePeriodMaxYearsLong, 0, 1)):
+	case end.After(start.AddDate(servicePeriodMaxYearsLong, 0, 1)):
 		errs = append(errs, field.Invalid(fldPath.Child("end"), end.Format(time.RFC3339),
-			fmt.Sprintf("the service period can't be longer than %d years", chargePeriodMaxYearsLong)))
+			fmt.Sprintf("the service period can't be longer than %d years", servicePeriodMaxYearsLong)))
 	}
-	if start.Before(today.AddDate(-chargePeriodMaxYearsBack, 0, 0)) {
+	if start.Before(today.AddDate(-servicePeriodMaxYearsBack, 0, 0)) {
 		errs = append(errs, field.Invalid(fldPath.Child("start"), start.Format(time.RFC3339),
-			fmt.Sprintf("the service period can't start more than %d years ago", chargePeriodMaxYearsBack)))
+			fmt.Sprintf("the service period can't start more than %d years ago", servicePeriodMaxYearsBack)))
 	}
-	if end.After(today.AddDate(chargePeriodMaxYearsAhead, 0, 1)) {
+	if end.After(today.AddDate(servicePeriodMaxYearsAhead, 0, 1)) {
 		errs = append(errs, field.Invalid(fldPath.Child("end"), end.Format(time.RFC3339),
-			fmt.Sprintf("the service period can't end more than %d years from now", chargePeriodMaxYearsAhead)))
+			fmt.Sprintf("the service period can't end more than %d years from now", servicePeriodMaxYearsAhead)))
 	}
 	return errs
 }

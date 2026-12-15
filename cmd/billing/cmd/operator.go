@@ -34,7 +34,6 @@ import (
 	"go.miloapis.com/billing/internal/config"
 	"go.miloapis.com/billing/internal/controller"
 	"go.miloapis.com/billing/internal/controller/consumer"
-	"go.miloapis.com/billing/internal/validation"
 	billingwebhooks "go.miloapis.com/billing/internal/webhook/v1alpha1"
 	"go.miloapis.com/billing/pkg/features"
 	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
@@ -232,10 +231,6 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				setupLog.Info("CreditGrants feature gate disabled; skipping SignupCredit controller")
 			}
 
-			if err = (&controller.ChargeReconciler{}).SetupWithManager(mgr); err != nil {
-				return fmt.Errorf("creating Charge controller: %w", err)
-			}
-
 			switch mode := serverConfig.InvoiceRun; mode {
 			case "", config.InvoiceRunOff:
 				setupLog.Info("invoice run off; OpenMeter invoices accounts")
@@ -405,13 +400,6 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				}
 				if err = billingwebhooks.SetupCreditGrantWebhookWithManager(mgr); err != nil {
 					return fmt.Errorf("creating CreditGrant webhook: %w", err)
-				}
-				chargeOptions := validation.ChargeOptions{DueDates: serverConfig.EnableChargeDueDates}
-				if err = billingwebhooks.SetupChargeWebhookWithManager(mgr, chargeOptions); err != nil {
-					return fmt.Errorf("creating Charge webhook: %w", err)
-				}
-				if err = billingwebhooks.SetupChargeDraftWebhookWithManager(mgr, chargeOptions); err != nil {
-					return fmt.Errorf("creating ChargeDraft webhook: %w", err)
 				}
 				if err = billingwebhooks.SetupInvoiceDraftWebhookWithManager(mgr, serverConfig.InvoiceRun == config.InvoiceRunOn); err != nil {
 					return fmt.Errorf("creating InvoiceDraft webhook: %w", err)

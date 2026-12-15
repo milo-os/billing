@@ -291,7 +291,7 @@ started, openmeter-provider makes the whole change at the next billing date:
   fee's period would charge the rest of it again. The wait covers every part
   of the amendment, usage rates and monthly fees included, and can last up to
   a year. Until then, anything that can't wait is a [staff
-  charge](staff-charges.md).
+  line](billing-built-invoices.md#one-time-fees-and-staff-lines).
 - **A missed billing date** (the provider was down, say) doesn't push a
   monthly change back by a month: it's made as soon as the provider can make
   it. A missed quarterly or annual boundary is never made late. The change
@@ -302,7 +302,7 @@ started, openmeter-provider makes the whole change at the next billing date:
   providers charge an Offer's one-time fees whenever an account moves onto it,
   so the setup fee would be charged again. An amendment that leaves the setup
   fee out doesn't refund it. A one-off charge mid-contract is a [staff
-  charge](staff-charges.md).
+  line](billing-built-invoices.md#one-time-fees-and-staff-lines).
 - **Changing `offerRef` again** while an amendment waits replaces it. The
   change at the boundary is onto whichever Offer `offerRef` names then, and the
   wait is worked out from the Offer the account is on, not the new one.
