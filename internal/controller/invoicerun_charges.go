@@ -271,7 +271,7 @@ func chargeStaffLine(c *billingv1alpha1.Charge) (billingv1alpha1.InvoiceLine, er
 		return line, fmt.Errorf("charge %s: service period end: %w", c.Name, err)
 	}
 	line.Period = &billingv1alpha1.BilledPeriod{Start: metav1.NewTime(start), End: metav1.NewTime(last.AddDate(0, 0, 1))}
-	if errs := validation.CompleteStaffLine(&line, nil, nil, time.Time{}, field.NewPath("line")); len(errs) > 0 {
+	if errs := validation.CompleteStaffLine(&line, nil, nil, field.NewPath("line")); len(errs) > 0 {
 		return line, fmt.Errorf("charge %s: %w", c.Name, errs.ToAggregate())
 	}
 	return line, nil

@@ -84,11 +84,12 @@ func StaffLinePricing(ctx context.Context, c client.Reader, line *billingv1alpha
 
 // CompleteStaffLine fills in what staff left out of a line they add or
 // change, from its catalog item: description, unit price, unit, SKU and tax
-// code. The service period defaults to the account's current billing
-// period. Its amount and discount are always worked out here; an error says
-// why they couldn't be. pricing and account may be nil.
+// code. The service period defaults to defaultPeriod, the account's current
+// billing period (see StaffLineDefaultPeriod). Its amount and discount are
+// always worked out here; an error says why they couldn't be. pricing and
+// defaultPeriod may be nil.
 func CompleteStaffLine(line *billingv1alpha1.InvoiceLine, pricing *billingv1alpha1.ServicePricing,
-	account *billingv1alpha1.BillingAccount, now time.Time, fldPath *field.Path) field.ErrorList {
+	defaultPeriod *billingv1alpha1.BilledPeriod, fldPath *field.Path) field.ErrorList {
 	// Never staff's to set: it's the catalog item's, and internal.
 	line.SKU = ""
 	if pricing != nil {
@@ -114,16 +115,8 @@ func CompleteStaffLine(line *billingv1alpha1.InvoiceLine, pricing *billingv1alph
 			}
 		}
 	}
-	if line.Period == nil && account != nil {
-		days := ChargeDefaultServicePeriod(account, now)
-		start, err1 := time.Parse(ChargeDateLayout, days.Start)
-		last, err2 := time.Parse(ChargeDateLayout, days.End)
-		if err1 == nil && err2 == nil {
-			line.Period = &billingv1alpha1.BilledPeriod{
-				Start: metav1.NewTime(start),
-				End:   metav1.NewTime(last.AddDate(0, 0, 1)),
-			}
-		}
+	if line.Period == nil {
+		line.Period = defaultPeriod.DeepCopy()
 	}
 
 	var errs field.ErrorList
@@ -160,6 +153,40 @@ func CompleteStaffLine(line *billingv1alpha1.InvoiceLine, pricing *billingv1alph
 		line.Discount = discount.FloatString(2)
 	}
 	return nil
+}
+
+// StaffLineDefaultPeriod is the account's current billing period, for a line
+// that doesn't say what it's for, or nil without an account. Once billing
+// builds the account's invoices, its billing day is its entitlement's
+// invoice day, which staff can move; until then it's the day OpenMeter
+// bills it on.
+func StaffLineDefaultPeriod(ctx context.Context, c client.Reader, account *billingv1alpha1.BillingAccount, now time.Time) (*billingv1alpha1.BilledPeriod, error) {
+	if account == nil {
+		return nil, nil
+	}
+	day := ChargeBillingDay(account, now)
+	var entitlements billingv1alpha1.BillingEntitlementList
+	if err := c.List(ctx, &entitlements, client.InNamespace(account.Namespace)); err != nil {
+		return nil, fmt.Errorf("listing billing entitlements: %w", err)
+	}
+	for i := range entitlements.Items {
+		be := &entitlements.Items[i]
+		_, switched := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]
+		if be.Spec.BillingAccountRef.Name == account.Name && switched && be.Spec.InvoiceDay > 0 {
+			day = be.Spec.InvoiceDay
+			break
+		}
+	}
+	days := billingPeriodContaining(day, now)
+	start, err := time.Parse(ChargeDateLayout, days.Start)
+	if err != nil {
+		return nil, err
+	}
+	last, err := time.Parse(ChargeDateLayout, days.End)
+	if err != nil {
+		return nil, err
+	}
+	return &billingv1alpha1.BilledPeriod{Start: metav1.NewTime(start), End: metav1.NewTime(last.AddDate(0, 0, 1))}, nil
 }
 
 // ValidateStaffLines checks the Staff lines newDraft adds or changes, once
