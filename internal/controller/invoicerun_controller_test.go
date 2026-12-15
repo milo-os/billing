@@ -98,7 +98,7 @@ func runWorld(t *testing.T, invoiceDay int32, contract ...*billingv1alpha1.Billi
 	}
 	account := &billingv1alpha1.BillingAccount{
 		ObjectMeta: metav1.ObjectMeta{Namespace: runNS, Name: "acme"},
-		Spec: billingv1alpha1.BillingAccountSpec{PaymentTerms: &billingv1alpha1.PaymentTerms{InvoiceDayOfMonth: 15}},
+		Spec:       billingv1alpha1.BillingAccountSpec{PaymentTerms: &billingv1alpha1.PaymentTerms{InvoiceDayOfMonth: 15}},
 	}
 	if len(contract) > 0 {
 		be.Spec.Contract = contract[0]
@@ -123,9 +123,14 @@ func reconcileRun(t *testing.T, cl client.Client, usage UsagePricer, now string)
 // entitlement, for its current generation.
 func openMeterReports(t *testing.T, cl client.Client, reason string) {
 	t.Helper()
+	openMeterReportsWith(t, cl, reason, reason)
+}
+
+func openMeterReportsWith(t *testing.T, cl client.Client, reason, msg string) {
+	t.Helper()
 	be := getEntitlement(t, cl)
 	apimeta.SetStatusCondition(&be.Status.Conditions, metav1.Condition{
-		Type: openMeterSubscriptionSynced, Status: metav1.ConditionTrue, Reason: reason, Message: reason,
+		Type: openMeterSubscriptionSynced, Status: metav1.ConditionTrue, Reason: reason, Message: msg,
 		ObservedGeneration: be.Generation,
 	})
 	if err := cl.Status().Update(context.Background(), be); err != nil {
@@ -399,16 +404,19 @@ func TestInvoiceRunFirstDraftWaitsForOpenMeterToStop(t *testing.T) {
 	if got := getDraft(t, cl, "acme-2027-01-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft {
 		t.Fatalf("phase = %s before OpenMeter's subscription was set to end, want Draft", got.Status.Phase)
 	}
-	// The switch was missed: the hold says OpenMeter has billed those
-	// months, and to credit them before releasing.
-	openMeterReports(t, cl, openMeterReasonSwitchMissed)
+	// The switch was missed, and OpenMeter's subscription still runs: the
+	// hold says not to release until the live condition says what to
+	// credit, and doesn't quote what openmeter-provider says now.
+	openMeterReportsWith(t, cl, openMeterReasonSwitchMissed,
+		"OpenMeter's subscription sub-1 still runs past the switch date; once it has ended and sent its last invoice, this says what to credit")
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-17T02:00:00Z")
 	got := getDraft(t, cl, "acme-2027-01-15")
 	if got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || len(got.Status.Holds) != 1 || got.Status.Holds[0].Check != InvoiceDraftHoldOpenMeterNotStopped {
 		t.Fatalf("status = %+v, want Held for OpenMeterNotStopped", got.Status)
 	}
-	if !strings.Contains(got.Status.Holds[0].Message, "bills them twice") {
-		t.Errorf("hold = %q, want it to say releasing before crediting bills twice", got.Status.Holds[0].Message)
+	if msg := got.Status.Holds[0].Message; !strings.Contains(msg, "bills them twice") || !strings.Contains(msg, "Wait until") ||
+		strings.Contains(msg, "still runs") {
+		t.Errorf("hold = %q, want it to wait for the live condition, without quoting openmeter-provider", msg)
 	}
 
 	// The next one waits too: OpenMeter would bill that month as well.

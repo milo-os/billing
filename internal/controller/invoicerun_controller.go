@@ -224,13 +224,16 @@ const (
 )
 
 // openMeterHoldMessage says why a draft is held for OpenMeter, and what
-// staff do before releasing it.
+// staff do before releasing it. A missed switch points at the live
+// condition rather than quoting it: held drafts aren't rebuilt, and
+// openmeter-provider only says what to credit once the subscription that
+// ran past the switch date has ended and sent its last invoice.
 func openMeterHoldMessage(be *billingv1alpha1.BillingEntitlement) string {
 	c := apimeta.FindStatusCondition(be.Status.Conditions, openMeterSubscriptionSynced)
 	if c != nil && c.Reason == openMeterReasonSwitchMissed {
-		return "OpenMeter's subscription ran past the switch date, so OpenMeter has already invoiced months this draft bills: " +
-			"releasing it before crediting them bills them twice. Credit what OpenMeter billed after the switch date, as the " +
-			"entitlement's " + openMeterSubscriptionSynced + " condition says, then release. openmeter-provider says: " + c.Message
+		return "OpenMeter's subscription ran past the switch date, so OpenMeter invoices months this draft bills too, " +
+			"and releasing it before they're credited bills them twice. Wait until the entitlement's " + openMeterSubscriptionSynced +
+			" condition says what to credit, credit it and annotate the entitlement as the condition says, then release."
 	}
 	return "openmeter-provider hasn't reported that the account's OpenMeter subscription ends on the switch date, or has, so OpenMeter may invoice it too"
 }
