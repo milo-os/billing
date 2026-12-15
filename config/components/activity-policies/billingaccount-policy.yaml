@@ -123,6 +123,36 @@ spec:
       match: "event.reason == 'ContractRenewalDue' && has(event.regarding.namespace)"
       summary: "The contract for billing account {{ link(event.regarding.name, {'apiGroup': 'billing.miloapis.com', 'apiVersion': 'v1alpha1', 'resource': 'billingaccounts', 'namespace': event.regarding.namespace, 'name': event.regarding.name}) }} is due for renewal"
 
+    # Staff changing the lines of an invoice that hasn't gone out. They carry
+    # no organization scope, so only staff see them: customers can't see an
+    # invoice until it's sent. The line's note is never included.
+    # "alice@example.com added a line to the 1 January 2027 invoice for billing account acme: Remote hands, USD 270.00"
+    - name: invoice-line-added
+      match: "event.reason == 'InvoiceLineAdded' && has(event.metadata.annotations) && has(event.regarding.namespace) && 'event.billing.miloapis.com/actor' in event.metadata.annotations && 'event.billing.miloapis.com/line' in event.metadata.annotations"
+      summary: "{{ event.metadata.annotations['event.billing.miloapis.com/actor'] }} added a line to {{ 'event.billing.miloapis.com/invoice-date' in event.metadata.annotations ? 'the ' + string(timestamp(string(event.metadata.annotations['event.billing.miloapis.com/invoice-date'])).getDate()) + ' ' + ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][timestamp(string(event.metadata.annotations['event.billing.miloapis.com/invoice-date'])).getMonth()] + ' ' + string(timestamp(string(event.metadata.annotations['event.billing.miloapis.com/invoice-date'])).getFullYear()) + ' invoice' : 'a separate invoice' }} for billing account {{ link(event.regarding.name, {'apiGroup': 'billing.miloapis.com', 'apiVersion': 'v1alpha1', 'resource': 'billingaccounts', 'namespace': event.regarding.namespace, 'name': event.regarding.name}) }}: {{ event.metadata.annotations['event.billing.miloapis.com/line'] }}{{ 'event.billing.miloapis.com/amount' in event.metadata.annotations && 'event.billing.miloapis.com/currency' in event.metadata.annotations ? ', ' + event.metadata.annotations['event.billing.miloapis.com/currency'] + ' ' + event.metadata.annotations['event.billing.miloapis.com/amount'] : '' }}"
+
+    - name: invoice-line-added-fallback
+      match: "event.reason == 'InvoiceLineAdded' && has(event.regarding.namespace)"
+      summary: "A line was added to an invoice for billing account {{ link(event.regarding.name, {'apiGroup': 'billing.miloapis.com', 'apiVersion': 'v1alpha1', 'resource': 'billingaccounts', 'namespace': event.regarding.namespace, 'name': event.regarding.name}) }} before it went out"
+
+    # "alice@example.com changed a line on the 1 January 2027 invoice for billing account acme: Remote hands, USD 405.00"
+    - name: invoice-line-changed
+      match: "event.reason == 'InvoiceLineChanged' && has(event.metadata.annotations) && has(event.regarding.namespace) && 'event.billing.miloapis.com/actor' in event.metadata.annotations && 'event.billing.miloapis.com/line' in event.metadata.annotations"
+      summary: "{{ event.metadata.annotations['event.billing.miloapis.com/actor'] }} changed a line on {{ 'event.billing.miloapis.com/invoice-date' in event.metadata.annotations ? 'the ' + string(timestamp(string(event.metadata.annotations['event.billing.miloapis.com/invoice-date'])).getDate()) + ' ' + ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][timestamp(string(event.metadata.annotations['event.billing.miloapis.com/invoice-date'])).getMonth()] + ' ' + string(timestamp(string(event.metadata.annotations['event.billing.miloapis.com/invoice-date'])).getFullYear()) + ' invoice' : 'a separate invoice' }} for billing account {{ link(event.regarding.name, {'apiGroup': 'billing.miloapis.com', 'apiVersion': 'v1alpha1', 'resource': 'billingaccounts', 'namespace': event.regarding.namespace, 'name': event.regarding.name}) }}: {{ event.metadata.annotations['event.billing.miloapis.com/line'] }}{{ 'event.billing.miloapis.com/amount' in event.metadata.annotations && 'event.billing.miloapis.com/currency' in event.metadata.annotations ? ', ' + event.metadata.annotations['event.billing.miloapis.com/currency'] + ' ' + event.metadata.annotations['event.billing.miloapis.com/amount'] : '' }}"
+
+    - name: invoice-line-changed-fallback
+      match: "event.reason == 'InvoiceLineChanged' && has(event.regarding.namespace)"
+      summary: "A line was changed on an invoice for billing account {{ link(event.regarding.name, {'apiGroup': 'billing.miloapis.com', 'apiVersion': 'v1alpha1', 'resource': 'billingaccounts', 'namespace': event.regarding.namespace, 'name': event.regarding.name}) }} before it went out"
+
+    # "alice@example.com removed a line from a separate invoice for billing account acme: Remote hands, USD 270.00"
+    - name: invoice-line-removed
+      match: "event.reason == 'InvoiceLineRemoved' && has(event.metadata.annotations) && has(event.regarding.namespace) && 'event.billing.miloapis.com/actor' in event.metadata.annotations && 'event.billing.miloapis.com/line' in event.metadata.annotations"
+      summary: "{{ event.metadata.annotations['event.billing.miloapis.com/actor'] }} removed a line from {{ 'event.billing.miloapis.com/invoice-date' in event.metadata.annotations ? 'the ' + string(timestamp(string(event.metadata.annotations['event.billing.miloapis.com/invoice-date'])).getDate()) + ' ' + ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][timestamp(string(event.metadata.annotations['event.billing.miloapis.com/invoice-date'])).getMonth()] + ' ' + string(timestamp(string(event.metadata.annotations['event.billing.miloapis.com/invoice-date'])).getFullYear()) + ' invoice' : 'a separate invoice' }} for billing account {{ link(event.regarding.name, {'apiGroup': 'billing.miloapis.com', 'apiVersion': 'v1alpha1', 'resource': 'billingaccounts', 'namespace': event.regarding.namespace, 'name': event.regarding.name}) }}: {{ event.metadata.annotations['event.billing.miloapis.com/line'] }}{{ 'event.billing.miloapis.com/amount' in event.metadata.annotations && 'event.billing.miloapis.com/currency' in event.metadata.annotations ? ', ' + event.metadata.annotations['event.billing.miloapis.com/currency'] + ' ' + event.metadata.annotations['event.billing.miloapis.com/amount'] : '' }}"
+
+    - name: invoice-line-removed-fallback
+      match: "event.reason == 'InvoiceLineRemoved' && has(event.regarding.namespace)"
+      summary: "A line was removed from an invoice for billing account {{ link(event.regarding.name, {'apiGroup': 'billing.miloapis.com', 'apiVersion': 'v1alpha1', 'resource': 'billingaccounts', 'namespace': event.regarding.namespace, 'name': event.regarding.name}) }} before it went out"
+
     # "The contract for billing account acme ended its term on 18 April 2029, and carries on month to month"
     - name: contract-term-ended
       match: "event.reason == 'ContractTermEnded' && has(event.metadata.annotations) && has(event.regarding.namespace) && 'event.billing.miloapis.com/ends-at' in event.metadata.annotations"

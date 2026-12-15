@@ -910,3 +910,164 @@ tests:
       component: billing-controller
   exp_rule: contract-stop-blocked-fallback
   exp_summary: The contract for billing account acme couldn't stop
+- name: staff add a line to the upcoming invoice
+  event:
+    metadata:
+      name: acme.18a1
+      namespace: organization-acme
+      annotations:
+        event.billing.miloapis.com/actor: 'alice@example.com'
+        event.billing.miloapis.com/line: 'Remote hands'
+        event.billing.miloapis.com/currency: 'USD'
+        event.billing.miloapis.com/amount: '270.00'
+        event.billing.miloapis.com/invoice-date: '2027-01-01T00:00:00Z'
+    involvedObject:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: BillingAccount
+      name: acme
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    regarding:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: BillingAccount
+      name: acme
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    reason: InvoiceLineAdded
+    type: Normal
+    message: fallback message
+    source:
+      component: billing-controller
+  exp_rule: invoice-line-added
+  exp_summary: "alice@example.com added a line to the 1 January 2027 invoice for billing account acme: Remote hands, USD 270.00"
+- name: staff change a line
+  event:
+    metadata:
+      name: acme.18a1
+      namespace: organization-acme
+      annotations:
+        event.billing.miloapis.com/actor: 'alice@example.com'
+        event.billing.miloapis.com/line: 'Remote hands'
+        event.billing.miloapis.com/currency: 'USD'
+        event.billing.miloapis.com/amount: '405.00'
+        event.billing.miloapis.com/invoice-date: '2027-01-01T00:00:00Z'
+    involvedObject:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: BillingAccount
+      name: acme
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    regarding:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: BillingAccount
+      name: acme
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    reason: InvoiceLineChanged
+    type: Normal
+    message: fallback message
+    source:
+      component: billing-controller
+  exp_rule: invoice-line-changed
+  exp_summary: "alice@example.com changed a line on the 1 January 2027 invoice for billing account acme: Remote hands, USD 405.00"
+- name: staff remove a line from a separate invoice
+  event:
+    metadata:
+      name: acme.18a1
+      namespace: organization-acme
+      annotations:
+        event.billing.miloapis.com/actor: 'alice@example.com'
+        event.billing.miloapis.com/line: 'Remote hands'
+        event.billing.miloapis.com/currency: 'USD'
+        event.billing.miloapis.com/amount: '270.00'
+    involvedObject:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: BillingAccount
+      name: acme
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    regarding:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: BillingAccount
+      name: acme
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    reason: InvoiceLineRemoved
+    type: Normal
+    message: fallback message
+    source:
+      component: billing-controller
+  exp_rule: invoice-line-removed
+  exp_summary: "alice@example.com removed a line from a separate invoice for billing account acme: Remote hands, USD 270.00"
+- name: a line added, without its detail
+  event:
+    metadata:
+      name: acme.18a1
+      namespace: organization-acme
+    involvedObject:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: BillingAccount
+      name: acme
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    regarding:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: BillingAccount
+      name: acme
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    reason: InvoiceLineAdded
+    type: Normal
+    message: fallback message
+    source:
+      component: billing-controller
+  exp_rule: invoice-line-added-fallback
+  exp_summary: "A line was added to an invoice for billing account acme before it went out"
+- name: a line changed, without its detail
+  event:
+    metadata:
+      name: acme.18a1
+      namespace: organization-acme
+    involvedObject:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: BillingAccount
+      name: acme
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    regarding:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: BillingAccount
+      name: acme
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    reason: InvoiceLineChanged
+    type: Normal
+    message: fallback message
+    source:
+      component: billing-controller
+  exp_rule: invoice-line-changed-fallback
+  exp_summary: "A line was changed on an invoice for billing account acme before it went out"
+- name: a line removed, without its detail
+  event:
+    metadata:
+      name: acme.18a1
+      namespace: organization-acme
+    involvedObject:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: BillingAccount
+      name: acme
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    regarding:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: BillingAccount
+      name: acme
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    reason: InvoiceLineRemoved
+    type: Normal
+    message: fallback message
+    source:
+      component: billing-controller
+  exp_rule: invoice-line-removed-fallback
+  exp_summary: "A line was removed from an invoice for billing account acme before it went out"

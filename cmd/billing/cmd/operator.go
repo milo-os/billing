@@ -258,6 +258,9 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				if err = (&controller.InvoiceSendReconciler{}).SetupWithManager(mgr); err != nil {
 					return fmt.Errorf("creating invoice send controller: %w", err)
 				}
+				if err = (&controller.InvoiceLineActivityReconciler{}).SetupWithManager(mgr); err != nil {
+					return fmt.Errorf("creating invoice line activity controller: %w", err)
+				}
 			}
 
 			if err = controller.AddIndexers(ctx, mgr); err != nil {
