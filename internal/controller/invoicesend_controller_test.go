@@ -81,8 +81,8 @@ func TestInvoiceSend(t *testing.T) {
 	if !ok {
 		t.Fatal("no invoice was sent")
 	}
-	if len(inv.Spec.Lines) != 3 {
-		t.Fatalf("invoice has %d lines, want the draft's 3", len(inv.Spec.Lines))
+	if len(inv.Spec.Lines) != 2 {
+		t.Fatalf("invoice has %d lines, want the draft's 2", len(inv.Spec.Lines))
 	}
 	for i, l := range inv.Spec.Lines {
 		want := draft.Spec.Lines[i]
@@ -91,10 +91,10 @@ func TestInvoiceSend(t *testing.T) {
 			t.Errorf("invoice line %d = %+v, want %+v", i, l, want)
 		}
 	}
-	if note := inv.Spec.Lines[2].Note; note != "" {
+	if note := inv.Spec.Lines[1].Note; note != "" {
 		t.Errorf("staff note %q was copied to the invoice", note)
 	}
-	if draft.Spec.Lines[2].Note != "ticket 123" {
+	if draft.Spec.Lines[1].Note != "ticket 123" {
 		t.Error("the staff note left the draft")
 	}
 	if inv.Spec.BillingAccountRef.Name != "acme" || inv.Labels[InvoiceDraftLabel] != "acme-2027-01-15" || inv.Labels[InvoiceRunAccountLabel] != "acme" {

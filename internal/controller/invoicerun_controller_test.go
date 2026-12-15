@@ -119,6 +119,20 @@ func reconcileRun(t *testing.T, cl client.Client, usage UsagePricer, now string)
 	return res
 }
 
+// openMeterReports sets openmeter-provider's condition on the account's
+// entitlement, for its current generation.
+func openMeterReports(t *testing.T, cl client.Client, reason string) {
+	t.Helper()
+	be := getEntitlement(t, cl)
+	apimeta.SetStatusCondition(&be.Status.Conditions, metav1.Condition{
+		Type: openMeterSubscriptionSynced, Status: metav1.ConditionTrue, Reason: reason, Message: reason,
+		ObservedGeneration: be.Generation,
+	})
+	if err := cl.Status().Update(context.Background(), be); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func getDraft(t *testing.T, cl client.Client, name string) *billingv1alpha1.InvoiceDraft {
 	t.Helper()
 	var d billingv1alpha1.InvoiceDraft
@@ -158,6 +172,11 @@ func TestInvoiceRunSwitchesTheAccount(t *testing.T) {
 		t.Fatalf("invoiceDay = %d, want 15, the day OpenMeter bills the account on", be.Spec.InvoiceDay)
 	}
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:01Z")
+	if c := apimeta.FindStatusCondition(getEntitlement(t, cl).Status.Conditions, billingv1alpha1.BillingEntitlementConditionInvoiceRun); c == nil || c.Reason != "OpenMeterNotSynced" {
+		t.Fatalf("InvoiceRun condition = %+v, want OpenMeterNotSynced until openmeter-provider reports", c)
+	}
+	openMeterReports(t, cl, openMeterReasonSynced)
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:02Z")
 	be := getEntitlement(t, cl)
 	if got := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; got != "2027-01-15" {
 		t.Errorf("switch date = %q, want 2027-01-15", got)
@@ -171,6 +190,7 @@ func TestInvoiceRunSwitchesTheAccount(t *testing.T) {
 // OpenMeter may already have invoiced today.
 func TestInvoiceRunSwitchesOnItsBillingDay(t *testing.T) {
 	cl := runWorld(t, 15)
+	openMeterReports(t, cl, openMeterReasonSynced)
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-15T09:00:00Z")
 	if got := getEntitlement(t, cl).Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; got != "2027-02-15" {
 		t.Errorf("switch date = %q, want 2027-02-15", got)
@@ -218,6 +238,7 @@ func switched(t *testing.T) client.Client {
 	if err := cl.Update(context.Background(), be); err != nil {
 		t.Fatal(err)
 	}
+	openMeterReports(t, cl, openMeterReasonSwitchScheduled)
 	return cl
 }
 
@@ -231,17 +252,15 @@ func TestInvoiceRun(t *testing.T) {
 	// Before its date: the upcoming invoice is built, and waits.
 	res := reconcileRun(t, cl, usage, "2027-01-10T09:00:00Z")
 	draft := getDraft(t, cl, "acme-2027-01-15")
-	// The December rack period is due on an invoice before the switch
-	// date: OpenMeter billed it.
-	want := strings.Join([]string{
-		"Service Colocation Rack 2000.00 2027-01-15/2027-02-15",
-		"Usage Compute 12.35 2026-12-15/2027-01-15",
-	}, "\n")
+	// The December rack period, and December's usage, started before the
+	// switch date: OpenMeter billed them, the rack in advance and the
+	// usage on its last invoice, on the switch date.
+	want := "Service Colocation Rack 2000.00 2027-01-15/2027-02-15"
 	if got := showDraft(draft); got != want {
 		t.Fatalf("draft:\n%s\nwant:\n%s", got, want)
 	}
-	if draft.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft || draft.Status.Total != "2012.35" {
-		t.Errorf("status = %s %s, want Draft 2012.35", draft.Status.Phase, draft.Status.Total)
+	if draft.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft || draft.Status.Total != "2000.00" {
+		t.Errorf("status = %s %s, want Draft 2000.00", draft.Status.Phase, draft.Status.Total)
 	}
 	if rack := draft.Spec.Lines[0]; rack.SKU != "COLO-RACK" || rack.TaxCode != "txcd_10000000" || rack.UnitAmount != "1000.00" || rack.Quantity != "2" {
 		t.Errorf("rack line = %+v", rack)
@@ -252,6 +271,9 @@ func TestInvoiceRun(t *testing.T) {
 	if res.RequeueAfter <= 0 || res.RequeueAfter > time.Hour {
 		t.Errorf("requeue after %s, want within the hour", res.RequeueAfter)
 	}
+	if len(usage.queries) != 0 {
+		t.Errorf("priced usage %v for the first invoice, which bills none", usage.queries)
+	}
 
 	// Staff add a line; the next build keeps it.
 	draft.Spec.Lines = append(draft.Spec.Lines, billingv1alpha1.InvoiceLine{
@@ -261,26 +283,19 @@ func TestInvoiceRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileRun(t, cl, usage, "2027-01-12T09:00:00Z")
-	if got := getDraft(t, cl, "acme-2027-01-15"); len(got.Spec.Lines) != 3 || got.Spec.Lines[2].Note != "ticket 123" {
+	if got := getDraft(t, cl, "acme-2027-01-15"); len(got.Spec.Lines) != 2 || got.Spec.Lines[1].Note != "ticket 123" {
 		t.Fatalf("staff line not kept:\n%s", showDraft(got))
 	}
 
-	// On its date, usage isn't complete yet: it waits.
+	// On its date: it bills no usage, so there's none to wait for.
 	reconcileRun(t, cl, usage, "2027-01-15T01:00:00Z")
-	if got := getDraft(t, cl, "acme-2027-01-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft {
-		t.Fatalf("phase = %s before usage was complete, want Draft", got.Status.Phase)
-	}
-
-	// Usage is complete: it's frozen, and the next one starts.
-	usage.complete = runDay("2027-01-15T02:00:00Z")
-	reconcileRun(t, cl, usage, "2027-01-15T04:00:00Z")
 	if got := getDraft(t, cl, "acme-2027-01-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseFrozen {
 		t.Fatalf("phase = %s, want Frozen", got.Status.Phase)
 	}
-	reconcileRun(t, cl, usage, "2027-01-15T04:00:01Z")
+
+	// The next one bills January's usage, the first billing priced.
+	reconcileRun(t, cl, usage, "2027-01-15T01:00:01Z")
 	next := getDraft(t, cl, "acme-2027-02-15")
-	// Nothing on the frozen invoice is billed again: December's usage is
-	// priced again for late events and unchanged.
 	want = strings.Join([]string{
 		"Service Colocation Rack 2000.00 2027-02-15/2027-03-15",
 		"Usage Compute 20.00 2027-01-15/2027-02-15",
@@ -288,17 +303,140 @@ func TestInvoiceRun(t *testing.T) {
 	if got := showDraft(next); got != want {
 		t.Fatalf("next draft:\n%s\nwant:\n%s", got, want)
 	}
+
+	// On its date, usage isn't complete yet: it waits.
+	usage.complete = runDay("2027-02-14")
+	reconcileRun(t, cl, usage, "2027-02-15T01:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-02-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft {
+		t.Fatalf("phase = %s before usage was complete, want Draft", got.Status.Phase)
+	}
+
+	// Usage is complete: it's frozen.
+	usage.complete = runDay("2027-02-15T02:00:00Z")
+	reconcileRun(t, cl, usage, "2027-02-15T04:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-02-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseFrozen {
+		t.Fatalf("phase = %s, want Frozen", got.Status.Phase)
+	}
+}
+
+// TestInvoiceRunSwitchesWhereNoPeriodRunsAcross: with power billed
+// quarterly from 15 December, the switch date is the first billing day
+// that starts a new quarter.
+func TestInvoiceRunSwitchesWhereNoPeriodRunsAcross(t *testing.T) {
+	cl := runWorld(t, 15)
+	var offer billingv1alpha1.Offer
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: "acme-v1"}, &offer); err != nil {
+		t.Fatal(err)
+	}
+	offer.Spec.ServicePricings = append(offer.Spec.ServicePricings, billingv1alpha1.ServicePricingSnapshot{
+		Name: "power-v1", Key: "power", Quantity: 1, Spec: billingv1alpha1.ServicePricingSpec{
+			ChargeType: billingv1alpha1.ChargeTypeRecurring, Interval: billingv1alpha1.ChargeIntervalQuarterly,
+			Amount: "900", DisplayName: "Power",
+		},
+	})
+	if err := cl.Update(context.Background(), &offer); err != nil {
+		t.Fatal(err)
+	}
+	openMeterReports(t, cl, openMeterReasonSynced)
+
+	// Its Offer is locked from switching to the switch date, so it waits
+	// until the billing day before.
+	res := reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
+	be := getEntitlement(t, cl)
+	if _, ok := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; ok {
+		t.Fatal("switched two months ahead of its switch date")
+	}
+	if c := apimeta.FindStatusCondition(be.Status.Conditions, billingv1alpha1.BillingEntitlementConditionInvoiceRun); c == nil ||
+		c.Reason != "WaitingForSwitchDate" || !strings.Contains(c.Message, "2027-03-15") {
+		t.Errorf("InvoiceRun condition = %+v, want WaitingForSwitchDate for 2027-03-15", c)
+	}
+	if want := runDay("2027-02-15").Sub(runDay("2027-01-10")) + time.Minute; res.RequeueAfter != want {
+		t.Errorf("requeue after %s, want %s, on 15 February", res.RequeueAfter, want)
+	}
+
+	reconcileRun(t, cl, &fakeUsage{}, "2027-02-15T00:01:00Z")
+	if got := getEntitlement(t, cl).Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; got != "2027-03-15" {
+		t.Errorf("switch date = %q, want 2027-03-15, when the next quarter starts", got)
+	}
+}
+
+func TestInvoiceRunDoesNotSwitchAcrossAServicesPeriods(t *testing.T) {
+	cl := runWorld(t, 15)
+	var offer billingv1alpha1.Offer
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: "acme-v1"}, &offer); err != nil {
+		t.Fatal(err)
+	}
+	// A cross connect renewing on the 5th never starts a period on the 15th.
+	offer.Spec.ServicePricings = append(offer.Spec.ServicePricings, billingv1alpha1.ServicePricingSnapshot{
+		Name: "xc-v1", Key: "xc", Quantity: 1, StartsAt: ptrTime("2026-12-05"), BillingStartsAt: ptrTime("2026-12-05"),
+		Spec: billingv1alpha1.ServicePricingSpec{
+			ChargeType: billingv1alpha1.ChargeTypeRecurring, Interval: billingv1alpha1.ChargeIntervalMonthly,
+			Amount: "300", DisplayName: "Cross Connect",
+		},
+	})
+	if err := cl.Update(context.Background(), &offer); err != nil {
+		t.Fatal(err)
+	}
+	openMeterReports(t, cl, openMeterReasonSynced)
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
+	be := getEntitlement(t, cl)
+	if _, ok := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; ok {
+		t.Error("switched")
+	}
+	if c := apimeta.FindStatusCondition(be.Status.Conditions, billingv1alpha1.BillingEntitlementConditionInvoiceRun); c == nil ||
+		c.Reason != "ServicesRenewOnOtherDays" || !strings.Contains(c.Message, "xc") {
+		t.Errorf("InvoiceRun condition = %+v, want ServicesRenewOnOtherDays naming xc", c)
+	}
+}
+
+// TestInvoiceRunFirstDraftWaitsForOpenMeterToStop: the first draft isn't
+// frozen until openmeter-provider reports OpenMeter's subscription ends
+// on the switch date, and is held if it hasn't by the usage wait.
+func TestInvoiceRunFirstDraftWaitsForOpenMeterToStop(t *testing.T) {
+	cl := switched(t)
+	openMeterReports(t, cl, openMeterReasonSynced)
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-15T01:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-01-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft {
+		t.Fatalf("phase = %s before OpenMeter's subscription was set to end, want Draft", got.Status.Phase)
+	}
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-17T02:00:00Z")
+	got := getDraft(t, cl, "acme-2027-01-15")
+	if got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || len(got.Status.Holds) != 1 || got.Status.Holds[0].Check != InvoiceDraftHoldOpenMeterNotStopped {
+		t.Fatalf("status = %+v, want Held for OpenMeterNotStopped", got.Status)
+	}
+
+	// The next one waits too: OpenMeter would bill that month as well.
+	usage := &fakeUsage{complete: runDay("2027-02-15T02:00:00Z")}
+	reconcileRun(t, cl, usage, "2027-02-15T04:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-02-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft {
+		t.Fatalf("phase = %s for the second draft before OpenMeter stopped, want Draft", got.Status.Phase)
+	}
+
+	// Once openmeter-provider reports it, it's frozen.
+	openMeterReports(t, cl, openMeterReasonInvoicedByBilling)
+	reconcileRun(t, cl, usage, "2027-02-15T05:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-02-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseFrozen {
+		t.Fatalf("phase = %s, want Frozen", got.Status.Phase)
+	}
+}
+
+func ptrTime(s string) *metav1.Time {
+	t := metav1.NewTime(runDay(s))
+	return &t
 }
 
 func TestInvoiceRunHoldsWithoutUsage(t *testing.T) {
 	cl := switched(t)
-	usage := &fakeUsage{err: errors.New("usage provider unavailable")}
+	usage := &fakeUsage{complete: runDay("2027-01-15")}
+	// The first invoice bills no usage, and is frozen on its date.
 	reconcileRun(t, cl, usage, "2027-01-15T01:00:00Z")
-	if got := getDraft(t, cl, "acme-2027-01-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft {
+	usage.err = errors.New("usage provider unavailable")
+	reconcileRun(t, cl, usage, "2027-02-15T01:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-02-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft {
 		t.Fatalf("phase = %s on its date without usage, want Draft while it waits", got.Status.Phase)
 	}
-	reconcileRun(t, cl, usage, "2027-01-17T02:00:00Z")
-	got := getDraft(t, cl, "acme-2027-01-15")
+	reconcileRun(t, cl, usage, "2027-02-17T02:00:00Z")
+	got := getDraft(t, cl, "acme-2027-02-15")
 	if got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || len(got.Status.Holds) != 1 || got.Status.Holds[0].Check != "MissingDays" {
 		t.Errorf("status = %+v, want Held for MissingDays", got.Status)
 	}

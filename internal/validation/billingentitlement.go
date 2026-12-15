@@ -63,6 +63,7 @@ func ValidateBillingEntitlementUpdate(
 	allErrs = append(allErrs, validateBillingEntitlementOfferRef(ctx, c, newBE)...)
 	allErrs = append(allErrs, validateSingleBillingEntitlementPerAccount(ctx, c, newBE)...)
 	allErrs = append(allErrs, validateInvoiceDay(oldBE.Spec.InvoiceDay, newBE.Spec.InvoiceDay)...)
+	allErrs = append(allErrs, validateSwitching(oldBE, newBE, now)...)
 
 	oldContract, newContract := oldBE.Spec.Contract, newBE.Spec.Contract
 	switch {
@@ -85,6 +86,31 @@ func ValidateBillingEntitlementUpdate(
 	}
 
 	return allErrs
+}
+
+// validateSwitching keeps an account's Offer and contract as they are
+// between billing switching it and its switch date. OpenMeter's
+// subscription bills the account until the switch date as it was when it
+// switched, and stops changing then, so a change in between would reach
+// neither OpenMeter nor billing for the days before the switch date.
+func validateSwitching(oldBE, newBE *billingv1alpha1.BillingEntitlement, now time.Time) field.ErrorList {
+	v, ok := oldBE.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]
+	if !ok {
+		return nil
+	}
+	switchDate, err := time.Parse(time.DateOnly, v)
+	if err != nil || !now.Before(switchDate) {
+		return nil
+	}
+	msg := fmt.Sprintf("the account switches to invoices billing builds on %s; change it from then", v)
+	var errs field.ErrorList
+	if oldBE.Spec.OfferRef.Name != newBE.Spec.OfferRef.Name {
+		errs = append(errs, field.Forbidden(field.NewPath("spec", "offerRef"), msg))
+	}
+	if !apiequality.Semantic.DeepEqual(oldBE.Spec.Contract, newBE.Spec.Contract) {
+		errs = append(errs, field.Forbidden(field.NewPath("spec", "contract"), msg))
+	}
+	return errs
 }
 
 // validateContractAmendment checks the Offer a started contract is amended

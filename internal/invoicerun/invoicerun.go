@@ -183,8 +183,9 @@ type Input struct {
 	// Billed is every line already billed on invoices that aren't voided.
 	Billed []BilledLine
 	// BilledBefore, when set, is the account's switch date: the first
-	// invoice date billing builds for it. A service period due on an
-	// invoice before it was billed by OpenMeter, and isn't billed again.
+	// invoice date billing builds for it. OpenMeter billed every period
+	// that starts before it, in advance or on its last invoice, on the
+	// switch date, so those aren't billed again.
 	BilledBefore time.Time
 }
 
