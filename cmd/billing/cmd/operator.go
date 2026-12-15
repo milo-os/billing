@@ -413,7 +413,7 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				if err = billingwebhooks.SetupChargeDraftWebhookWithManager(mgr, chargeOptions); err != nil {
 					return fmt.Errorf("creating ChargeDraft webhook: %w", err)
 				}
-				if err = billingwebhooks.SetupInvoiceDraftWebhookWithManager(mgr); err != nil {
+				if err = billingwebhooks.SetupInvoiceDraftWebhookWithManager(mgr, serverConfig.InvoiceRun == config.InvoiceRunOn); err != nil {
 					return fmt.Errorf("creating InvoiceDraft webhook: %w", err)
 				}
 			}

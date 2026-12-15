@@ -69,4 +69,14 @@ var _ = Describe("InvoiceDraft CRD", func() {
 		err := k8sClient.Create(ctx, d)
 		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
 	})
+
+	It("takes a staff line with a discount and who added it", func() {
+		d := draft("staff-line")
+		d.Spec.Send = billingv1alpha1.InvoiceDraftSendManual
+		d.Spec.Lines[0] = billingv1alpha1.InvoiceLine{
+			Source: billingv1alpha1.InvoiceLineSourceStaff, Description: "Remote hands",
+			Quantity: "3.5", UnitAmount: "26.480729", Amount: "92.68", DiscountPercent: "25", Discount: "23.17", AddedBy: "sam@example.com",
+		}
+		Expect(k8sClient.Create(ctx, d)).To(Succeed())
+	})
 })

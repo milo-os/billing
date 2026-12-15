@@ -20,7 +20,8 @@ type InvoiceSpecApplyConfiguration struct {
 	// Period is the billing period this invoice covers. Immutable once set.
 	Period *InvoicePeriodApplyConfiguration `json:"period,omitempty"`
 	// Lines, on an invoice billing built, are what it bills: the lines of
-	// the InvoiceDraft it was sent from, without their staff notes. The
+	// the InvoiceDraft it was sent from, without their staff notes or who
+	// added them. The
 	// invoicing provider writes them to its system and reports back in
 	// status. An invoice a provider made from its own system has none.
 	// Immutable once set. At most 250, the most a Stripe invoice takes.

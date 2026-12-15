@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package validation
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation/field"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
+)
+
+// Limits on what staff type on a line: the quantity and unit price a
+// charge takes, which are tighter than what billing writes on its own
+// lines.
+const (
+	staffLineDescriptionMaxLength = 256
+	staffLineUnitMaxLength        = 64
+)
+
+var (
+	staffLineQuantity   = regexp.MustCompile(`^([1-9][0-9]{0,8}(\.[0-9]{1,2})?|0\.(0[1-9]|[1-9][0-9]?))$`)
+	staffLineUnitAmount = regexp.MustCompile(`^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$`)
+)
+
+// ChangedStaffLines returns the indexes of newDraft's Staff lines that
+// oldDraft doesn't have: the ones being added or changed. The rest are kept
+// as they were, AddedBy included, so a client that doesn't send it back
+// doesn't lose it.
+func ChangedStaffLines(oldDraft, newDraft *billingv1alpha1.InvoiceDraft) []int {
+	var before []billingv1alpha1.InvoiceLine
+	if oldDraft != nil {
+		for _, l := range oldDraft.Spec.Lines {
+			if !IsBillingLine(l) {
+				before = append(before, l)
+			}
+		}
+	}
+	var changed []int
+	for i := range newDraft.Spec.Lines {
+		l := &newDraft.Spec.Lines[i]
+		if IsBillingLine(*l) {
+			continue
+		}
+		kept := false
+		for j := range before {
+			if sameStaffLine(before[j], *l) {
+				l.AddedBy = before[j].AddedBy
+				before = append(before[:j], before[j+1:]...)
+				kept = true
+				break
+			}
+		}
+		if !kept {
+			changed = append(changed, i)
+		}
+	}
+	return changed
+}
+
+// sameStaffLine compares two lines, apart from who added them.
+func sameStaffLine(a, b billingv1alpha1.InvoiceLine) bool {
+	a.AddedBy, b.AddedBy = "", ""
+	return apiequality.Semantic.DeepEqual(a, b)
+}
+
+// StaffLinePricing reads a Staff line's catalog item, or nil without one or
+// when it can't be read; validation then reports why.
+func StaffLinePricing(ctx context.Context, c client.Reader, line *billingv1alpha1.InvoiceLine) *billingv1alpha1.ServicePricing {
+	if line.ServicePricing == "" {
+		return nil
+	}
+	return chargePricing(ctx, c, &billingv1alpha1.ChargeServicePricingRef{Name: line.ServicePricing})
+}
+
+// CompleteStaffLine fills in what staff left out of a line they add or
+// change, from its catalog item: description, unit price, unit, SKU and tax
+// code. The service period defaults to the account's current billing
+// period. Its amount and discount are always worked out here; an error says
+// why they couldn't be. pricing and account may be nil.
+func CompleteStaffLine(line *billingv1alpha1.InvoiceLine, pricing *billingv1alpha1.ServicePricing,
+	account *billingv1alpha1.BillingAccount, now time.Time, fldPath *field.Path) field.ErrorList {
+	// Never staff's to set: it's the catalog item's, and internal.
+	line.SKU = ""
+	if pricing != nil {
+		line.SKU = pricing.Spec.SKU
+		if line.Description == "" {
+			line.Description = pricing.Spec.DisplayName
+			if line.Description == "" {
+				line.Description = pricing.Name
+			}
+		}
+		if line.UnitAmount == "" {
+			if amount, ok := UnitAmountString(pricing.Spec.Amount); ok {
+				line.UnitAmount = amount
+			}
+		}
+		if line.Unit == "" && len(pricing.Spec.PricingUnit) <= staffLineUnitMaxLength {
+			line.Unit = pricing.Spec.PricingUnit
+		}
+		if line.TaxCode == "" && pricing.Spec.Tax != nil {
+			line.TaxCode = pricing.Spec.Tax.Code
+			if !pricing.Spec.Tax.IsTaxable() {
+				line.TaxCode = billingv1alpha1.NontaxableTaxCode
+			}
+		}
+	}
+	if line.Period == nil && account != nil {
+		days := ChargeDefaultServicePeriod(account, now)
+		start, err1 := time.Parse(ChargeDateLayout, days.Start)
+		last, err2 := time.Parse(ChargeDateLayout, days.End)
+		if err1 == nil && err2 == nil {
+			line.Period = &billingv1alpha1.BilledPeriod{
+				Start: metav1.NewTime(start),
+				End:   metav1.NewTime(last.AddDate(0, 0, 1)),
+			}
+		}
+	}
+
+	var errs field.ErrorList
+	switch {
+	case line.Quantity == "":
+		errs = append(errs, field.Required(fldPath.Child("quantity"), "a quantity is required"))
+	case !staffLineQuantity.MatchString(line.Quantity):
+		errs = append(errs, field.Invalid(fldPath.Child("quantity"), line.Quantity,
+			"must be more than 0, with up to two decimal places"))
+	}
+	switch {
+	case line.UnitAmount == "" && line.ServicePricing == "":
+		errs = append(errs, field.Required(fldPath.Child("unitAmount"), "a custom item needs a price"))
+	case line.UnitAmount == "":
+		errs = append(errs, field.Required(fldPath.Child("unitAmount"), fmt.Sprintf(
+			"a price is required: service pricing %q doesn't exist, or has no single price with up to twelve decimal places", line.ServicePricing)))
+	case !staffLineUnitAmount.MatchString(line.UnitAmount):
+		errs = append(errs, field.Invalid(fldPath.Child("unitAmount"), line.UnitAmount,
+			"must be zero or more, with up to twelve decimal places; give money back with a credit, not a negative line"))
+	}
+	if line.DiscountPercent == "" && line.Discount != "" {
+		errs = append(errs, field.Invalid(fldPath.Child("discount"), line.Discount,
+			"billing works out a staff line's discount: set discountPercent"))
+	}
+	if len(errs) > 0 {
+		return errs
+	}
+	amount, discount, err := lineAmounts(line.Quantity, line.UnitAmount, line.DiscountPercent)
+	if err != nil {
+		return field.ErrorList{field.Invalid(fldPath, line.Description, err.Error())}
+	}
+	line.Amount, line.Discount = amount.FloatString(2), ""
+	if discount.Sign() > 0 {
+		line.Discount = discount.FloatString(2)
+	}
+	return nil
+}
+
+// ValidateStaffLines checks the Staff lines newDraft adds or changes, once
+// they're filled in. Lines already on the draft were checked when they were
+// added, so a catalog item withdrawn since, or time passing, never stops
+// billing from updating the draft they're on.
+func ValidateStaffLines(ctx context.Context, c client.Reader, oldDraft, newDraft *billingv1alpha1.InvoiceDraft,
+	account *billingv1alpha1.BillingAccount, now time.Time) field.ErrorList {
+	var errs field.ErrorList
+	for _, i := range ChangedStaffLines(oldDraft, newDraft) {
+		errs = append(errs, validateStaffLine(ctx, c, &newDraft.Spec.Lines[i], account, now,
+			field.NewPath("spec", "lines").Index(i))...)
+	}
+	return errs
+}
+
+func validateStaffLine(ctx context.Context, c client.Reader, line *billingv1alpha1.InvoiceLine,
+	account *billingv1alpha1.BillingAccount, now time.Time, fldPath *field.Path) field.ErrorList {
+	var errs field.ErrorList
+	var pricing *billingv1alpha1.ServicePricing
+	if line.ServicePricing != "" {
+		var pricingErrs field.ErrorList
+		pricing, pricingErrs = validateStaffLinePricing(ctx, c, line.ServicePricing, account, fldPath.Child("servicePricing"))
+		errs = append(errs, pricingErrs...)
+	}
+	switch {
+	case strings.TrimSpace(line.Description) == "":
+		errs = append(errs, field.Required(fldPath.Child("description"), "a description is required"))
+	case len([]rune(line.Description)) > staffLineDescriptionMaxLength:
+		errs = append(errs, field.TooLong(fldPath.Child("description"), "", staffLineDescriptionMaxLength))
+	}
+	if line.ServiceKey != "" {
+		errs = append(errs, field.Forbidden(fldPath.Child("serviceKey"), "only lines billing writes bill a service"))
+	}
+	if line.Rate != "" {
+		errs = append(errs, field.Forbidden(fldPath.Child("rate"), "only usage lines have a rate"))
+	}
+	if line.TaxCode == billingv1alpha1.NontaxableTaxCode && strings.TrimSpace(line.Note) == "" &&
+		(pricing == nil || pricing.Spec.Tax.IsTaxable()) {
+		errs = append(errs, field.Required(fldPath.Child("note"), "a line that isn't taxed needs a note saying why"))
+	}
+	return append(errs, validateStaffLinePeriod(line.Period, now, fldPath.Child("period"))...)
+}
+
+// validateStaffLinePricing checks a line's catalog item, as a charge's: a
+// OneTime or Recurring pricing in USD, and a customer's own price only for
+// the account whose contract has it.
+func validateStaffLinePricing(ctx context.Context, c client.Reader, name string,
+	account *billingv1alpha1.BillingAccount, fldPath *field.Path) (*billingv1alpha1.ServicePricing, field.ErrorList) {
+	var pricing billingv1alpha1.ServicePricing
+	if err := c.Get(ctx, types.NamespacedName{Namespace: defaultPricingNamespace, Name: name}, &pricing); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, field.ErrorList{field.NotFound(fldPath, name)}
+		}
+		return nil, field.ErrorList{field.InternalError(fldPath, fmt.Errorf("reading service pricing: %w", err))}
+	}
+	var errs field.ErrorList
+	switch pricing.Spec.ChargeType {
+	case billingv1alpha1.ChargeTypeOneTime, billingv1alpha1.ChargeTypeRecurring:
+	default:
+		errs = append(errs, field.Invalid(fldPath, name, fmt.Sprintf(
+			"service pricing %q is %s; a staff line needs a OneTime or Recurring one", name, pricing.Spec.ChargeType)))
+	}
+	if pricing.Spec.Currency != "" && pricing.Spec.Currency != "USD" {
+		errs = append(errs, field.Invalid(fldPath, name, fmt.Sprintf(
+			"service pricing %q is in %s; invoices are USD only", name, pricing.Spec.Currency)))
+	}
+	if pricing.Spec.BasedOn != "" && account != nil {
+		ok, err := accountContractHasPricing(ctx, c, account, defaultPricingNamespace, name)
+		if err != nil {
+			errs = append(errs, field.InternalError(fldPath, err))
+		} else if !ok {
+			errs = append(errs, field.Invalid(fldPath, name, fmt.Sprintf(
+				"service pricing %q is a customer's own price, and it isn't one of billing account %q's contract fees", name, account.Name)))
+		}
+	}
+	return &pricing, errs
+}
+
+// validateStaffLinePeriod checks a line's service period: whole UTC days,
+// within the bounds a charge's has, which catch typos in the year.
+func validateStaffLinePeriod(period *billingv1alpha1.BilledPeriod, now time.Time, fldPath *field.Path) field.ErrorList {
+	if period == nil {
+		return field.ErrorList{field.Required(fldPath, "a service period is required")}
+	}
+	start, end := period.Start.UTC(), period.End.UTC()
+	today := now.UTC().Truncate(24 * time.Hour)
+	var errs field.ErrorList
+	for _, at := range []struct {
+		name string
+		t    time.Time
+	}{{"start", start}, {"end", end}} {
+		if !at.t.Equal(at.t.Truncate(24 * time.Hour)) {
+			errs = append(errs, field.Invalid(fldPath.Child(at.name), at.t.Format(time.RFC3339), "must be midnight UTC"))
+		}
+	}
+	switch {
+	case !end.After(start):
+		errs = append(errs, field.Invalid(fldPath.Child("end"), end.Format(time.RFC3339), "the service period must end after it starts"))
+	case end.After(start.AddDate(chargePeriodMaxYearsLong, 0, 1)):
+		errs = append(errs, field.Invalid(fldPath.Child("end"), end.Format(time.RFC3339),
+			fmt.Sprintf("the service period can't be longer than %d years", chargePeriodMaxYearsLong)))
+	}
+	if start.Before(today.AddDate(-chargePeriodMaxYearsBack, 0, 0)) {
+		errs = append(errs, field.Invalid(fldPath.Child("start"), start.Format(time.RFC3339),
+			fmt.Sprintf("the service period can't start more than %d years ago", chargePeriodMaxYearsBack)))
+	}
+	if end.After(today.AddDate(chargePeriodMaxYearsAhead, 0, 1)) {
+		errs = append(errs, field.Invalid(fldPath.Child("end"), end.Format(time.RFC3339),
+			fmt.Sprintf("the service period can't end more than %d years from now", chargePeriodMaxYearsAhead)))
+	}
+	return errs
+}

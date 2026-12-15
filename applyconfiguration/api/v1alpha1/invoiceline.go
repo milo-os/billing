@@ -13,6 +13,12 @@ import (
 //
 // InvoiceLine is one line of an invoice. Amounts are decimal strings in
 // the account's currency, rounded to the cent; negative for a credit.
+//
+// On a Staff line, staff give a quantity, and either a servicePricing from
+// the price list or a description and unitAmount of their own. Billing
+// fills in what they leave out from the price list when the line is added
+// or changed, and always works out amount and discount, and sets sku and
+// addedBy, itself.
 type InvoiceLineApplyConfiguration struct {
 	// Source is where the line comes from.
 	Source *apiv1alpha1.InvoiceLineSource `json:"source,omitempty"`
@@ -26,29 +32,44 @@ type InvoiceLineApplyConfiguration struct {
 	// Unset for the catch-all rate and a price with one rate.
 	Rate *string `json:"rate,omitempty"`
 	// Period is what the line bills for: a service's period, or a usage
-	// period. Every billing line has one.
+	// period. Every billing line has one. On a Staff line it's the service
+	// period, in whole UTC days, and defaults to the account's current
+	// billing period.
 	Period *BilledPeriodApplyConfiguration `json:"period,omitempty"`
 	// Quantity is how many, or how much was used, as a decimal string.
 	Quantity *string `json:"quantity,omitempty"`
-	// UnitAmount is the price of one unit, when the line has one.
+	// UnitAmount is the price of one unit, when the line has one. On a
+	// Staff line it defaults to the servicePricing's amount.
 	UnitAmount *string `json:"unitAmount,omitempty"`
 	// Unit is what the quantity counts, such as "vcpu-hour".
 	Unit *string `json:"unit,omitempty"`
-	// Amount is the line's amount before its discount.
+	// Amount is the line's amount before its discount. On a Staff line it's
+	// quantity × unitAmount, which billing works out.
 	Amount *string `json:"amount,omitempty"`
-	// Discount is what comes off Amount. Unset is none.
+	// DiscountPercent, on a Staff line, is a percentage off it, more than 0
+	// and up to 100, with up to two decimal places (e.g. "10"). Billing
+	// works out discount from it, which must come to whole cents.
+	DiscountPercent *string `json:"discountPercent,omitempty"`
+	// Discount is what comes off Amount. Unset is none. On a Staff line
+	// it's worked out from discountPercent.
 	Discount *string `json:"discount,omitempty"`
 	// ServicePricing is the name of the ServicePricing the line is priced
-	// from, when it is.
+	// from, when it is. On a Staff line, a OneTime or Recurring one from the
+	// price list; without it the line is a custom item.
 	ServicePricing *string `json:"servicePricing,omitempty"`
 	// SKU is the product's SKU, for reporting. Never shown to the
 	// customer.
 	SKU *string `json:"sku,omitempty"`
-	// TaxCode is the line's tax code.
+	// TaxCode is the line's tax code. On a Staff line it defaults to the
+	// servicePricing's, and NontaxableTaxCode, for a line that's never
+	// taxed, needs a note saying why unless the servicePricing has it.
 	TaxCode *string `json:"taxCode,omitempty"`
 	// Note is for staff only, such as why a Staff line was added. It
 	// stays on the draft and isn't copied to the customer's Invoice.
 	Note *string `json:"note,omitempty"`
+	// AddedBy is who added a Staff line, or last changed it. Billing sets
+	// it from the request. Like the note, it stays on the draft.
+	AddedBy *string `json:"addedBy,omitempty"`
 }
 
 // InvoiceLineApplyConfiguration constructs a declarative configuration of the InvoiceLine type for use with
@@ -129,6 +150,14 @@ func (b *InvoiceLineApplyConfiguration) WithAmount(value string) *InvoiceLineApp
 	return b
 }
 
+// WithDiscountPercent sets the DiscountPercent field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the DiscountPercent field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithDiscountPercent(value string) *InvoiceLineApplyConfiguration {
+	b.DiscountPercent = &value
+	return b
+}
+
 // WithDiscount sets the Discount field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the Discount field is set to the value of the last call.
@@ -166,5 +195,13 @@ func (b *InvoiceLineApplyConfiguration) WithTaxCode(value string) *InvoiceLineAp
 // If called multiple times, the Note field is set to the value of the last call.
 func (b *InvoiceLineApplyConfiguration) WithNote(value string) *InvoiceLineApplyConfiguration {
 	b.Note = &value
+	return b
+}
+
+// WithAddedBy sets the AddedBy field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the AddedBy field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithAddedBy(value string) *InvoiceLineApplyConfiguration {
+	b.AddedBy = &value
 	return b
 }

@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
+	"go.miloapis.com/billing/internal/validation"
 )
 
 func reconcileSend(t *testing.T, cl client.Client, name string) error {
@@ -54,7 +55,7 @@ func TestInvoiceSend(t *testing.T) {
 	reconcileRun(t, cl, usage, "2027-01-10T09:00:00Z")
 	draft := getDraft(t, cl, "acme-2027-01-15")
 	draft.Spec.Lines = append(draft.Spec.Lines, billingv1alpha1.InvoiceLine{
-		Source: billingv1alpha1.InvoiceLineSourceStaff, Description: "Remote hands", Amount: "150.00", Note: "ticket 123",
+		Source: billingv1alpha1.InvoiceLineSourceStaff, Description: "Remote hands", Amount: "150.00", Note: "ticket 123", AddedBy: "sam@example.com",
 	})
 	if err := cl.Update(context.Background(), draft); err != nil {
 		t.Fatal(err)
@@ -86,7 +87,7 @@ func TestInvoiceSend(t *testing.T) {
 	}
 	for i, l := range inv.Spec.Lines {
 		want := draft.Spec.Lines[i]
-		want.Note = ""
+		want.Note, want.AddedBy = "", ""
 		if !apiequality.Semantic.DeepEqual(l, want) {
 			t.Errorf("invoice line %d = %+v, want %+v", i, l, want)
 		}
@@ -232,6 +233,15 @@ func TestInvoicePeriodSentNow(t *testing.T) {
 	if !p.Start.Time.Equal(runDay("2027-01-20")) || !p.End.Time.Equal(runDay("2027-01-20")) {
 		t.Errorf("period = %s to %s, want the day it's sent", p.Start, p.End)
 	}
+	month := func(start, end string) billingv1alpha1.InvoiceLine {
+		return billingv1alpha1.InvoiceLine{Period: &billingv1alpha1.BilledPeriod{
+			Start: metav1.NewTime(runDay(start)), End: metav1.NewTime(runDay(end)),
+		}}
+	}
+	d.Spec.Lines = []billingv1alpha1.InvoiceLine{month("2027-01-10", "2027-01-11"), month("2026-12-01", "2027-01-01")}
+	if p := invoicePeriod(d); !p.Start.Time.Equal(runDay("2026-12-01")) || !p.End.Time.Equal(runDay("2027-01-11").Add(-time.Second)) {
+		t.Errorf("period = %s to %s, want from the first to the last day its lines are for", p.Start, p.End)
+	}
 	d.Spec.Send = billingv1alpha1.InvoiceDraftSendOnDate
 	if p := invoicePeriod(d); !p.Start.Time.Equal(runDay("2026-12-20")) || !p.End.Time.Equal(runDay("2027-01-20").Add(-time.Second)) {
 		t.Errorf("period = %s to %s, want the month up to its date", p.Start, p.End)
@@ -247,7 +257,7 @@ func TestInvoiceSendHoldsTooManyLines(t *testing.T) {
 			Date:              metav1.NewTime(runDay("2027-01-15")),
 		},
 	}
-	for i := 0; i <= MaxInvoiceLines; i++ {
+	for i := 0; i <= validation.MaxInvoiceLines; i++ {
 		draft.Spec.Lines = append(draft.Spec.Lines, billingv1alpha1.InvoiceLine{
 			Source: billingv1alpha1.InvoiceLineSourceStaff, Description: "Remote hands", Amount: "1.00",
 		})
@@ -277,5 +287,77 @@ func TestInvoiceSendHoldsTooManyLines(t *testing.T) {
 	}
 	if _, ok := getInvoice(t, cl, "acme-2027-01-15"); ok {
 		t.Fatal("sent an invoice with too many lines")
+	}
+}
+
+// separateInvoice is an invoice of $150.00 staff make for the account.
+func separateInvoice(send billingv1alpha1.InvoiceDraftSend) *billingv1alpha1.InvoiceDraft {
+	return &billingv1alpha1.InvoiceDraft{
+		ObjectMeta: metav1.ObjectMeta{Namespace: runNS, Name: "acme-x7k2p"},
+		Spec: billingv1alpha1.InvoiceDraftSpec{
+			BillingAccountRef: billingv1alpha1.BillingAccountRef{Name: "acme"},
+			Date:              metav1.NewTime(runDay("2027-01-20")),
+			Send:              send,
+			Lines: []billingv1alpha1.InvoiceLine{{
+				Source: billingv1alpha1.InvoiceLineSourceStaff, Description: "Remote hands",
+				Quantity: "1", UnitAmount: "150.00", Amount: "150.00", Note: "ticket 123", AddedBy: "sam@example.com",
+				Period: &billingv1alpha1.BilledPeriod{Start: metav1.NewTime(runDay("2027-01-20")), End: metav1.NewTime(runDay("2027-01-21"))},
+			}},
+		},
+	}
+}
+
+func TestInvoiceSendSeparateInvoice(t *testing.T) {
+	cl := switched(t)
+	if err := cl.Create(context.Background(), separateInvoice(billingv1alpha1.InvoiceDraftSendManual)); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := reconcileSend(t, cl, "acme-x7k2p"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	draft := getDraft(t, cl, "acme-x7k2p")
+	if draft.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft || draft.Status.Total != "150.00" {
+		t.Fatalf("status = %+v, want a Draft of 150.00", draft.Status)
+	}
+	if _, ok := getInvoice(t, cl, "acme-x7k2p"); ok {
+		t.Fatal("sent before staff asked for it")
+	}
+
+	draft.Spec.Send = billingv1alpha1.InvoiceDraftSendNow
+	if err := cl.Update(context.Background(), draft); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcileSend(t, cl, "acme-x7k2p"); err != nil {
+		t.Fatal(err)
+	}
+	if draft = getDraft(t, cl, "acme-x7k2p"); draft.Status.Phase != billingv1alpha1.InvoiceDraftPhaseSent {
+		t.Fatalf("phase = %s, want Sent", draft.Status.Phase)
+	}
+	inv, ok := getInvoice(t, cl, "acme-x7k2p")
+	if !ok || len(inv.Spec.Lines) != 1 || inv.Spec.Lines[0].Amount != "150.00" {
+		t.Fatalf("invoice = %+v", inv)
+	}
+	if l := inv.Spec.Lines[0]; l.Note != "" || l.AddedBy != "" {
+		t.Errorf("the customer's invoice has the note %q and who added it %q", l.Note, l.AddedBy)
+	}
+}
+
+// A separate invoice, even a later one carrying the account's label, isn't
+// one of the account's dated invoices: it doesn't move its next date.
+func TestInvoiceRunIgnoresSeparateInvoices(t *testing.T) {
+	cl := switched(t)
+	separate := separateInvoice(billingv1alpha1.InvoiceDraftSendNow)
+	separate.Labels = map[string]string{InvoiceRunAccountLabel: "acme"}
+	if err := cl.Create(context.Background(), separate); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcileSend(t, cl, separate.Name); err != nil {
+		t.Fatal(err)
+	}
+	reconcileRun(t, cl, &fakeUsage{complete: runDay("2027-01-15")}, "2027-01-10T09:00:00Z")
+	if d := getDraft(t, cl, "acme-2027-01-15"); d.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft {
+		t.Fatalf("upcoming invoice = %+v", d.Status)
 	}
 }
