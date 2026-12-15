@@ -160,6 +160,11 @@ func TestValidateOfferDelete(t *testing.T) {
 	deletingUser.Finalizers = []string{"test"}
 	otherUser := user.DeepCopy()
 	otherUser.Spec.OfferRef.Name = "standard"
+	pastUser := otherUser.DeepCopy()
+	pastUser.Status.Offers = []billingv1alpha1.OfferPeriod{{Name: "acme-contract-v1"}, {Name: "standard"}}
+	deletingPastUser := deletingUser.DeepCopy()
+	deletingPastUser.Spec.OfferRef.Name = "standard"
+	deletingPastUser.Status.Offers = pastUser.Status.Offers
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "org-acme", UID: "org-acme-uid"}}
 
 	tests := []struct {
@@ -172,6 +177,8 @@ func TestValidateOfferDelete(t *testing.T) {
 		{name: "a published offer nothing uses", offer: published(), objs: []client.Object{otherUser}, allowed: true},
 		{name: "a published offer an entitlement bills on", offer: published(), objs: []client.Object{user}},
 		{name: "a published offer a contract moves onto when it stops", offer: published(), objs: []client.Object{afterUser}},
+		{name: "a published offer an entitlement was billed on before", offer: published(), objs: []client.Object{pastUser}},
+		{name: "a published offer only a deleting entitlement was billed on", offer: published(), objs: []client.Object{deletingPastUser}, allowed: true},
 		{name: "a published offer only a deleting entitlement uses", offer: published(), objs: []client.Object{deletingUser}, allowed: true},
 		{name: "a published offer in use whose owner is gone", offer: ownedBy("org-gone"), objs: []client.Object{user}, allowed: true},
 		{name: "a published offer in use whose owner is still there", offer: ownedBy("org-acme"), objs: []client.Object{user, ns}},

@@ -748,8 +748,7 @@ func ValidateOfferDelete(ctx context.Context, c client.Reader, offer *billingv1a
 		return nil
 	}
 	return field.ErrorList{field.Forbidden(fldPath, fmt.Sprintf(
-		"offer %q is published and billing entitlement %s/%s %s, so it can't be deleted: "+
-			"move the entitlement onto another offer first",
+		"offer %q is published and billing entitlement %s/%s %s",
 		offer.Name, user.Namespace, user.Name, use))}
 }
 
@@ -760,10 +759,15 @@ func offerUser(entitlements []billingv1alpha1.BillingEntitlement, offerName stri
 			continue
 		}
 		if be.Spec.OfferRef.Name == offerName {
-			return be, "bills its account on it"
+			return be, "bills its account on it, so it can't be deleted: move the entitlement onto another offer first"
 		}
 		if c := be.Spec.Contract; c != nil && c.Term != nil && c.Term.OfferAfterRef != nil && c.Term.OfferAfterRef.Name == offerName {
-			return be, "moves its account onto it when the contract stops"
+			return be, "moves its account onto it when the contract stops, so it can't be deleted: move the entitlement onto another offer first"
+		}
+		for _, past := range be.Status.Offers {
+			if past.Name == offerName {
+				return be, "was billed on it, so it can't be deleted: billing still works out the account's invoices from it"
+			}
 		}
 	}
 	return nil, ""
