@@ -132,6 +132,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.InvoiceDraftApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraftHold"):
 		return &apiv1alpha1.InvoiceDraftHoldApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraftPreview"):
+		return &apiv1alpha1.InvoiceDraftPreviewApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraftSpec"):
 		return &apiv1alpha1.InvoiceDraftSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraftStatus"):
