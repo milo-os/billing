@@ -73,7 +73,7 @@ type InvoiceStatusApplyConfiguration struct {
 	StartingBalance *string `json:"startingBalance,omitempty"`
 	// Lines are the charges on the invoice, in the invoice's order. Empty
 	// when the provider didn't report them.
-	Lines []InvoiceLineApplyConfiguration `json:"lines,omitempty"`
+	Lines []InvoiceStatusLineApplyConfiguration `json:"lines,omitempty"`
 	// Taxes break tax down by what was charged and where. An entry with a
 	// zero amount says why nothing was charged.
 	Taxes []InvoiceTaxApplyConfiguration `json:"taxes,omitempty"`
@@ -248,7 +248,7 @@ func (b *InvoiceStatusApplyConfiguration) WithStartingBalance(value string) *Inv
 // WithLines adds the given value to the Lines field in the declarative configuration
 // and returns the receiver, so that objects can be build by chaining "With" function invocations.
 // If called multiple times, values provided by each call will be appended to the Lines field.
-func (b *InvoiceStatusApplyConfiguration) WithLines(values ...*InvoiceLineApplyConfiguration) *InvoiceStatusApplyConfiguration {
+func (b *InvoiceStatusApplyConfiguration) WithLines(values ...*InvoiceStatusLineApplyConfiguration) *InvoiceStatusApplyConfiguration {
 	for i := range values {
 		if values[i] == nil {
 			panic("nil value passed to WithLines")

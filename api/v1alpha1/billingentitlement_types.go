@@ -10,6 +10,21 @@ import (
 // Offer exists and is in the GA launch stage.
 const BillingEntitlementConditionOfferAssigned = "OfferAssigned"
 
+// BillingEntitlementInvoiceRunSwitchDateAnnotation records the account's
+// switch date, as YYYY-MM-DD: the first invoice date billing builds for
+// it, a billing day no service's period runs across. Billing switches the
+// account on the billing day before. OpenMeter's subscription ends on it,
+// and its last invoice, that day, bills what was used before it. Billing
+// bills from it on: usage from the switch date, every service period that
+// starts on or after it, and all of a service made on or after it. The
+// account's Offer and contract can't change between switching and the
+// switch date. Billing sets it once, when it switches the account.
+const BillingEntitlementInvoiceRunSwitchDateAnnotation = "billing.miloapis.com/invoice-run-switch-date"
+
+// BillingEntitlementConditionInvoiceRun is True once billing builds the
+// account's invoices, and False with the reason when it can't switch it.
+const BillingEntitlementConditionInvoiceRun = "InvoiceRun"
+
 // BillingEntitlementContractStoppedAtAnnotation records when billing moved
 // an account onto its contract's term.offerAfterRef because the contract
 // stopped. Billing does it once, so staff may change offerRef after.
@@ -22,6 +37,7 @@ const BillingEntitlementContractStoppedAtAnnotation = "billing.miloapis.com/cont
 // ServiceEntitlement in service-catalog.
 //
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.contract) || has(self.contract)",message="a contract can't be removed"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.invoiceDay) || has(self.invoiceDay)",message="invoiceDay can't be removed once set"
 type BillingEntitlementSpec struct {
 	// BillingAccountRef references the BillingAccount in the same
 	// namespace.
@@ -49,6 +65,19 @@ type BillingEntitlementSpec struct {
 	//
 	// +kubebuilder:validation:Optional
 	Contract *BillingContract `json:"contract,omitempty"`
+
+	// InvoiceDay is the day of the month, 1 to 28, the account is invoiced
+	// on once billing builds its invoices. Billing sets it from the first
+	// day the account uses anything, committed or usage, moving the 29th
+	// to the 31st to the 1st. It stays fixed after that: staff can move it
+	// as an exception, and the next invoice covers the gap. Once set, it
+	// can't be removed. It replaces contract.billingDay and
+	// billingDayOfMonth, which billing providers read until then.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=28
+	InvoiceDay int32 `json:"invoiceDay,omitempty"`
 }
 
 // ContractBillingDay is the day of the month a contract bills on.
@@ -228,6 +257,91 @@ type BillingEntitlementStatus struct {
 	//
 	// +kubebuilder:validation:Optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// Services is where billing has got to with each of the account's
+	// services: the last period it billed and the next renewal. Written by
+	// billing's invoice run.
+	//
+	// +kubebuilder:validation:Optional
+	// +listType=map
+	// +listMapKey=key
+	Services []ServiceBillingStatus `json:"services,omitempty"`
+
+	// Offers is every Offer the account has been on, oldest first, and when
+	// each started applying. Billing adds one whenever offerRef changes.
+	// The invoice run reads it for each service's terms over time: a line
+	// whose key is on a later Offer is the same service, and a line dropped
+	// from a later Offer has ended.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=500
+	// +listType=atomic
+	Offers []OfferPeriod `json:"offers,omitempty"`
+}
+
+// OfferPeriod is an Offer an account was on, from when it started
+// applying.
+type OfferPeriod struct {
+	// Name of the Offer.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+
+	// From is when the Offer started applying to the account. It can be
+	// before MadeAt, for a contract that starts in the past.
+	//
+	// +kubebuilder:validation:Required
+	From metav1.Time `json:"from"`
+
+	// MadeAt is when offerRef changed to the Offer. A change to a service
+	// takes effect from its first renewal on or after both From and
+	// MadeAt, so a backdated change never reaches a period that had
+	// already started.
+	//
+	// +kubebuilder:validation:Optional
+	MadeAt *metav1.Time `json:"madeAt,omitempty"`
+}
+
+// ServiceBillingStatus is where billing has got to with one service.
+// Periods start at midnight UTC and end before their end, at whole
+// seconds.
+type ServiceBillingStatus struct {
+	// Key is the service's Offer line key.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Key string `json:"key"`
+
+	// LastBilledPeriod is the last period billed for the service on an
+	// invoice that isn't voided. Unset until its first invoice.
+	//
+	// +kubebuilder:validation:Optional
+	LastBilledPeriod *BilledPeriod `json:"lastBilledPeriod,omitempty"`
+
+	// NextRenewalAt is when the service's next period starts. Unset once
+	// it has ended.
+	//
+	// +kubebuilder:validation:Optional
+	NextRenewalAt *metav1.Time `json:"nextRenewalAt,omitempty"`
+}
+
+// BilledPeriod is a period a service was billed for: from start, up to
+// but not including end.
+//
+// +kubebuilder:validation:XValidation:rule="self.end > self.start",message="a period must end after it starts"
+type BilledPeriod struct {
+	// Start is when the period starts.
+	//
+	// +kubebuilder:validation:Required
+	Start metav1.Time `json:"start"`
+
+	// End is when the next period starts.
+	//
+	// +kubebuilder:validation:Required
+	End metav1.Time `json:"end"`
 }
 
 // BillingEntitlement is the Schema for the billingentitlements API.
@@ -239,6 +353,7 @@ type BillingEntitlementStatus struct {
 // +kubebuilder:printcolumn:name="BillingAccount",type=string,JSONPath=`.spec.billingAccountRef.name`
 // +kubebuilder:printcolumn:name="Offer",type=string,JSONPath=`.spec.offerRef.name`
 // +kubebuilder:printcolumn:name="Contract Start",type=date,JSONPath=`.spec.contract.startsAt`,priority=1
+// +kubebuilder:printcolumn:name="Invoice Day",type=integer,JSONPath=`.spec.invoiceDay`,priority=1
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +genclient
 type BillingEntitlement struct {

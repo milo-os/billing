@@ -43,11 +43,13 @@ spec:
         description: |-
           Invoice is the Schema for the invoices API.
 
-          Invoice is the provider-written, vendor-agnostic record of a billing
-          account's invoice for a period. Names are deterministic
-          (`<billing-account>-<year>-<month>`) so creation is idempotent.
-          Vendor identifiers live as provider-prefixed annotations, not typed
-          fields.
+          Invoice is the vendor-agnostic record of a billing account's invoice
+          for a period. A provider writes the ones it made from its own system,
+          named `<billing-account>-<year>-<month>`. Billing writes the ones it
+          built, with their lines, when it sends an InvoiceDraft, under the
+          draft's name. Either way the name is deterministic, so creation is
+          idempotent. Vendor identifiers live as provider-prefixed annotations,
+          not typed fields, and the invoicing provider writes status.
         properties:
           apiVersion:
             description: |-
@@ -70,8 +72,9 @@ spec:
             description: |-
               InvoiceSpec defines the desired state of an Invoice.
 
-              Invoice is created and updated exclusively by an invoicing provider —
-              never by a consumer or the portal. Spec fields are immutable once set.
+              An Invoice is created by an invoicing provider, from an invoice in its
+              own system, or by billing, when it sends an InvoiceDraft. Never by a
+              consumer or the portal. Spec fields are immutable once set.
             properties:
               billingAccountRef:
                 description: |-
@@ -89,6 +92,123 @@ spec:
                 x-kubernetes-validations:
                 - message: billingAccountRef is immutable
                   rule: self == oldSelf
+              lines:
+                description: |-
+                  Lines, on an invoice billing built, are what it bills: the lines of
+                  the InvoiceDraft it was sent from, without their staff notes. The
+                  invoicing provider writes them to its system and reports back in
+                  status. An invoice a provider made from its own system has none.
+                  Immutable once set. At most 250, the most a Stripe invoice takes.
+                items:
+                  description: |-
+                    InvoiceLine is one line of an invoice. Amounts are decimal strings in
+                    the account's currency, rounded to the cent; negative for a credit.
+                  properties:
+                    amount:
+                      description: Amount is the line's amount before its discount.
+                      maxLength: 32
+                      pattern: ^-?[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    description:
+                      description: Description is what the customer sees on the line.
+                      maxLength: 500
+                      minLength: 1
+                      type: string
+                    discount:
+                      description: Discount is what comes off Amount. Unset is none.
+                      maxLength: 32
+                      pattern: ^-?[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    note:
+                      description: |-
+                        Note is for staff only, such as why a Staff line was added. It
+                        stays on the draft and isn't copied to the customer's Invoice.
+                      maxLength: 1000
+                      type: string
+                    period:
+                      description: |-
+                        Period is what the line bills for: a service's period, or a usage
+                        period. Every billing line has one.
+                      properties:
+                        end:
+                          description: End is when the next period starts.
+                          format: date-time
+                          type: string
+                        start:
+                          description: Start is when the period starts.
+                          format: date-time
+                          type: string
+                      required:
+                      - end
+                      - start
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a period must end after it starts
+                        rule: self.end > self.start
+                    quantity:
+                      description: Quantity is how many, or how much was used, as
+                        a decimal string.
+                      maxLength: 32
+                      pattern: ^[0-9]+(\.[0-9]+)?$
+                      type: string
+                    rate:
+                      description: |-
+                        Rate is the rate of a usage line's price, when the price has one per
+                        dimension value, as "<dimension>=<value>", such as "region=us-east".
+                        Unset for the catch-all rate and a price with one rate.
+                      maxLength: 200
+                      type: string
+                    serviceKey:
+                      description: |-
+                        ServiceKey is the key of the Offer line the line bills, or the
+                        service its usage was under.
+                      maxLength: 63
+                      type: string
+                    servicePricing:
+                      description: |-
+                        ServicePricing is the name of the ServicePricing the line is priced
+                        from, when it is.
+                      maxLength: 253
+                      type: string
+                    sku:
+                      description: |-
+                        SKU is the product's SKU, for reporting. Never shown to the
+                        customer.
+                      maxLength: 64
+                      type: string
+                    source:
+                      description: Source is where the line comes from.
+                      enum:
+                      - Service
+                      - Usage
+                      - Credit
+                      - Staff
+                      type: string
+                    taxCode:
+                      description: TaxCode is the line's tax code.
+                      maxLength: 64
+                      type: string
+                    unit:
+                      description: Unit is what the quantity counts, such as "vcpu-hour".
+                      maxLength: 64
+                      type: string
+                    unitAmount:
+                      description: UnitAmount is the price of one unit, when the line
+                        has one.
+                      maxLength: 32
+                      pattern: ^-?[0-9]+(\.[0-9]+)?$
+                      type: string
+                  required:
+                  - amount
+                  - description
+                  - source
+                  type: object
+                maxItems: 250
+                type: array
+                x-kubernetes-list-type: atomic
+                x-kubernetes-validations:
+                - message: an invoice's lines have no staff notes
+                  rule: self.all(l, !has(l.note))
               period:
                 description: Period is the billing period this invoice covers. Immutable
                   once set.
@@ -114,6 +234,10 @@ spec:
             - billingAccountRef
             - period
             type: object
+            x-kubernetes-validations:
+            - message: lines are immutable
+              rule: has(self.lines) == has(oldSelf.lines) && (!has(self.lines) ||
+                self.lines == oldSelf.lines)
           status:
             description: |-
               InvoiceStatus defines the observed state of an Invoice. Populated
@@ -366,8 +490,9 @@ spec:
                   when the provider didn't report them.
                 items:
                   description: |-
-                    InvoiceLine is one charge on an issued invoice: what a previewed line
-                    has, plus what it bills and how it was taxed.
+                    InvoiceStatusLine is one line of an issued invoice, as the provider
+                    reports it: what a previewed line has, plus what it bills and how it was
+                    taxed. InvoiceLine, in spec, is a line billing asked for.
                   properties:
                     amount:
                       description: |-

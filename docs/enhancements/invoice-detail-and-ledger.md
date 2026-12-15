@@ -122,6 +122,12 @@ becomes read the same, plus:
 The SKU isn't on the line. Staff tools read it from the pricing, and it
 never reaches the customer.
 
+An invoice billing builds has lines in `spec` too (see
+[Billing-built invoices](billing-built-invoices.md)). `spec.lines` are what
+billing asked the provider to bill, an `InvoiceLine` each, and never change.
+`status.lines` are what the provider issued, tax included, an
+`InvoiceStatusLine` each.
+
 ### Tax breakdown
 
 `status.taxes` splits `tax` by what was charged, at most 50 entries:

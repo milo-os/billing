@@ -28,4 +28,5 @@ resources:
   - creditgrant.yaml
   - charge.yaml
   - chargedraft.yaml
+  - invoicedraft.yaml
 

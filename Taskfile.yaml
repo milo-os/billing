@@ -17,7 +17,7 @@ vars:
   CHAINSAW_VERSION: "v0.2.15"
   # Keep in sync with the go.miloapis.com/milo version pinned in go.mod.
   # renovate.json's milo manager bumps this and go.mod in one pull request.
-  MILO_REPO_REF: "v0.36.9"
+  MILO_REPO_REF: "v0.36.29"
   # service-catalog release for the Service and ServiceConfiguration CRDs that
   # envtest loads. renovate.json's service-catalog manager bumps this together
   # with the tags in config/dependencies/servicecatalog/kustomization.yaml and

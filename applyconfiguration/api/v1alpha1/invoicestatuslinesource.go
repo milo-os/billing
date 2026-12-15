@@ -8,13 +8,13 @@ import (
 	apiv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 )
 
-// InvoiceLineSourceApplyConfiguration represents a declarative configuration of the InvoiceLineSource type for use
+// InvoiceStatusLineSourceApplyConfiguration represents a declarative configuration of the InvoiceStatusLineSource type for use
 // with apply.
 //
-// InvoiceLineSource is what an invoice line bills.
-type InvoiceLineSourceApplyConfiguration struct {
+// InvoiceStatusLineSource is what an invoice line bills.
+type InvoiceStatusLineSourceApplyConfiguration struct {
 	// Type is Usage, Fee or Charge.
-	Type *apiv1alpha1.InvoiceLineSourceType `json:"type,omitempty"`
+	Type *apiv1alpha1.InvoiceStatusLineSourceType `json:"type,omitempty"`
 	// ServicePricingRef names the pricing the line was billed at. Unset for
 	// a custom charge, which has no pricing of its own.
 	ServicePricingRef *ChargeServicePricingRefApplyConfiguration `json:"servicePricingRef,omitempty"`
@@ -23,16 +23,16 @@ type InvoiceLineSourceApplyConfiguration struct {
 	ChargeRef *InvoiceChargeRefApplyConfiguration `json:"chargeRef,omitempty"`
 }
 
-// InvoiceLineSourceApplyConfiguration constructs a declarative configuration of the InvoiceLineSource type for use with
+// InvoiceStatusLineSourceApplyConfiguration constructs a declarative configuration of the InvoiceStatusLineSource type for use with
 // apply.
-func InvoiceLineSource() *InvoiceLineSourceApplyConfiguration {
-	return &InvoiceLineSourceApplyConfiguration{}
+func InvoiceStatusLineSource() *InvoiceStatusLineSourceApplyConfiguration {
+	return &InvoiceStatusLineSourceApplyConfiguration{}
 }
 
 // WithType sets the Type field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the Type field is set to the value of the last call.
-func (b *InvoiceLineSourceApplyConfiguration) WithType(value apiv1alpha1.InvoiceLineSourceType) *InvoiceLineSourceApplyConfiguration {
+func (b *InvoiceStatusLineSourceApplyConfiguration) WithType(value apiv1alpha1.InvoiceStatusLineSourceType) *InvoiceStatusLineSourceApplyConfiguration {
 	b.Type = &value
 	return b
 }
@@ -40,7 +40,7 @@ func (b *InvoiceLineSourceApplyConfiguration) WithType(value apiv1alpha1.Invoice
 // WithServicePricingRef sets the ServicePricingRef field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the ServicePricingRef field is set to the value of the last call.
-func (b *InvoiceLineSourceApplyConfiguration) WithServicePricingRef(value *ChargeServicePricingRefApplyConfiguration) *InvoiceLineSourceApplyConfiguration {
+func (b *InvoiceStatusLineSourceApplyConfiguration) WithServicePricingRef(value *ChargeServicePricingRefApplyConfiguration) *InvoiceStatusLineSourceApplyConfiguration {
 	b.ServicePricingRef = value
 	return b
 }
@@ -48,7 +48,7 @@ func (b *InvoiceLineSourceApplyConfiguration) WithServicePricingRef(value *Charg
 // WithChargeRef sets the ChargeRef field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the ChargeRef field is set to the value of the last call.
-func (b *InvoiceLineSourceApplyConfiguration) WithChargeRef(value *InvoiceChargeRefApplyConfiguration) *InvoiceLineSourceApplyConfiguration {
+func (b *InvoiceStatusLineSourceApplyConfiguration) WithChargeRef(value *InvoiceChargeRefApplyConfiguration) *InvoiceStatusLineSourceApplyConfiguration {
 	b.ChargeRef = value
 	return b
 }

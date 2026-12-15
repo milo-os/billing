@@ -31,6 +31,14 @@ type BillingEntitlementSpecApplyConfiguration struct {
 	// providers apply the new Offer from the account's next billing date,
 	// so the current month is billed as agreed.
 	Contract *BillingContractApplyConfiguration `json:"contract,omitempty"`
+	// InvoiceDay is the day of the month, 1 to 28, the account is invoiced
+	// on once billing builds its invoices. Billing sets it from the first
+	// day the account uses anything, committed or usage, moving the 29th
+	// to the 31st to the 1st. It stays fixed after that: staff can move it
+	// as an exception, and the next invoice covers the gap. Once set, it
+	// can't be removed. It replaces contract.billingDay and
+	// billingDayOfMonth, which billing providers read until then.
+	InvoiceDay *int32 `json:"invoiceDay,omitempty"`
 }
 
 // BillingEntitlementSpecApplyConfiguration constructs a declarative configuration of the BillingEntitlementSpec type for use with
@@ -60,5 +68,13 @@ func (b *BillingEntitlementSpecApplyConfiguration) WithOfferRef(value *OfferRefe
 // If called multiple times, the Contract field is set to the value of the last call.
 func (b *BillingEntitlementSpecApplyConfiguration) WithContract(value *BillingContractApplyConfiguration) *BillingEntitlementSpecApplyConfiguration {
 	b.Contract = value
+	return b
+}
+
+// WithInvoiceDay sets the InvoiceDay field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the InvoiceDay field is set to the value of the last call.
+func (b *BillingEntitlementSpecApplyConfiguration) WithInvoiceDay(value int32) *BillingEntitlementSpecApplyConfiguration {
+	b.InvoiceDay = &value
 	return b
 }

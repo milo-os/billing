@@ -34,9 +34,13 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"go.miloapis.com/billing/api/usage/v1alpha1.LedgerSource":                schema_billing_api_usage_v1alpha1_LedgerSource(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.LedgerTotals":                schema_billing_api_usage_v1alpha1_LedgerTotals(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.MeterUsage":                  schema_billing_api_usage_v1alpha1_MeterUsage(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.PricedUsageLine":             schema_billing_api_usage_v1alpha1_PricedUsageLine(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.UsageDimensionMatch":         schema_billing_api_usage_v1alpha1_UsageDimensionMatch(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.UsageGrouping":               schema_billing_api_usage_v1alpha1_UsageGrouping(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.UsageGroupingResult":         schema_billing_api_usage_v1alpha1_UsageGroupingResult(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.UsagePoint":                  schema_billing_api_usage_v1alpha1_UsagePoint(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.UsagePricing":                schema_billing_api_usage_v1alpha1_UsagePricing(ref),
+		"go.miloapis.com/billing/api/usage/v1alpha1.UsagePricingOffer":           schema_billing_api_usage_v1alpha1_UsagePricingOffer(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.UsageQuery":                  schema_billing_api_usage_v1alpha1_UsageQuery(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.UsageQueryList":              schema_billing_api_usage_v1alpha1_UsageQueryList(ref),
 		"go.miloapis.com/billing/api/usage/v1alpha1.UsageQuerySpec":              schema_billing_api_usage_v1alpha1_UsageQuerySpec(ref),
@@ -1029,6 +1033,149 @@ func schema_billing_api_usage_v1alpha1_MeterUsage(ref common.ReferenceCallback) 
 	}
 }
 
+func schema_billing_api_usage_v1alpha1_PricedUsageLine(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "PricedUsageLine is the usage one price of an Offer charges for over part of a query's time range. Amounts are decimal strings in Currency, not rounded:\n\n\tamount = amountBeforeDiscounts - discountAmount",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"offer": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Offer is the Offer whose price this is.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"serviceKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ServiceKey is the key of the Offer line (the service) the price belongs to.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"servicePricing": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ServicePricing is the name of the ServicePricing the Offer line snapshotted.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"match": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Match is the dimension value the price is for, when the pricing has a rate per value, such as one per region. Unset for the catch-all rate and for a pricing with one rate.",
+							Ref:         ref("go.miloapis.com/billing/api/usage/v1alpha1.UsageDimensionMatch"),
+						},
+					},
+					"meterDefinition": {
+						SchemaProps: spec.SchemaProps{
+							Description: "MeterDefinition is the name of the MeterDefinition the usage was read from.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"startTime": {
+						SchemaProps: spec.SchemaProps{
+							Description: "StartTime is the start of the usage priced, inclusive.",
+							Ref:         ref(v1.Time{}.OpenAPIModelName()),
+						},
+					},
+					"endTime": {
+						SchemaProps: spec.SchemaProps{
+							Description: "EndTime is the end of the usage priced, exclusive.",
+							Ref:         ref(v1.Time{}.OpenAPIModelName()),
+						},
+					},
+					"quantity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Quantity is the usage in the pricing's unit, after any unit conversion, as a decimal string.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"unit": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Unit is the pricing's unit, such as \"vcpu-hour\".",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"amountBeforeDiscounts": {
+						SchemaProps: spec.SchemaProps{
+							Description: "AmountBeforeDiscounts is what the usage costs at the price.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"discountAmount": {
+						SchemaProps: spec.SchemaProps{
+							Description: "DiscountAmount is what the Offer's discount takes off: \"0\" when nothing is.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"amount": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Amount is what the usage costs after the discount.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"currency": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Currency is the ISO 4217 code of the amounts, for example \"USD\".",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"offer", "serviceKey", "servicePricing", "meterDefinition", "startTime", "endTime", "quantity", "amountBeforeDiscounts", "discountAmount", "amount", "currency"},
+			},
+		},
+		Dependencies: []string{
+			"go.miloapis.com/billing/api/usage/v1alpha1.UsageDimensionMatch", v1.Time{}.OpenAPIModelName()},
+	}
+}
+
+func schema_billing_api_usage_v1alpha1_UsageDimensionMatch(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "UsageDimensionMatch is the dimension value a usage price is for.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"dimension": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Dimension is the dimension, such as \"region\".",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"value": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Value is its value, such as \"us-east\".",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"dimension", "value"},
+			},
+		},
+	}
+}
+
 func schema_billing_api_usage_v1alpha1_UsageGrouping(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -1145,6 +1292,83 @@ func schema_billing_api_usage_v1alpha1_UsagePoint(ref common.ReferenceCallback) 
 					},
 				},
 				Required: []string{"start", "end", "value"},
+			},
+		},
+		Dependencies: []string{
+			v1.Time{}.OpenAPIModelName()},
+	}
+}
+
+func schema_billing_api_usage_v1alpha1_UsagePricing(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "UsagePricing says which prices apply to the usage a query prices.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"offers": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Offers lists the Offer that applied to each part of the time range, oldest first. Together they cover it exactly: the first starts at startTime, each starts where the one before it ends, and the last ends at endTime. An Offer change mid-period is two entries.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: map[string]interface{}{},
+										Ref:     ref("go.miloapis.com/billing/api/usage/v1alpha1.UsagePricingOffer"),
+									},
+								},
+							},
+						},
+					},
+					"tierStartTime": {
+						SchemaProps: spec.SchemaProps{
+							Description: "TierStartTime is where the usage period starts for tiered prices and free allowances: usage from it up to startTime counts towards the tiers but isn't priced again. Defaults to startTime. It's earlier when a usage period is priced in parts, such as a late correction for part of a period, or a child service measured over its parent's period.",
+							Ref:         ref(v1.Time{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"offers"},
+			},
+		},
+		Dependencies: []string{
+			"go.miloapis.com/billing/api/usage/v1alpha1.UsagePricingOffer", v1.Time{}.OpenAPIModelName()},
+	}
+}
+
+func schema_billing_api_usage_v1alpha1_UsagePricingOffer(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "UsagePricingOffer is the Offer that priced usage over part of a query's time range.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Name of the Offer. It must be published.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"startTime": {
+						SchemaProps: spec.SchemaProps{
+							Description: "StartTime is when the Offer starts pricing, inclusive.",
+							Ref:         ref(v1.Time{}.OpenAPIModelName()),
+						},
+					},
+					"endTime": {
+						SchemaProps: spec.SchemaProps{
+							Description: "EndTime is when it stops, exclusive.",
+							Ref:         ref(v1.Time{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"name", "startTime", "endTime"},
 			},
 		},
 		Dependencies: []string{
@@ -1368,12 +1592,18 @@ func schema_billing_api_usage_v1alpha1_UsageQuerySpec(ref common.ReferenceCallba
 							Format:      "",
 						},
 					},
+					"pricing": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Pricing asks for the usage priced line by line, the way an invoice bills it, from the prices of the Offers named here instead of the billing account's plan. Billing's invoice run uses it. Only platform queries can set it, for exactly one billing account, and then projects, meters, groupings, granularity and includeSpend are left unset: the Offers decide what is priced.",
+							Ref:         ref("go.miloapis.com/billing/api/usage/v1alpha1.UsagePricing"),
+						},
+					},
 				},
 				Required: []string{"startTime", "endTime"},
 			},
 		},
 		Dependencies: []string{
-			"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountReference", "go.miloapis.com/billing/api/usage/v1alpha1.UsageGrouping", v1.Time{}.OpenAPIModelName()},
+			"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountReference", "go.miloapis.com/billing/api/usage/v1alpha1.UsageGrouping", "go.miloapis.com/billing/api/usage/v1alpha1.UsagePricing", v1.Time{}.OpenAPIModelName()},
 	}
 }
 
@@ -1442,11 +1672,43 @@ func schema_billing_api_usage_v1alpha1_UsageQueryStatus(ref common.ReferenceCall
 							Format:      "",
 						},
 					},
+					"lines": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Lines holds the priced usage when spec.pricing is set: one line per usage price of each Offer that had usage over its part of the time range. Prices without usage are left out. Amounts aren't rounded: the invoice rounds each line once.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: map[string]interface{}{},
+										Ref:     ref("go.miloapis.com/billing/api/usage/v1alpha1.PricedUsageLine"),
+									},
+								},
+							},
+						},
+					},
+					"pricingError": {
+						SchemaProps: spec.SchemaProps{
+							Description: "PricingError explains why Lines is left empty when spec.pricing is set: an Offer couldn't be read, or some usage couldn't be. Lines are all or nothing, so an invoice is never built from part of the usage.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"usageCompleteThrough": {
+						SchemaProps: spec.SchemaProps{
+							Description: "UsageCompleteThrough is how far the usage pipeline had got when the query ran, when spec.pricing is set: usage before it is in, apart from late events replayed later. Billing waits for it to reach the end of a period before freezing the period's invoice.",
+							Ref:         ref(v1.Time{}.OpenAPIModelName()),
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountReference", "go.miloapis.com/billing/api/usage/v1alpha1.MeterUsage", "go.miloapis.com/billing/api/usage/v1alpha1.UsageScope", "go.miloapis.com/billing/api/usage/v1alpha1.UsageSpend"},
+			"go.miloapis.com/billing/api/usage/v1alpha1.BillingAccountReference", "go.miloapis.com/billing/api/usage/v1alpha1.MeterUsage", "go.miloapis.com/billing/api/usage/v1alpha1.PricedUsageLine", "go.miloapis.com/billing/api/usage/v1alpha1.UsageScope", "go.miloapis.com/billing/api/usage/v1alpha1.UsageSpend", v1.Time{}.OpenAPIModelName()},
 	}
 }
 

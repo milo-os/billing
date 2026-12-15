@@ -4,22 +4,51 @@
 
 package v1alpha1
 
+import (
+	apiv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
+)
+
 // InvoiceLineApplyConfiguration represents a declarative configuration of the InvoiceLine type for use
 // with apply.
 //
-// InvoiceLine is one charge on an issued invoice: what a previewed line
-// has, plus what it bills and how it was taxed.
+// InvoiceLine is one line of an invoice. Amounts are decimal strings in
+// the account's currency, rounded to the cent; negative for a credit.
 type InvoiceLineApplyConfiguration struct {
-	// Key identifies the line within the invoice. It's the provider's, and
-	// stays the same for as long as the line is on the invoice.
-	Key                                  *string `json:"key,omitempty"`
-	InvoiceRequestLineApplyConfiguration `json:",inline"`
-	// Source is what the line bills. Unset when the provider can't say,
-	// such as on an invoice it didn't write.
-	Source *InvoiceLineSourceApplyConfiguration `json:"source,omitempty"`
-	// TaxCode is the tax engine's code the line was taxed under: its
-	// pricing's, the charge's own, or the billing profile's default.
+	// Source is where the line comes from.
+	Source *apiv1alpha1.InvoiceLineSource `json:"source,omitempty"`
+	// Description is what the customer sees on the line.
+	Description *string `json:"description,omitempty"`
+	// ServiceKey is the key of the Offer line the line bills, or the
+	// service its usage was under.
+	ServiceKey *string `json:"serviceKey,omitempty"`
+	// Rate is the rate of a usage line's price, when the price has one per
+	// dimension value, as "<dimension>=<value>", such as "region=us-east".
+	// Unset for the catch-all rate and a price with one rate.
+	Rate *string `json:"rate,omitempty"`
+	// Period is what the line bills for: a service's period, or a usage
+	// period. Every billing line has one.
+	Period *BilledPeriodApplyConfiguration `json:"period,omitempty"`
+	// Quantity is how many, or how much was used, as a decimal string.
+	Quantity *string `json:"quantity,omitempty"`
+	// UnitAmount is the price of one unit, when the line has one.
+	UnitAmount *string `json:"unitAmount,omitempty"`
+	// Unit is what the quantity counts, such as "vcpu-hour".
+	Unit *string `json:"unit,omitempty"`
+	// Amount is the line's amount before its discount.
+	Amount *string `json:"amount,omitempty"`
+	// Discount is what comes off Amount. Unset is none.
+	Discount *string `json:"discount,omitempty"`
+	// ServicePricing is the name of the ServicePricing the line is priced
+	// from, when it is.
+	ServicePricing *string `json:"servicePricing,omitempty"`
+	// SKU is the product's SKU, for reporting. Never shown to the
+	// customer.
+	SKU *string `json:"sku,omitempty"`
+	// TaxCode is the line's tax code.
 	TaxCode *string `json:"taxCode,omitempty"`
+	// Note is for staff only, such as why a Staff line was added. It
+	// stays on the draft and isn't copied to the customer's Invoice.
+	Note *string `json:"note,omitempty"`
 }
 
 // InvoiceLineApplyConfiguration constructs a declarative configuration of the InvoiceLine type for use with
@@ -28,11 +57,11 @@ func InvoiceLine() *InvoiceLineApplyConfiguration {
 	return &InvoiceLineApplyConfiguration{}
 }
 
-// WithKey sets the Key field in the declarative configuration to the given value
+// WithSource sets the Source field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the Key field is set to the value of the last call.
-func (b *InvoiceLineApplyConfiguration) WithKey(value string) *InvoiceLineApplyConfiguration {
-	b.Key = &value
+// If called multiple times, the Source field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithSource(value apiv1alpha1.InvoiceLineSource) *InvoiceLineApplyConfiguration {
+	b.Source = &value
 	return b
 }
 
@@ -40,23 +69,31 @@ func (b *InvoiceLineApplyConfiguration) WithKey(value string) *InvoiceLineApplyC
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the Description field is set to the value of the last call.
 func (b *InvoiceLineApplyConfiguration) WithDescription(value string) *InvoiceLineApplyConfiguration {
-	b.InvoiceRequestLineApplyConfiguration.Description = &value
+	b.Description = &value
+	return b
+}
+
+// WithServiceKey sets the ServiceKey field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ServiceKey field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithServiceKey(value string) *InvoiceLineApplyConfiguration {
+	b.ServiceKey = &value
+	return b
+}
+
+// WithRate sets the Rate field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Rate field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithRate(value string) *InvoiceLineApplyConfiguration {
+	b.Rate = &value
 	return b
 }
 
 // WithPeriod sets the Period field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the Period field is set to the value of the last call.
-func (b *InvoiceLineApplyConfiguration) WithPeriod(value *InvoicePeriodApplyConfiguration) *InvoiceLineApplyConfiguration {
-	b.InvoiceRequestLineApplyConfiguration.Period = value
-	return b
-}
-
-// WithAmount sets the Amount field in the declarative configuration to the given value
-// and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the Amount field is set to the value of the last call.
-func (b *InvoiceLineApplyConfiguration) WithAmount(value string) *InvoiceLineApplyConfiguration {
-	b.InvoiceRequestLineApplyConfiguration.Amount = &value
+func (b *InvoiceLineApplyConfiguration) WithPeriod(value *BilledPeriodApplyConfiguration) *InvoiceLineApplyConfiguration {
+	b.Period = value
 	return b
 }
 
@@ -64,7 +101,7 @@ func (b *InvoiceLineApplyConfiguration) WithAmount(value string) *InvoiceLineApp
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the Quantity field is set to the value of the last call.
 func (b *InvoiceLineApplyConfiguration) WithQuantity(value string) *InvoiceLineApplyConfiguration {
-	b.InvoiceRequestLineApplyConfiguration.Quantity = &value
+	b.Quantity = &value
 	return b
 }
 
@@ -72,7 +109,23 @@ func (b *InvoiceLineApplyConfiguration) WithQuantity(value string) *InvoiceLineA
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the UnitAmount field is set to the value of the last call.
 func (b *InvoiceLineApplyConfiguration) WithUnitAmount(value string) *InvoiceLineApplyConfiguration {
-	b.InvoiceRequestLineApplyConfiguration.UnitAmount = &value
+	b.UnitAmount = &value
+	return b
+}
+
+// WithUnit sets the Unit field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Unit field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithUnit(value string) *InvoiceLineApplyConfiguration {
+	b.Unit = &value
+	return b
+}
+
+// WithAmount sets the Amount field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Amount field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithAmount(value string) *InvoiceLineApplyConfiguration {
+	b.Amount = &value
 	return b
 }
 
@@ -80,23 +133,23 @@ func (b *InvoiceLineApplyConfiguration) WithUnitAmount(value string) *InvoiceLin
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the Discount field is set to the value of the last call.
 func (b *InvoiceLineApplyConfiguration) WithDiscount(value string) *InvoiceLineApplyConfiguration {
-	b.InvoiceRequestLineApplyConfiguration.Discount = &value
+	b.Discount = &value
 	return b
 }
 
-// WithTax sets the Tax field in the declarative configuration to the given value
+// WithServicePricing sets the ServicePricing field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the Tax field is set to the value of the last call.
-func (b *InvoiceLineApplyConfiguration) WithTax(value string) *InvoiceLineApplyConfiguration {
-	b.InvoiceRequestLineApplyConfiguration.Tax = &value
+// If called multiple times, the ServicePricing field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithServicePricing(value string) *InvoiceLineApplyConfiguration {
+	b.ServicePricing = &value
 	return b
 }
 
-// WithSource sets the Source field in the declarative configuration to the given value
+// WithSKU sets the SKU field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the Source field is set to the value of the last call.
-func (b *InvoiceLineApplyConfiguration) WithSource(value *InvoiceLineSourceApplyConfiguration) *InvoiceLineApplyConfiguration {
-	b.Source = value
+// If called multiple times, the SKU field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithSKU(value string) *InvoiceLineApplyConfiguration {
+	b.SKU = &value
 	return b
 }
 
@@ -105,5 +158,13 @@ func (b *InvoiceLineApplyConfiguration) WithSource(value *InvoiceLineSourceApply
 // If called multiple times, the TaxCode field is set to the value of the last call.
 func (b *InvoiceLineApplyConfiguration) WithTaxCode(value string) *InvoiceLineApplyConfiguration {
 	b.TaxCode = &value
+	return b
+}
+
+// WithNote sets the Note field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Note field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithNote(value string) *InvoiceLineApplyConfiguration {
+	b.Note = &value
 	return b
 }

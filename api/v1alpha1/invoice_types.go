@@ -35,8 +35,11 @@ const InvoiceConditionReady = "Ready"
 
 // InvoiceSpec defines the desired state of an Invoice.
 //
-// Invoice is created and updated exclusively by an invoicing provider —
-// never by a consumer or the portal. Spec fields are immutable once set.
+// An Invoice is created by an invoicing provider, from an invoice in its
+// own system, or by billing, when it sends an InvoiceDraft. Never by a
+// consumer or the portal. Spec fields are immutable once set.
+//
+// +kubebuilder:validation:XValidation:rule="has(self.lines) == has(oldSelf.lines) && (!has(self.lines) || self.lines == oldSelf.lines)",message="lines are immutable"
 type InvoiceSpec struct {
 	// BillingAccountRef references the BillingAccount this invoice
 	// belongs to. The BillingAccount must reside in the same namespace.
@@ -51,6 +54,18 @@ type InvoiceSpec struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="period is immutable"
 	Period InvoicePeriod `json:"period"`
+
+	// Lines, on an invoice billing built, are what it bills: the lines of
+	// the InvoiceDraft it was sent from, without their staff notes. The
+	// invoicing provider writes them to its system and reports back in
+	// status. An invoice a provider made from its own system has none.
+	// Immutable once set. At most 250, the most a Stripe invoice takes.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=250
+	// +kubebuilder:validation:XValidation:rule="self.all(l, !has(l.note))",message="an invoice's lines have no staff notes"
+	// +listType=atomic
+	Lines []InvoiceLine `json:"lines,omitempty"`
 }
 
 // InvoicePeriod is the closed billing window covered by an Invoice.
@@ -194,7 +209,7 @@ type InvoiceStatus struct {
 	// +kubebuilder:validation:MaxItems=500
 	// +listType=map
 	// +listMapKey=key
-	Lines []InvoiceLine `json:"lines,omitempty"`
+	Lines []InvoiceStatusLine `json:"lines,omitempty"`
 
 	// Taxes break tax down by what was charged and where. An entry with a
 	// zero amount says why nothing was charged.
@@ -275,24 +290,25 @@ const (
 	InvoiceVoidReasonUncollectible InvoiceVoidReason = "Uncollectible"
 )
 
-// InvoiceLineSourceType is what an invoice line bills.
+// InvoiceStatusLineSourceType is what an invoice line bills.
 //
 // +kubebuilder:validation:Enum=Usage;Fee;Charge
-type InvoiceLineSourceType string
+type InvoiceStatusLineSourceType string
 
 const (
-	// InvoiceLineSourceUsage is metered usage, at a Usage pricing's rates.
-	InvoiceLineSourceUsage InvoiceLineSourceType = "Usage"
-	// InvoiceLineSourceFee is a fixed fee from the account's Offer or
+	// InvoiceStatusLineSourceUsage is metered usage, at a Usage pricing's rates.
+	InvoiceStatusLineSourceUsage InvoiceStatusLineSourceType = "Usage"
+	// InvoiceStatusLineSourceFee is a fixed fee from the account's Offer or
 	// contract: one-time or recurring.
-	InvoiceLineSourceFee InvoiceLineSourceType = "Fee"
-	// InvoiceLineSourceCharge is a Charge that staff added.
-	InvoiceLineSourceCharge InvoiceLineSourceType = "Charge"
+	InvoiceStatusLineSourceFee InvoiceStatusLineSourceType = "Fee"
+	// InvoiceStatusLineSourceCharge is a Charge that staff added.
+	InvoiceStatusLineSourceCharge InvoiceStatusLineSourceType = "Charge"
 )
 
-// InvoiceLine is one charge on an issued invoice: what a previewed line
-// has, plus what it bills and how it was taxed.
-type InvoiceLine struct {
+// InvoiceStatusLine is one line of an issued invoice, as the provider
+// reports it: what a previewed line has, plus what it bills and how it was
+// taxed. InvoiceLine, in spec, is a line billing asked for.
+type InvoiceStatusLine struct {
 	// Key identifies the line within the invoice. It's the provider's, and
 	// stays the same for as long as the line is on the invoice.
 	//
@@ -307,7 +323,7 @@ type InvoiceLine struct {
 	// such as on an invoice it didn't write.
 	//
 	// +kubebuilder:validation:Optional
-	Source *InvoiceLineSource `json:"source,omitempty"`
+	Source *InvoiceStatusLineSource `json:"source,omitempty"`
 
 	// TaxCode is the tax engine's code the line was taxed under: its
 	// pricing's, the charge's own, or the billing profile's default.
@@ -317,14 +333,14 @@ type InvoiceLine struct {
 	TaxCode string `json:"taxCode,omitempty"`
 }
 
-// InvoiceLineSource is what an invoice line bills.
+// InvoiceStatusLineSource is what an invoice line bills.
 //
 // +kubebuilder:validation:XValidation:rule="!has(self.chargeRef) || self.type == 'Charge'",message="chargeRef can only be set on a Charge line"
-type InvoiceLineSource struct {
+type InvoiceStatusLineSource struct {
 	// Type is Usage, Fee or Charge.
 	//
 	// +kubebuilder:validation:Required
-	Type InvoiceLineSourceType `json:"type"`
+	Type InvoiceStatusLineSourceType `json:"type"`
 
 	// ServicePricingRef names the pricing the line was billed at. Unset for
 	// a custom charge, which has no pricing of its own.
@@ -797,11 +813,13 @@ type InvoicePaymentMethodRef struct {
 
 // Invoice is the Schema for the invoices API.
 //
-// Invoice is the provider-written, vendor-agnostic record of a billing
-// account's invoice for a period. Names are deterministic
-// (`<billing-account>-<year>-<month>`) so creation is idempotent.
-// Vendor identifiers live as provider-prefixed annotations, not typed
-// fields.
+// Invoice is the vendor-agnostic record of a billing account's invoice
+// for a period. A provider writes the ones it made from its own system,
+// named `<billing-account>-<year>-<month>`. Billing writes the ones it
+// built, with their lines, when it sends an InvoiceDraft, under the
+// draft's name. Either way the name is deterministic, so creation is
+// idempotent. Vendor identifiers live as provider-prefixed annotations,
+// not typed fields, and the invoicing provider writes status.
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status

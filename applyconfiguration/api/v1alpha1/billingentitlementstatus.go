@@ -19,6 +19,16 @@ type BillingEntitlementStatusApplyConfiguration struct {
 	// ObservedGeneration is the most recent generation observed by the
 	// controller.
 	ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
+	// Services is where billing has got to with each of the account's
+	// services: the last period it billed and the next renewal. Written by
+	// billing's invoice run.
+	Services []ServiceBillingStatusApplyConfiguration `json:"services,omitempty"`
+	// Offers is every Offer the account has been on, oldest first, and when
+	// each started applying. Billing adds one whenever offerRef changes.
+	// The invoice run reads it for each service's terms over time: a line
+	// whose key is on a later Offer is the same service, and a line dropped
+	// from a later Offer has ended.
+	Offers []OfferPeriodApplyConfiguration `json:"offers,omitempty"`
 }
 
 // BillingEntitlementStatusApplyConfiguration constructs a declarative configuration of the BillingEntitlementStatus type for use with
@@ -45,5 +55,31 @@ func (b *BillingEntitlementStatusApplyConfiguration) WithConditions(values ...*v
 // If called multiple times, the ObservedGeneration field is set to the value of the last call.
 func (b *BillingEntitlementStatusApplyConfiguration) WithObservedGeneration(value int64) *BillingEntitlementStatusApplyConfiguration {
 	b.ObservedGeneration = &value
+	return b
+}
+
+// WithServices adds the given value to the Services field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Services field.
+func (b *BillingEntitlementStatusApplyConfiguration) WithServices(values ...*ServiceBillingStatusApplyConfiguration) *BillingEntitlementStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithServices")
+		}
+		b.Services = append(b.Services, *values[i])
+	}
+	return b
+}
+
+// WithOffers adds the given value to the Offers field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Offers field.
+func (b *BillingEntitlementStatusApplyConfiguration) WithOffers(values ...*OfferPeriodApplyConfiguration) *BillingEntitlementStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithOffers")
+		}
+		b.Offers = append(b.Offers, *values[i])
+	}
 	return b
 }

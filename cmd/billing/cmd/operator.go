@@ -29,6 +29,7 @@ import (
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
+	usagev1alpha1 "go.miloapis.com/billing/api/usage/v1alpha1"
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 	"go.miloapis.com/billing/internal/config"
 	"go.miloapis.com/billing/internal/controller"
@@ -171,6 +172,19 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 			} else if err = (&controller.ProjectBillingBinder{}).SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating project billing binder: %w", err)
 			}
+			switch mode := serverConfig.OrganizationBillingAccounts; mode {
+			case "", config.OrganizationBillingAccountsOff:
+				setupLog.Info("organization billing account creation off; billing accounts are created by clients only")
+			default:
+				if err = mode.Validate(); err != nil {
+					return err
+				}
+				dryRun := mode == config.OrganizationBillingAccountsDryRun
+				setupLog.Info("creating organizations' billing accounts", "dryRun", dryRun)
+				if err = (&controller.OrganizationBillingAccountReconciler{DryRun: dryRun}).SetupWithManager(mgr); err != nil {
+					return fmt.Errorf("creating organization billing account controller: %w", err)
+				}
+			}
 			if err = (&controller.MeterDefinitionReconciler{}).SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating MeterDefinition controller: %w", err)
 			}
@@ -220,6 +234,35 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 
 			if err = (&controller.ChargeReconciler{}).SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating Charge controller: %w", err)
+			}
+
+			switch mode := serverConfig.InvoiceRun; mode {
+			case "", config.InvoiceRunOff:
+				setupLog.Info("invoice run off; OpenMeter invoices accounts")
+			default:
+				if err = mode.Validate(); err != nil {
+					return err
+				}
+				if !utilfeature.DefaultFeatureGate.Enabled(features.BillingBuiltInvoices) {
+					return fmt.Errorf("invoiceRun %s needs the BillingBuiltInvoices feature gate", mode)
+				}
+				usageScheme := runtime.NewScheme()
+				if err = usagev1alpha1.AddToScheme(usageScheme); err != nil {
+					return err
+				}
+				usageClient, err := client.New(mgr.GetConfig(), client.Options{Scheme: usageScheme})
+				if err != nil {
+					return fmt.Errorf("creating the usage query client: %w", err)
+				}
+				setupLog.Info("invoice run on: building, freezing and sending accounts' invoice drafts")
+				if err = (&controller.InvoiceRunReconciler{
+					Usage: &controller.UsageQueryPricer{Client: usageClient},
+				}).SetupWithManager(mgr); err != nil {
+					return fmt.Errorf("creating invoice run controller: %w", err)
+				}
+				if err = (&controller.InvoiceSendReconciler{}).SetupWithManager(mgr); err != nil {
+					return fmt.Errorf("creating invoice send controller: %w", err)
+				}
 			}
 
 			if err = controller.AddIndexers(ctx, mgr); err != nil {
@@ -369,6 +412,9 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				}
 				if err = billingwebhooks.SetupChargeDraftWebhookWithManager(mgr, chargeOptions); err != nil {
 					return fmt.Errorf("creating ChargeDraft webhook: %w", err)
+				}
+				if err = billingwebhooks.SetupInvoiceDraftWebhookWithManager(mgr); err != nil {
+					return fmt.Errorf("creating InvoiceDraft webhook: %w", err)
 				}
 			}
 

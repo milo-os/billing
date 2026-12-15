@@ -8,6 +8,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -112,6 +113,7 @@ func (r *BillingEntitlementReconciler) Reconcile(ctx context.Context, req reconc
 			fmt.Sprintf("Offer %q is GA but has no servicePricings snapshot yet.", offer.Name))
 
 	default:
+		recordOffer(newStatus, &be, nowFrom(r.now))
 		apimeta.SetStatusCondition(&newStatus.Conditions, metav1.Condition{
 			Type:               ConditionTypeReady,
 			Status:             metav1.ConditionTrue,
@@ -218,8 +220,52 @@ func setBEConditions(status *billingv1alpha1.BillingEntitlementStatus, generatio
 	})
 }
 
+// recordOffer adds the entitlement's Offer to status.offers when it isn't
+// the last one there, from when it started applying:
+//   - the first, from the contract's start, or when the entitlement was
+//     made;
+//   - one that came with a contract, from the contract's start, before or
+//     after now;
+//   - one a contract stopped onto, from the stop;
+//   - any other change, from now, when staff made it.
+//
+// An Offer replaced before it started applying never applied, so the new
+// one takes its place, from the same time.
+func recordOffer(status *billingv1alpha1.BillingEntitlementStatus, be *billingv1alpha1.BillingEntitlement, now time.Time) {
+	name := be.Spec.OfferRef.Name
+	n := len(status.Offers)
+	if n > 0 && status.Offers[n-1].Name == name {
+		return
+	}
+	contract := be.Spec.Contract
+	from := now
+	switch {
+	case n == 0 && contract != nil:
+		from = contract.StartsAt.Time
+	case n == 0:
+		from = be.CreationTimestamp.Time
+	case contract != nil && contract.Term != nil && contract.Term.OfferAfterRef != nil && contract.Term.OfferAfterRef.Name == name:
+		if stopped, err := time.Parse(time.RFC3339, be.Annotations[billingv1alpha1.BillingEntitlementContractStoppedAtAnnotation]); err == nil {
+			from = stopped
+		}
+	case contract != nil && status.Offers[n-1].From.Before(&contract.StartsAt):
+		// The Offer before this one applied before the contract: this is
+		// the contract's.
+		from = contract.StartsAt.Time
+	}
+	if from.IsZero() {
+		from = now
+	}
+	if n > 0 && !from.After(status.Offers[n-1].From.Time) {
+		from = status.Offers[n-1].From.Time
+		status.Offers = status.Offers[:n-1]
+	}
+	madeAt := metav1.NewTime(now.UTC())
+	status.Offers = append(status.Offers, billingv1alpha1.OfferPeriod{Name: name, From: metav1.NewTime(from.UTC()), MadeAt: &madeAt})
+}
+
 func billingEntitlementStatusEqual(a, b billingv1alpha1.BillingEntitlementStatus) bool {
-	if a.ObservedGeneration != b.ObservedGeneration {
+	if a.ObservedGeneration != b.ObservedGeneration || !apiequality.Semantic.DeepEqual(a.Offers, b.Offers) {
 		return false
 	}
 	if len(a.Conditions) != len(b.Conditions) {

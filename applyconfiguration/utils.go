@@ -24,6 +24,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.ApplicantOrganizationApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ApplicationInvoiceDetails"):
 		return &apiv1alpha1.ApplicationInvoiceDetailsApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("BilledPeriod"):
+		return &apiv1alpha1.BilledPeriodApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccount"):
 		return &apiv1alpha1.BillingAccountApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccountBinding"):
@@ -132,10 +134,16 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.InvoiceCreditNoteApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDispute"):
 		return &apiv1alpha1.InvoiceDisputeApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraft"):
+		return &apiv1alpha1.InvoiceDraftApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraftHold"):
+		return &apiv1alpha1.InvoiceDraftHoldApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraftSpec"):
+		return &apiv1alpha1.InvoiceDraftSpecApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraftStatus"):
+		return &apiv1alpha1.InvoiceDraftStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceLine"):
 		return &apiv1alpha1.InvoiceLineApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceLineSource"):
-		return &apiv1alpha1.InvoiceLineSourceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoicePayment"):
 		return &apiv1alpha1.InvoicePaymentApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoicePaymentMethod"):
@@ -164,10 +172,16 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.InvoiceSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceStatus"):
 		return &apiv1alpha1.InvoiceStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceStatusLine"):
+		return &apiv1alpha1.InvoiceStatusLineApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceStatusLineSource"):
+		return &apiv1alpha1.InvoiceStatusLineSourceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceTax"):
 		return &apiv1alpha1.InvoiceTaxApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("LatestInvoiceRef"):
 		return &apiv1alpha1.LatestInvoiceRefApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("LocalInvoiceReference"):
+		return &apiv1alpha1.LocalInvoiceReferenceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("MeterBilling"):
 		return &apiv1alpha1.MeterBillingApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("MeterDefinition"):
@@ -190,6 +204,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.MonitoredResourceTypeStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("Offer"):
 		return &apiv1alpha1.OfferApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("OfferPeriod"):
+		return &apiv1alpha1.OfferPeriodApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("OfferReference"):
 		return &apiv1alpha1.OfferReferenceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("OfferSignupCredit"):
@@ -268,6 +284,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.PricingTierBandApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ProjectRef"):
 		return &apiv1alpha1.ProjectRefApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("ServiceBillingStatus"):
+		return &apiv1alpha1.ServiceBillingStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ServicePeriod"):
 		return &apiv1alpha1.ServicePeriodApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ServicePricing"):

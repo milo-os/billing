@@ -1,0 +1,24 @@
+# Bound to staff only. Customers are never granted invoice drafts, not even
+# read access: a draft is an invoice still being worked on, with notes and
+# hold reasons for staff. Customers see an invoice once it's sent.
+#
+# Charge Admin inherits this role until charges are removed, so staff who
+# manage charges can work on drafts without a new binding.
+apiVersion: iam.miloapis.com/v1alpha1
+kind: Role
+metadata:
+  name: billing.miloapis.com-invoice-admin
+  annotations:
+    kubernetes.io/display-name: Invoice Admin
+    kubernetes.io/description: "Add lines to billing accounts' upcoming invoices, prepare separate invoices and release held ones"
+spec:
+  launchStage: Alpha
+  includedPermissions:
+    - billing.miloapis.com/invoicedrafts.create
+    - billing.miloapis.com/invoicedrafts.update
+    - billing.miloapis.com/invoicedrafts.patch
+    - billing.miloapis.com/invoicedrafts.delete
+    - billing.miloapis.com/invoicedrafts.get
+    - billing.miloapis.com/invoicedrafts.list
+    - billing.miloapis.com/invoicedrafts.watch
+    - billing.miloapis.com/invoicedrafts/status.get
