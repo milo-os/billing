@@ -237,3 +237,45 @@ func TestInvoicePeriodSentNow(t *testing.T) {
 		t.Errorf("period = %s to %s, want the month up to its date", p.Start, p.End)
 	}
 }
+
+func TestInvoiceSendHoldsTooManyLines(t *testing.T) {
+	cl := switched(t)
+	draft := &billingv1alpha1.InvoiceDraft{
+		ObjectMeta: metav1.ObjectMeta{Namespace: runNS, Name: "acme-2027-01-15"},
+		Spec: billingv1alpha1.InvoiceDraftSpec{
+			BillingAccountRef: billingv1alpha1.BillingAccountRef{Name: "acme"},
+			Date:              metav1.NewTime(runDay("2027-01-15")),
+		},
+	}
+	for i := 0; i <= MaxInvoiceLines; i++ {
+		draft.Spec.Lines = append(draft.Spec.Lines, billingv1alpha1.InvoiceLine{
+			Source: billingv1alpha1.InvoiceLineSourceStaff, Description: "Remote hands", Amount: "1.00",
+		})
+	}
+	if err := cl.Create(context.Background(), draft); err != nil {
+		t.Fatal(err)
+	}
+	setDraftPhase(t, cl, draft, billingv1alpha1.InvoiceDraftPhaseFrozen)
+	if err := reconcileSend(t, cl, "acme-2027-01-15"); err != nil {
+		t.Fatal(err)
+	}
+	got := getDraft(t, cl, "acme-2027-01-15")
+	if got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || len(got.Status.Holds) != 1 || got.Status.Holds[0].Check != InvoiceDraftHoldTooManyLines {
+		t.Fatalf("status = %s %+v, want Held for TooManyLines", got.Status.Phase, got.Status.Holds)
+	}
+
+	// Released, it still isn't sent, and isn't held twice.
+	got.Spec.Release = true
+	if err := cl.Update(context.Background(), got); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcileSend(t, cl, "acme-2027-01-15"); err != nil {
+		t.Fatal(err)
+	}
+	if got := getDraft(t, cl, "acme-2027-01-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || len(got.Status.Holds) != 1 {
+		t.Fatalf("status = %s %+v after release, want still Held once", got.Status.Phase, got.Status.Holds)
+	}
+	if _, ok := getInvoice(t, cl, "acme-2027-01-15"); ok {
+		t.Fatal("sent an invoice with too many lines")
+	}
+}

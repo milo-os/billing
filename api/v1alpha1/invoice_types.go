@@ -59,10 +59,10 @@ type InvoiceSpec struct {
 	// the InvoiceDraft it was sent from, without their staff notes. The
 	// invoicing provider writes them to its system and reports back in
 	// status. An invoice a provider made from its own system has none.
-	// Immutable once set.
+	// Immutable once set. At most 250, the most a Stripe invoice takes.
 	//
 	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:MaxItems=1000
+	// +kubebuilder:validation:MaxItems=250
 	// +kubebuilder:validation:XValidation:rule="self.all(l, !has(l.note))",message="an invoice's lines have no staff notes"
 	// +listType=atomic
 	Lines []InvoiceLine `json:"lines,omitempty"`

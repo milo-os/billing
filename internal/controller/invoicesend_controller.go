@@ -23,12 +23,23 @@ import (
 // was sent from.
 const InvoiceDraftLabel = "billing.miloapis.com/invoice-draft"
 
+const (
+	// MaxInvoiceLines is the most lines an Invoice has: the most a Stripe
+	// invoice takes.
+	MaxInvoiceLines = 250
+	// InvoiceDraftHoldTooManyLines holds a draft with more lines than an
+	// Invoice takes.
+	InvoiceDraftHoldTooManyLines = "TooManyLines"
+)
+
 // InvoiceSendReconciler sends invoice drafts. Once a draft is frozen, or
 // held and then released by staff, it creates the customer's Invoice from
 // it, under the draft's name, with its lines and without staff notes, and
 // marks the draft Sent. The invoicing provider writes the Invoice to
 // Stripe and reports back on its status. A frozen draft with no lines is
-// Skipped: there's nothing to invoice.
+// Skipped: there's nothing to invoice. One with more lines than a Stripe
+// invoice takes is held, and stays held even if released: Stripe would
+// refuse it, and there's no way yet to split it.
 //
 // Sending is safe to repeat: the Invoice has the draft's name, so a send
 // that's retried finds the Invoice it made.
@@ -57,6 +68,22 @@ func (r *InvoiceSendReconciler) Reconcile(ctx context.Context, req reconcile.Req
 			return ctrl.Result{}, fmt.Errorf("updating invoice draft %s: %w", draft.Name, err)
 		}
 		log.FromContext(ctx).Info("skipped an invoice with no lines", "invoiceDraft", draft.Name)
+		return ctrl.Result{}, nil
+	}
+
+	if n := len(draft.Spec.Lines); n > MaxInvoiceLines {
+		if draft.Status.Phase == billingv1alpha1.InvoiceDraftPhaseHeld && hasHold(&draft, InvoiceDraftHoldTooManyLines) {
+			return ctrl.Result{}, nil
+		}
+		draft.Status.Phase = billingv1alpha1.InvoiceDraftPhaseHeld
+		draft.Status.Holds = append(draft.Status.Holds, billingv1alpha1.InvoiceDraftHold{
+			Check:   InvoiceDraftHoldTooManyLines,
+			Message: fmt.Sprintf("it has %d lines; an invoice takes %d", n, MaxInvoiceLines),
+		})
+		if err := r.client.Status().Update(ctx, &draft); err != nil {
+			return ctrl.Result{}, fmt.Errorf("updating invoice draft %s: %w", draft.Name, err)
+		}
+		log.FromContext(ctx).Info("held an invoice with too many lines", "invoiceDraft", draft.Name, "lines", n)
 		return ctrl.Result{}, nil
 	}
 
@@ -96,6 +123,15 @@ func readyToSend(d *billingv1alpha1.InvoiceDraft) bool {
 		return true
 	case billingv1alpha1.InvoiceDraftPhaseHeld:
 		return d.Spec.Release
+	}
+	return false
+}
+
+func hasHold(d *billingv1alpha1.InvoiceDraft, check string) bool {
+	for _, h := range d.Status.Holds {
+		if h.Check == check {
+			return true
+		}
 	}
 	return false
 }
