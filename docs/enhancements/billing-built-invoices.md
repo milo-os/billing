@@ -700,6 +700,13 @@ the switch date: **before it is OpenMeter's, from it is billing's.**
   subscription ends on the switch date, or has. If it hasn't by the usage
   wait, the draft is held (`OpenMeterNotStopped`), since OpenMeter would
   bill the same months.
+- If the subscription ran past the switch date anyway (its cancel was
+  missed while openmeter-provider was down, say), openmeter-provider
+  cancels it at the end of its current period and keeps reporting the
+  switch missed. Billing's drafts stay held until staff credit what
+  OpenMeter billed after the switch date and annotate the entitlement
+  `openmeter.miloapis.com/invoice-run-overlap-credited`. Staff release
+  drafts already held with `spec.release`.
 - Charges still waiting become staff lines on the first draft.
 
 On the switch date the customer gets two invoices, once: OpenMeter's last,
