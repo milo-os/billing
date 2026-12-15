@@ -23,7 +23,7 @@ type InvoiceSpecApplyConfiguration struct {
 	// the InvoiceDraft it was sent from, without their staff notes. The
 	// invoicing provider writes them to its system and reports back in
 	// status. An invoice a provider made from its own system has none.
-	// Immutable once set.
+	// Immutable once set. At most 250, the most a Stripe invoice takes.
 	Lines []InvoiceLineApplyConfiguration `json:"lines,omitempty"`
 }
 

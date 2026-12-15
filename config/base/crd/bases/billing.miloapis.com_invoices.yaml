@@ -98,7 +98,7 @@ spec:
                   the InvoiceDraft it was sent from, without their staff notes. The
                   invoicing provider writes them to its system and reports back in
                   status. An invoice a provider made from its own system has none.
-                  Immutable once set.
+                  Immutable once set. At most 250, the most a Stripe invoice takes.
                 items:
                   description: |-
                     InvoiceLine is one line of an invoice. Amounts are decimal strings in
@@ -203,7 +203,7 @@ spec:
                   - description
                   - source
                   type: object
-                maxItems: 1000
+                maxItems: 250
                 type: array
                 x-kubernetes-list-type: atomic
                 x-kubernetes-validations:

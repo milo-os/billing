@@ -420,6 +420,7 @@ the exceptions.
 | Missing days | A day in the period isn't complete in the usage pipeline |
 | Unpriced service | A service priced on the order form still has no amount |
 | Large first invoice | A new account's first invoice is over a set amount |
+| Too many lines | It has more than 250 lines, more than a Stripe invoice takes |
 
 Checks and their thresholds are configuration. The first two server checks
 need inventory data billing doesn't have yet; see [Open
@@ -565,8 +566,10 @@ stripe-provider today, so the writer has to take:
 - a discount as an amount, not a percentage: usage discounts come from
   pricing, already worked out;
 - lines with no price, such as most staff lines, under the custom charge
-  price as charges are now;
-- up to 1,000 lines.
+  price as charges are now.
+
+A Stripe invoice takes at most 250 lines, so a draft with more is held (see
+[Review Holds](#review-holds)) and an `Invoice` has at most 250.
 
 Once it writes an `Invoice` to Stripe, nothing else may project that Stripe
 invoice into Milo as an invoice made in Stripe, or the customer would see
@@ -791,5 +794,6 @@ billing to one invoicing provider. Rejected.
 - 2026-12-15: Sending a draft. A frozen draft, or a held one staff release,
   becomes the customer's `Invoice`, with `spec.lines`. A draft with no
   lines is `Skipped`.
+- 2026-12-15: A Stripe invoice takes 250 lines: a draft with more is held.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953
