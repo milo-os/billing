@@ -85,17 +85,14 @@ func TestInvoiceDraftWebhook_BillingLines(t *testing.T) {
 		t.Error("asked IAM about an update that doesn't touch billing's lines")
 	}
 
-	// A line billing moves from a charge keeps who added it. Staff can't
-	// say it was someone else.
-	for user, want := range map[string]string{controller: "sam@example.com", "staff@example.com": "staff@example.com"} {
-		moved := draft(staff)
-		moved.Spec.Lines[0].Quantity, moved.Spec.Lines[0].UnitAmount, moved.Spec.Lines[0].AddedBy = "1", "150.00", "sam@example.com"
-		if err := w.Default(as(user), moved); err != nil {
-			t.Fatal(err)
-		}
-		if got := moved.Spec.Lines[0].AddedBy; got != want {
-			t.Errorf("a line %s adds for sam was added by %s, want %s", user, got, want)
-		}
+	// Whoever asks is who added the line, whatever they say.
+	claimed := draft(staff)
+	claimed.Spec.Lines[0].Quantity, claimed.Spec.Lines[0].UnitAmount, claimed.Spec.Lines[0].AddedBy = "1", "150.00", "sam@example.com"
+	if err := w.Default(as("staff@example.com"), claimed); err != nil {
+		t.Fatal(err)
+	}
+	if got := claimed.Spec.Lines[0].AddedBy; got != "staff@example.com" {
+		t.Errorf("a line staff say sam added was added by %s", got)
 	}
 	if _, err := w.ValidateCreate(as(controller), draft()); err != nil {
 		t.Errorf("billing making an upcoming invoice with nothing on it yet: %v", err)

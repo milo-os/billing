@@ -646,7 +646,7 @@ Events, following the [billing activity](billing-activity.md) contract:
 - the invoice date set or moved.
 
 Staff line events are on the `BillingAccount` and carry no organization
-scope, so only staff see them. An audit rule, as for charges, would put them
+scope, so only staff see them. An audit rule would put them
 on the customer's timeline before the invoice is sent. The webhook notes each
 change on the draft, since only it sees who made it and what was there
 before, and billing's controller records it and takes the note off. The
