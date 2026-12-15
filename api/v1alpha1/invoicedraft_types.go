@@ -265,6 +265,62 @@ type InvoiceDraftHold struct {
 	Message string `json:"message"`
 }
 
+// InvoiceDraftPreview is what the invoicing provider says a separate
+// invoice comes to, with tax. Nothing is created or sent. Amounts are
+// decimal strings in the account's currency.
+type InvoiceDraftPreview struct {
+	// ObservedGeneration is the generation of the draft that was previewed.
+	// When it's older than the draft's, the draft has changed and a new
+	// preview is on its way.
+	//
+	// +kubebuilder:validation:Required
+	ObservedGeneration int64 `json:"observedGeneration"`
+
+	// Message says why the amounts couldn't be worked out. The rest is
+	// unset with it.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=1024
+	Message string `json:"message,omitempty"`
+
+	// Tax is the invoice's tax, from the customer's address, tax IDs and
+	// exemptions and each line's tax code.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	Tax string `json:"tax,omitempty"`
+
+	// LineTaxes is the tax on each of the draft's lines, in their order.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=250
+	// +kubebuilder:validation:items:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	// +listType=atomic
+	LineTaxes []string `json:"lineTaxes,omitempty"`
+
+	// TotalWithTax is the invoice's total: its lines after their
+	// discounts, plus tax.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	TotalWithTax string `json:"totalWithTax,omitempty"`
+
+	// StartingBalance is the account's balance the provider carries onto
+	// the invoice: positive for what the customer already owes, negative
+	// for credit.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	StartingBalance string `json:"startingBalance,omitempty"`
+
+	// AmountDue is what the customer would be asked to pay: TotalWithTax
+	// with StartingBalance applied.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	AmountDue string `json:"amountDue,omitempty"`
+}
+
 // LocalInvoiceReference names an Invoice in the same namespace.
 type LocalInvoiceReference struct {
 	// Name of the Invoice.
@@ -301,6 +357,13 @@ type InvoiceDraftStatus struct {
 	// +kubebuilder:validation:Optional
 	// +listType=atomic
 	Holds []InvoiceDraftHold `json:"holds,omitempty"`
+
+	// Preview is what a separate invoice would come to with tax, while staff
+	// prepare it (spec.send Manual). The invoicing provider writes it, and
+	// works it out again when the draft changes.
+	//
+	// +kubebuilder:validation:Optional
+	Preview *InvoiceDraftPreview `json:"preview,omitempty"`
 
 	// InvoiceRef is the Invoice billing created when the draft was sent.
 	//
