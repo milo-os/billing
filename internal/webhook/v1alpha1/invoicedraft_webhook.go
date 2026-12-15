@@ -107,13 +107,19 @@ func (r *invoiceDraftWebhook) Default(ctx context.Context, draft *billingv1alpha
 			return err
 		}
 	}
+	var period *billingv1alpha1.BilledPeriod
+	if slices.ContainsFunc(changed, func(i int) bool { return draft.Spec.Lines[i].Period == nil }) {
+		if period, err = validation.StaffLineDefaultPeriod(ctx, r.reader, account, r.clock()); err != nil {
+			return errors.NewInternalError(fmt.Errorf("working out the account's billing period: %w", err))
+		}
+	}
 	var errs field.ErrorList
 	for _, i := range changed {
 		line := &draft.Spec.Lines[i]
 		if !keepAddedBy || line.AddedBy == "" {
 			line.AddedBy = req.UserInfo.Username
 		}
-		errs = append(errs, validation.CompleteStaffLine(line, validation.StaffLinePricing(ctx, r.reader, line), account, r.clock(),
+		errs = append(errs, validation.CompleteStaffLine(line, validation.StaffLinePricing(ctx, r.reader, line), period,
 			field.NewPath("spec", "lines").Index(i))...)
 	}
 	// Refused here rather than in validation: without an amount, the CRD's

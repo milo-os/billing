@@ -143,7 +143,7 @@ func TestCompleteStaffLine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := tt.line
-			errs := CompleteStaffLine(&got, tt.pricing, staffLineAccount(), staffLineNow, field.NewPath("spec", "lines").Index(0))
+			errs := CompleteStaffLine(&got, tt.pricing, staffDays("2027-01-15", "2027-02-15"), field.NewPath("spec", "lines").Index(0))
 			assertErr(t, errs, tt.wantErr)
 			if tt.wantErr == "" && !sameStaffLine(got, tt.want) {
 				t.Errorf("line = %+v\nwant   %+v", got, tt.want)
@@ -265,4 +265,39 @@ func TestValidateInvoiceDraftDueDate(t *testing.T) {
 	assertErr(t, ValidateInvoiceDraftDueDate(draft, card), "isn't on payment terms")
 	draft.Spec.DaysUntilDue = nil
 	assertErr(t, ValidateInvoiceDraftDueDate(draft, card), "")
+}
+
+func TestStaffLineDefaultPeriod(t *testing.T) {
+	entitlement := func(day int32, switched bool) *billingv1alpha1.BillingEntitlement {
+		be := &billingv1alpha1.BillingEntitlement{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "org-acme", Name: "acme"},
+			Spec: billingv1alpha1.BillingEntitlementSpec{
+				BillingAccountRef: billingv1alpha1.BillingAccountRef{Name: "acme"}, InvoiceDay: day,
+			},
+		}
+		if switched {
+			be.Annotations = map[string]string{billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation: "2027-02-01"}
+		}
+		return be
+	}
+	tests := []struct {
+		name string
+		objs []client.Object
+		want *billingv1alpha1.BilledPeriod
+	}{
+		{name: "no entitlement", want: staffDays("2027-01-15", "2027-02-15")},
+		{name: "OpenMeter bills it", objs: []client.Object{entitlement(1, false)}, want: staffDays("2027-01-15", "2027-02-15")},
+		{name: "billing does, on another day", objs: []client.Object{entitlement(1, true)}, want: staffDays("2027-01-01", "2027-02-01")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := StaffLineDefaultPeriod(context.Background(), staffLineReader(t, tt.objs...), staffLineAccount(), staffLineNow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !got.Start.Equal(&tt.want.Start) || !got.End.Equal(&tt.want.End) {
+				t.Errorf("period = %s to %s, want %s to %s", got.Start, got.End, tt.want.Start, tt.want.End)
+			}
+		})
+	}
 }

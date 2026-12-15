@@ -48,7 +48,13 @@ func ChargeBillingDay(account *billingv1alpha1.BillingAccount, now time.Time) in
 // day before the next. Months shorter than the billing day bill on their
 // last day.
 func ChargeDefaultServicePeriod(account *billingv1alpha1.BillingAccount, now time.Time) billingv1alpha1.ServicePeriod {
-	day := int(ChargeBillingDay(account, now))
+	return billingPeriodContaining(ChargeBillingDay(account, now), now)
+}
+
+// billingPeriodContaining is the billing period now's UTC day is in, for an
+// account billed on billingDay.
+func billingPeriodContaining(billingDay int32, now time.Time) billingv1alpha1.ServicePeriod {
+	day := int(billingDay)
 	now = now.UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 
