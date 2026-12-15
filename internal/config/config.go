@@ -82,6 +82,34 @@ type BillingOperator struct {
 	// PaymentTermsApplicationEmails configures the emails sent about
 	// payment terms applications.
 	PaymentTermsApplicationEmails PaymentTermsApplicationEmailsConfig `json:"paymentTermsApplicationEmails"`
+
+	// InvoiceRun sets whether billing builds accounts' invoices:
+	//
+	//   - Off (the default, or unset): it doesn't. OpenMeter invoices.
+	//   - On: it keeps each account's upcoming InvoiceDraft up to date and
+	//     freezes it on its date, from the account's switch date: its first
+	//     invoice date after this is turned on. Needs the
+	//     BillingBuiltInvoices feature gate, and the Invoice Operator role
+	//     and platform usage queries for billing's controller.
+	InvoiceRun InvoiceRunMode `json:"invoiceRun,omitempty"`
+}
+
+// InvoiceRunMode is whether billing builds invoices. See
+// BillingOperator.InvoiceRun.
+type InvoiceRunMode string
+
+const (
+	InvoiceRunOff InvoiceRunMode = "Off"
+	InvoiceRunOn  InvoiceRunMode = "On"
+)
+
+// Validate reports an error for a mode other than Off, On or unset.
+func (m InvoiceRunMode) Validate() error {
+	switch m {
+	case "", InvoiceRunOff, InvoiceRunOn:
+		return nil
+	}
+	return fmt.Errorf("invoiceRun must be %s or %s, not %q", InvoiceRunOff, InvoiceRunOn, m)
 }
 
 // OrganizationBillingAccountsMode is whether billing creates organizations'

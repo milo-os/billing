@@ -10,6 +10,16 @@ import (
 // Offer exists and is in the GA launch stage.
 const BillingEntitlementConditionOfferAssigned = "OfferAssigned"
 
+// BillingEntitlementInvoiceRunSwitchDateAnnotation records the account's
+// switch date, as YYYY-MM-DD: the first invoice date billing builds for
+// it. Anything due on an invoice before it was billed by OpenMeter.
+// Billing sets it once, when it switches the account.
+const BillingEntitlementInvoiceRunSwitchDateAnnotation = "billing.miloapis.com/invoice-run-switch-date"
+
+// BillingEntitlementConditionInvoiceRun is True once billing builds the
+// account's invoices, and False with the reason when it can't switch it.
+const BillingEntitlementConditionInvoiceRun = "InvoiceRun"
+
 // BillingEntitlementContractStoppedAtAnnotation records when billing moved
 // an account onto its contract's term.offerAfterRef because the contract
 // stopped. Billing does it once, so staff may change offerRef after.

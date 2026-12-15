@@ -55,8 +55,8 @@ func billingLines(lines []billingv1alpha1.InvoiceLine) []billingv1alpha1.Invoice
 }
 
 // ValidateInvoiceDraftCreate validates a new invoice draft: dated at
-// midnight UTC, no lines carried over from OpenMeter, billing lines only
-// from billing's controller, and not released, since it isn't held.
+// midnight UTC, billing lines only from billing's controller, and not
+// released, since it isn't held.
 func ValidateInvoiceDraftCreate(d *billingv1alpha1.InvoiceDraft, opts InvoiceDraftOptions) field.ErrorList {
 	var errs field.ErrorList
 	date := d.Spec.Date.UTC()
@@ -101,10 +101,6 @@ func validateInvoiceDraftLines(oldDraft, newDraft *billingv1alpha1.InvoiceDraft,
 	var errs field.ErrorList
 	lines := field.NewPath("spec", "lines")
 	for i, l := range newDraft.Spec.Lines {
-		if l.Source == billingv1alpha1.InvoiceLineSourceCarriedOver {
-			errs = append(errs, field.Forbidden(lines.Index(i).Child("source"),
-				"CarriedOver lines are only on invoices OpenMeter already sent"))
-		}
 		if IsBillingLine(l) && l.Period == nil {
 			errs = append(errs, field.Required(lines.Index(i).Child("period"),
 				"every Service, Usage and Credit line names the period it bills"))

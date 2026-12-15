@@ -139,6 +139,13 @@ spec:
                       maxLength: 32
                       pattern: ^[0-9]+(\.[0-9]+)?$
                       type: string
+                    rate:
+                      description: |-
+                        Rate is the rate of a usage line's price, when the price has one per
+                        dimension value, as "<dimension>=<value>", such as "region=us-east".
+                        Unset for the catch-all rate and a price with one rate.
+                      maxLength: 200
+                      type: string
                     serviceKey:
                       description: |-
                         ServiceKey is the key of the Offer line the line bills, or the
@@ -164,7 +171,6 @@ spec:
                       - Usage
                       - Credit
                       - Staff
-                      - CarriedOver
                       type: string
                     taxCode:
                       description: TaxCode is the line's tax code.
