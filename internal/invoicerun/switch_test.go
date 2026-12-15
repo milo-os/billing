@@ -10,25 +10,59 @@ import (
 
 func TestBilledByOpenMeter(t *testing.T) {
 	switchDate := d("2027-01-15")
+	had := Service{Key: "rack", Terms: []Terms{{From: d("2026-06-15"), MadeAt: d("2026-06-01")}}}
+	// On a contract set on 20 January, backdated to 1 January.
+	backdated := Service{Key: "colo", Terms: []Terms{{From: d("2027-01-01"), MadeAt: d("2027-01-20")}}}
 	period := func(start, end string) servicePeriod {
 		return servicePeriod{Period: Period{Start: d(start), End: d(end)}}
 	}
 	for _, tc := range []struct {
 		name string
+		svc  Service
 		p    servicePeriod
 		want bool
 	}{
-		{"the period before the switch date", period("2026-12-15", "2027-01-15"), true},
-		{"a one-time fee before the switch date", period("2027-01-10", "2027-01-11"), true},
-		{"the period from the switch date", period("2027-01-15", "2027-02-15"), false},
-		{"a one-time fee on the switch date", period("2027-01-15", "2027-01-16"), false},
+		{"the period before the switch date", had, period("2026-12-15", "2027-01-15"), true},
+		{"a one-time fee before the switch date", had, period("2027-01-10", "2027-01-11"), true},
+		{"the period from the switch date", had, period("2027-01-15", "2027-02-15"), false},
+		{"a one-time fee on the switch date", had, period("2027-01-15", "2027-01-16"), false},
+		{"a service made after the switch date, backdated before it", backdated, period("2027-01-01", "2027-01-15"), false},
 	} {
-		if got := billedByOpenMeter(tc.p, switchDate); got != tc.want {
+		if got := billedByOpenMeter(tc.svc, tc.p, switchDate); got != tc.want {
 			t.Errorf("%s: billed by OpenMeter = %v, want %v", tc.name, got, tc.want)
 		}
 	}
-	if billedByOpenMeter(period("2026-12-15", "2027-01-15"), time.Time{}) {
+	if billedByOpenMeter(had, period("2026-12-15", "2027-01-15"), time.Time{}) {
 		t.Error("an account that hasn't switched has nothing billed by OpenMeter")
+	}
+}
+
+// TestLinesBackdatedAfterTheSwitch: a contract set on 20 January, after a
+// 15 January switch date, backdated to 1 January. OpenMeter's subscription
+// had ended, so billing bills it from its start: the stub from 1 January
+// on the next invoice.
+func TestLinesBackdatedAfterTheSwitch(t *testing.T) {
+	for _, arrears := range []bool{false, true} {
+		svc := Service{
+			Key: "colo", IntervalMonths: 1, InArrears: arrears, AlignToInvoiceDate: true,
+			StartsAt: d("2027-01-01"), BillingStartsAt: d("2027-01-01"),
+			Terms: []Terms{{From: d("2027-01-01"), MadeAt: time.Date(2027, time.January, 20, 9, 0, 0, 0, time.UTC),
+				Quantity: 1, UnitAmount: big.NewRat(620, 1)}},
+		}
+		in := Input{InvoiceDay: 15, Services: []Service{svc}, BilledBefore: d("2027-01-15"), Date: d("2027-02-15")}
+		lines, err := Lines(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stub bool
+		for _, l := range lines {
+			if l.Period.Start.Equal(d("2027-01-01")) {
+				stub = true
+			}
+		}
+		if !stub {
+			t.Errorf("in arrears %v: the 15 February invoice bills %+v, want the days from 1 January", arrears, lines)
+		}
 	}
 }
 

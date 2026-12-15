@@ -680,9 +680,10 @@ the switch date: **before it is OpenMeter's, from it is billing's.**
   entitlement's `InvoiceRun` condition says why.
 - The switch date is the first billing day after today on which a new
   period starts for every service, so no period runs across it: a
-  quarterly fee waits for its next quarter. An account with a service that
-  never renews on its billing day (one on its own anniversary, say) isn't
-  switched.
+  quarterly fee waits for its next quarter. The account switches on the
+  billing day before it, so it's locked for a month at most. An account
+  with a service that never renews on its billing day (one on its own
+  anniversary, say) isn't switched.
 - The account switches only once openmeter-provider reports its
   subscription in step with its current Offer, and not while its contract
   stops before the switch date.
@@ -690,13 +691,15 @@ the switch date: **before it is OpenMeter's, from it is billing's.**
   change, so OpenMeter's subscription bills exactly what billing expects.
 - A service period that starts before the switch date was billed by
   OpenMeter: in advance, or in arrears on its last invoice. Billing doesn't
-  bill it again. One that starts on the switch date or after is billing's.
+  bill it again. One that starts on the switch date or after is billing's,
+  and so is all of a service made on or after it, such as one on a
+  contract backdated to before the switch date.
 - Usage is billing's from the switch date. OpenMeter's last invoice bills
   the usage before it.
-- The first draft isn't frozen until openmeter-provider reports that the
-  subscription ends on the switch date. If it hasn't by the usage wait, the
-  draft is held (`OpenMeterNotStopped`), since OpenMeter would also bill
-  the month ahead.
+- No draft is frozen until openmeter-provider reports that the
+  subscription ends on the switch date, or has. If it hasn't by the usage
+  wait, the draft is held (`OpenMeterNotStopped`), since OpenMeter would
+  bill the same months.
 - Charges still waiting become staff lines on the first draft.
 
 On the switch date the customer gets two invoices, once: OpenMeter's last,

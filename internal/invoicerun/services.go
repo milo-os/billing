@@ -94,11 +94,22 @@ func due(svc Service, p servicePeriod, date time.Time) bool {
 // billedByOpenMeter reports whether OpenMeter billed a period, for an
 // account that switched to billing from switchDate: every period that
 // starts before the switch date, in advance or in arrears on its last
-// invoice, that day. The account switches only on a date no period runs
-// across, and its Offer can't change between switching and the switch
-// date, so OpenMeter's subscription billed exactly those.
-func billedByOpenMeter(p servicePeriod, switchDate time.Time) bool {
-	return !switchDate.IsZero() && p.Start.Before(switchDate)
+// invoice, that day, of the services it had. The account switches only on
+// a date no period runs across, and its Offer can't change between
+// switching and the switch date, so OpenMeter's subscription billed
+// exactly those. A service made on or after the switch date, such as one
+// on a contract backdated to before it, never reached OpenMeter: billing
+// bills all of it.
+func billedByOpenMeter(svc Service, p servicePeriod, switchDate time.Time) bool {
+	if switchDate.IsZero() || !p.Start.Before(switchDate) {
+		return false
+	}
+	first := svc.Terms[0]
+	made := first.MadeAt
+	if made.IsZero() {
+		made = first.From
+	}
+	return made.Before(switchDate)
 }
 
 // serviceLines bills what's owed for each of the service's periods due on
@@ -118,7 +129,7 @@ func serviceLines(svc Service, date time.Time, invoiceDay int, billed ledger, ot
 		if !due(svc, p, date) {
 			continue
 		}
-		if billedByOpenMeter(p, billedBefore) {
+		if billedByOpenMeter(svc, p, billedBefore) {
 			continue
 		}
 		seen[keyOf(false, svc.Key, p.Period)] = true

@@ -338,7 +338,23 @@ func TestInvoiceRunSwitchesWhereNoPeriodRunsAcross(t *testing.T) {
 		t.Fatal(err)
 	}
 	openMeterReports(t, cl, openMeterReasonSynced)
-	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
+
+	// Its Offer is locked from switching to the switch date, so it waits
+	// until the billing day before.
+	res := reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
+	be := getEntitlement(t, cl)
+	if _, ok := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; ok {
+		t.Fatal("switched two months ahead of its switch date")
+	}
+	if c := apimeta.FindStatusCondition(be.Status.Conditions, billingv1alpha1.BillingEntitlementConditionInvoiceRun); c == nil ||
+		c.Reason != "WaitingForSwitchDate" || !strings.Contains(c.Message, "2027-03-15") {
+		t.Errorf("InvoiceRun condition = %+v, want WaitingForSwitchDate for 2027-03-15", c)
+	}
+	if want := runDay("2027-02-15").Sub(runDay("2027-01-10")) + time.Minute; res.RequeueAfter != want {
+		t.Errorf("requeue after %s, want %s, on 15 February", res.RequeueAfter, want)
+	}
+
+	reconcileRun(t, cl, &fakeUsage{}, "2027-02-15T00:01:00Z")
 	if got := getEntitlement(t, cl).Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; got != "2027-03-15" {
 		t.Errorf("switch date = %q, want 2027-03-15, when the next quarter starts", got)
 	}
@@ -387,6 +403,20 @@ func TestInvoiceRunFirstDraftWaitsForOpenMeterToStop(t *testing.T) {
 	got := getDraft(t, cl, "acme-2027-01-15")
 	if got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || len(got.Status.Holds) != 1 || got.Status.Holds[0].Check != InvoiceDraftHoldOpenMeterNotStopped {
 		t.Fatalf("status = %+v, want Held for OpenMeterNotStopped", got.Status)
+	}
+
+	// The next one waits too: OpenMeter would bill that month as well.
+	usage := &fakeUsage{complete: runDay("2027-02-15T02:00:00Z")}
+	reconcileRun(t, cl, usage, "2027-02-15T04:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-02-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft {
+		t.Fatalf("phase = %s for the second draft before OpenMeter stopped, want Draft", got.Status.Phase)
+	}
+
+	// Once openmeter-provider reports it, it's frozen.
+	openMeterReports(t, cl, openMeterReasonInvoicedByBilling)
+	reconcileRun(t, cl, usage, "2027-02-15T05:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-02-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseFrozen {
+		t.Fatalf("phase = %s, want Frozen", got.Status.Phase)
 	}
 }
 
