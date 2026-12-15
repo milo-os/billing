@@ -399,10 +399,16 @@ func TestInvoiceRunFirstDraftWaitsForOpenMeterToStop(t *testing.T) {
 	if got := getDraft(t, cl, "acme-2027-01-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft {
 		t.Fatalf("phase = %s before OpenMeter's subscription was set to end, want Draft", got.Status.Phase)
 	}
+	// The switch was missed: the hold says OpenMeter has billed those
+	// months, and to credit them before releasing.
+	openMeterReports(t, cl, openMeterReasonSwitchMissed)
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-17T02:00:00Z")
 	got := getDraft(t, cl, "acme-2027-01-15")
 	if got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || len(got.Status.Holds) != 1 || got.Status.Holds[0].Check != InvoiceDraftHoldOpenMeterNotStopped {
 		t.Fatalf("status = %+v, want Held for OpenMeterNotStopped", got.Status)
+	}
+	if !strings.Contains(got.Status.Holds[0].Message, "bills them twice") {
+		t.Errorf("hold = %q, want it to say releasing before crediting bills twice", got.Status.Holds[0].Message)
 	}
 
 	// The next one waits too: OpenMeter would bill that month as well.
