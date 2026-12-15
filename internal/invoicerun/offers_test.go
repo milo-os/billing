@@ -53,7 +53,7 @@ func TestServicesFromOffers(t *testing.T) {
 		{Offer: offerOf("acme-v1", fee("rack-v1", "rack", "1000", 2), fee("support-v1", "", "200", 0), setup, usage), From: d("2027-01-01")},
 		// An amendment: three racks, support dropped, the setup fee kept.
 		{Offer: offerOf("acme-v2", fee("rack-v2", "rack", "1000", 3), setup, usage), From: d("2027-03-10")},
-	})
+	}, OpenMeterPeriods{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestServiceDatesFromTheLine(t *testing.T) {
 	quarterly.Spec.Interval = billingv1alpha1.ChargeIntervalQuarterly
 	quarterly.AlignToInvoiceDate = true
 
-	got, err := ServicesFromOffers([]OfferAt{{Offer: offerOf("acme-v1", line, quarterly), From: d("2027-01-01")}})
+	got, err := ServicesFromOffers([]OfferAt{{Offer: offerOf("acme-v1", line, quarterly), From: d("2027-01-01")}}, OpenMeterPeriods{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestBackdatedAmendment(t *testing.T) {
 	got, err := ServicesFromOffers([]OfferAt{
 		{Offer: offerOf("acme-v1", fee("rack-v1", "rack", "1000", 2)), From: d("2027-01-01")},
 		{Offer: offerOf("acme-v2", fee("rack-v2", "rack", "1000", 3)), From: d("2027-01-01"), MadeAt: d("2027-02-10")},
-	})
+	}, OpenMeterPeriods{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestOneTimeFeeOnALaterOffer(t *testing.T) {
 		{Offer: offerOf("acme-v1", setup("2027-01-05")), From: d("2027-01-01")},
 		{Offer: offerOf("acme-v2", setup("2027-01-05")), From: d("2027-02-01")},
 		{Offer: offerOf("acme-2028", setup("2028-01-05")), From: d("2028-01-01")},
-	})
+	}, OpenMeterPeriods{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestOneTimeFeeOnALaterOffer(t *testing.T) {
 
 func TestServicesFromOffersBadLine(t *testing.T) {
 	bad := fee("rack-v1", "rack", "lots", 1)
-	if _, err := ServicesFromOffers([]OfferAt{{Offer: offerOf("acme-v1", bad), From: d("2027-01-01")}}); err == nil {
+	if _, err := ServicesFromOffers([]OfferAt{{Offer: offerOf("acme-v1", bad), From: d("2027-01-01")}}, OpenMeterPeriods{}); err == nil {
 		t.Error("an amount that isn't a decimal: no error")
 	}
 }
@@ -152,7 +152,7 @@ func runOn(t *testing.T, a *account, history []OfferAt, date string, want ...str
 			known = append(known, h)
 		}
 	}
-	svcs, err := ServicesFromOffers(known)
+	svcs, err := ServicesFromOffers(known, OpenMeterPeriods{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestDroppedByABackdatedOffer(t *testing.T) {
 		"Service Period rack 1 Jan 2027..31 Jan 2027 1000.00",
 		"Service Period support 1 Jan 2027..31 Jan 2027 200.00")
 	for _, month := range []string{"02", "03", "04", "05", "06"} {
-		a.services, _ = ServicesFromOffers(history[:1])
+		a.services, _ = ServicesFromOffers(history[:1], OpenMeterPeriods{})
 		lines := a.runQuiet("2027-" + month + "-01")
 		if len(lines) != 2 {
 			t.Fatalf("2027-%s-01: %v", month, lines)

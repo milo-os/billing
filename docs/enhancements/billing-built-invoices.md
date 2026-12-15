@@ -687,6 +687,15 @@ the switch date: **before it is OpenMeter's, from it is billing's.**
 - The account switches only once openmeter-provider reports its
   subscription in step with its current Offer, and not while its contract
   stops before the switch date.
+- A recurring fee OpenMeter was billing, with no dates on its Offer line,
+  keeps the periods OpenMeter counted for it. On a contract that bills on
+  the day it starts, they count from that day. On one billed on its
+  account's invoice day or a day of its own, they count from January 2025:
+  a monthly fee renews on the billing day, a quarterly one on that day in
+  January, April, July and October, and an annual one in January. The date
+  they count from is recorded with the switch date, so a later contract or
+  change of invoice day doesn't move them. A line with its own dates, or
+  made on or after the switch date, counts from its own start.
 - Between switching and the switch date, its Offer and contract can't
   change, so OpenMeter's subscription bills exactly what billing expects.
 - A service period that starts before the switch date was billed by
@@ -829,5 +838,7 @@ billing to one invoicing provider. Rejected.
   it and its last invoice bills what came before; billing bills from it.
   The switch date is a billing day no period runs across, and the Offer
   can't change between switching and then.
+- 2026-12-15: A fee OpenMeter was billing keeps OpenMeter's periods, so a
+  contract billed on a day other than its start can switch.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953

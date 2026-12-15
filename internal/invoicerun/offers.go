@@ -21,6 +21,45 @@ type OfferAt struct {
 	MadeAt time.Time
 }
 
+// OpenMeterPeriods is how OpenMeter counted the periods of an account's
+// recurring fees before billing took over invoicing it.
+type OpenMeterPeriods struct {
+	// Anchor is a date every fee's periods are counted from, backwards and
+	// forwards, by the fee's own interval: the start of a contract that
+	// bills on the day it starts, else the billing day in January 2025. So
+	// on a contract billed on the 15th, a quarterly fee renews on the 15th
+	// of January, April, July and October. Zero leaves every service to
+	// count from its own start.
+	Anchor time.Time
+	// SwitchDate is when billing takes over, zero before the account
+	// switches. A line made on or after it was never OpenMeter's.
+	SwitchDate time.Time
+}
+
+// billingStart is when the first whole period starts of a service
+// OpenMeter billed: the first date on or after start that its periods,
+// counted from the anchor, renew on. The days before it are a stub.
+func (o OpenMeterPeriods) billingStart(start time.Time, months int) time.Time {
+	anchor := o.Anchor.UTC()
+	between := (start.Year()-anchor.Year())*12 + int(start.Month()) - int(anchor.Month())
+	// One interval early, then forwards: the division rounds towards zero.
+	k := between/months - 1
+	for {
+		at := anchor.AddDate(0, k*months, 0)
+		if !at.Before(start) {
+			return at
+		}
+		k++
+	}
+}
+
+// counts reports whether OpenMeter counted a line's periods: it was made
+// before the switch date and gives no dates of its own.
+func (o OpenMeterPeriods) counts(sp billingv1alpha1.ServicePricingSnapshot, madeAt time.Time) bool {
+	return !o.Anchor.IsZero() && (o.SwitchDate.IsZero() || madeAt.Before(o.SwitchDate)) &&
+		sp.StartsAt == nil && sp.BillingStartsAt == nil && !sp.AlignToInvoiceDate
+}
+
 // ServicesFromOffers returns an account's services from the Offers it has
 // been on, oldest first. An Offer line is a service, and a line with the
 // same key on a later Offer is the same service: its quantity, amount and
@@ -31,7 +70,12 @@ type OfferAt struct {
 // line that comes back after it ended is a new service from that Offer,
 // so the time it was off isn't billed. Usage lines aren't services: the
 // usage provider prices them.
-func ServicesFromOffers(offers []OfferAt) ([]Service, error) {
+//
+// A recurring line OpenMeter was billing, with no dates of its own, keeps
+// the periods OpenMeter counted for it (see OpenMeterPeriods), so billing's
+// first period starts where OpenMeter's last one ended. Any other counts
+// from its own start.
+func ServicesFromOffers(offers []OfferAt, openMeter OpenMeterPeriods) ([]Service, error) {
 	byKey := map[string]int{}
 	var out []Service
 	for i, at := range offers {
@@ -70,7 +114,11 @@ func ServicesFromOffers(offers []OfferAt) ([]Service, error) {
 				if back && start.Before(*out[j].EndsAt) {
 					start = *out[j].EndsAt
 				}
-				svc, err := serviceOf(sp, key, start)
+				var counted *OpenMeterPeriods
+				if openMeter.counts(sp, madeAt) {
+					counted = &openMeter
+				}
+				svc, err := serviceOf(sp, key, start, counted)
 				if err != nil {
 					return nil, fmt.Errorf("offer %s line %s: %w", at.Offer.Name, key, err)
 				}
@@ -104,8 +152,9 @@ func ServicesFromOffers(offers []OfferAt) ([]Service, error) {
 }
 
 // serviceOf is the service a line starts, on an Offer that started
-// applying at from.
-func serviceOf(sp billingv1alpha1.ServicePricingSnapshot, key string, from time.Time) (Service, error) {
+// applying at from. openMeter is set for a line whose periods OpenMeter
+// counted.
+func serviceOf(sp billingv1alpha1.ServicePricingSnapshot, key string, from time.Time, openMeter *OpenMeterPeriods) (Service, error) {
 	svc := Service{Key: key, Pricing: sp.Name, StartsAt: from}
 	if sp.StartsAt != nil {
 		svc.StartsAt = sp.StartsAt.UTC()
@@ -132,8 +181,11 @@ func serviceOf(sp billingv1alpha1.ServicePricingSnapshot, key string, from time.
 	svc.InArrears = validation.SnapshotBillingTiming(sp) == billingv1alpha1.BillingTimingInArrears
 	svc.AlignToInvoiceDate = sp.AlignToInvoiceDate
 	svc.BillingStartsAt = validation.ServiceBillingStart(svc.StartsAt)
-	if sp.BillingStartsAt != nil {
+	switch {
+	case sp.BillingStartsAt != nil:
 		svc.BillingStartsAt = sp.BillingStartsAt.UTC()
+	case openMeter != nil:
+		svc.BillingStartsAt = openMeter.billingStart(svc.StartsAt, months)
 	}
 	switch {
 	case sp.EndsAt != nil:
