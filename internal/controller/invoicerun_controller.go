@@ -107,6 +107,16 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("reading the account's switch date %q: %w", switchDate, err)
 	}
+	// On every pass, not only when it switches: openmeter-provider writes
+	// the entitlement's status at the same moment, and a write that loses
+	// to it is made again here.
+	if err := r.setCondition(ctx, &be, metav1.ConditionTrue, "Switched",
+		fmt.Sprintf("billing builds the account's invoices from %s", switchDate)); err != nil {
+		if apierrors.IsConflict(err) {
+			return ctrl.Result{RequeueAfter: time.Second}, nil
+		}
+		return ctrl.Result{}, err
+	}
 	invoiceDay := int(be.Spec.InvoiceDay)
 
 	drafts, err := r.accountDrafts(ctx, be.Namespace, account)
@@ -388,10 +398,7 @@ func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1a
 	}
 	log.FromContext(ctx).Info("switched the account to invoices billing builds",
 		"billingAccount", account.Name, "switchDate", switchDate.Format(time.DateOnly), "invoiceDay", day)
-	if err := r.setCondition(ctx, be, metav1.ConditionTrue, "Switched",
-		fmt.Sprintf("billing builds the account's invoices from %s", switchDate.Format(time.DateOnly))); err != nil {
-		return ctrl.Result{}, err
-	}
+	// The next pass sets the InvoiceRun condition and builds the first draft.
 	return ctrl.Result{RequeueAfter: time.Second}, nil
 }
 
