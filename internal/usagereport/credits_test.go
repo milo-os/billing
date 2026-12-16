@@ -116,3 +116,32 @@ func TestSummarizeBalanceWithoutTheLiveBalance(t *testing.T) {
 		t.Errorf("credit = %+v", c)
 	}
 }
+
+// Without the live balance, each grant's status says what's left of it.
+func TestSummarizeBalanceFromTheGrants(t *testing.T) {
+	created := time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC)
+	withUse := func(g billingv1alpha1.CreditGrant, used, remaining string) billingv1alpha1.CreditGrant {
+		g.Status.Used, g.Status.Remaining = used, remaining
+		return g
+	}
+	grants := []billingv1alpha1.CreditGrant{
+		withUse(grant("welcome", billingv1alpha1.CreditGrantReasonPromotional, "500.00", billingv1alpha1.CreditGrantPhaseActive, created), "420.00", "80.00"),
+		withUse(grant("goodwill", billingv1alpha1.CreditGrantReasonGoodwill, "50.00", billingv1alpha1.CreditGrantPhaseActive, created), "0.00", "50.00"),
+		grant("old", billingv1alpha1.CreditGrantReasonPromotional, "25.00", billingv1alpha1.CreditGrantPhaseExpired, created),
+	}
+	s := SummarizeBalance(nil, grants, false)
+	if s.CreditRemaining != "$130.00" || s.Summary != "$130.00 of credit left, as of the last invoice." {
+		t.Errorf("summary = %q, remaining %q", s.Summary, s.CreditRemaining)
+	}
+	for _, c := range s.Credits {
+		if c.Name == "welcome" && (c.Used != "$420.00" || c.Remaining != "$80.00") {
+			t.Errorf("welcome = %+v", c)
+		}
+	}
+
+	// One billing hasn't looked at yet: what's left isn't known.
+	grants = append(grants, grant("new", billingv1alpha1.CreditGrantReasonGoodwill, "5.00", "", created))
+	if s := SummarizeBalance(nil, grants, false); s.CreditRemaining != "" {
+		t.Errorf("remaining = %q with a grant not looked at yet", s.CreditRemaining)
+	}
+}

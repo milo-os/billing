@@ -251,6 +251,20 @@ type InvoiceLine struct {
 	AddedBy string `json:"addedBy,omitempty"`
 }
 
+const (
+	// InvoiceDraftConditionSent is set on a draft that's ready to send. It's
+	// False while something has to happen first.
+	InvoiceDraftConditionSent = "Sent"
+
+	// InvoiceDraftReasonSent means the customer's Invoice was created.
+	InvoiceDraftReasonSent = "Sent"
+
+	// InvoiceDraftReasonWaitingForCredit means an earlier invoice of the
+	// account's may still use the credit this one would. It's sent as soon
+	// as the invoicing provider has settled that one.
+	InvoiceDraftReasonWaitingForCredit = "WaitingForCredit"
+)
+
 // InvoiceDraftHold is why a draft was held for staff.
 type InvoiceDraftHold struct {
 	// Check is the check that failed, such as UsageChange.

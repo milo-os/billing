@@ -33,11 +33,16 @@ type CreditGrantSpecApplyConfiguration struct {
 	// Immutable once set.
 	Description *string `json:"description,omitempty"`
 	// ExpiresAfter is an optional duration after the effective time when
-	// the grant expires. Omitted means the grant never expires.
+	// the grant expires. Omitted means the grant never expires. It still
+	// pays for the account's invoice for the period it expires in.
 	// Immutable once set.
 	ExpiresAfter *v1.Duration `json:"expiresAfter,omitempty"`
+	// Services limits the credit to these services: the service keys of the
+	// invoice lines it pays for. Unset, it pays for anything on an invoice.
+	// Immutable once set.
+	Services []string `json:"services,omitempty"`
 	// Voided marks the grant as voided. One-way: changing from false to
-	// true voids what is left of the credit in the billing provider's ledger.
+	// true voids what is left of the credit.
 	// Credit already used stays used. A voided grant cannot be unvoided.
 	Voided *bool `json:"voided,omitempty"`
 }
@@ -93,6 +98,16 @@ func (b *CreditGrantSpecApplyConfiguration) WithDescription(value string) *Credi
 // If called multiple times, the ExpiresAfter field is set to the value of the last call.
 func (b *CreditGrantSpecApplyConfiguration) WithExpiresAfter(value v1.Duration) *CreditGrantSpecApplyConfiguration {
 	b.ExpiresAfter = &value
+	return b
+}
+
+// WithServices adds the given value to the Services field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Services field.
+func (b *CreditGrantSpecApplyConfiguration) WithServices(values ...string) *CreditGrantSpecApplyConfiguration {
+	for i := range values {
+		b.Services = append(b.Services, values[i])
+	}
 	return b
 }
 

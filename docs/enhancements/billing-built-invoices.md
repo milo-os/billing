@@ -445,19 +445,19 @@ Questions](#open-questions).
 
 ### Credits
 
-[Credits](credits/README.md) are built in billing (`CreditGrant`), but the
-design has OpenMeter hold the balance and apply it to invoices. With billing
-building invoices, the run applies credit itself:
+[Credits](credits/README.md) pay for the invoices billing builds:
 
 - **Credit is applied after tax, like any payment.** Account credit, a card
   payment, a cheque received or an overpayment are all applied to an
   invoice and its lines, and tax is just another line. Credit applies to
   each line as far as it can, in order: an invoice with $125.00 to pay and
   $100.00 of credit has $100.00 applied and $25.00 left outstanding.
-- Oldest grant first, up to what the invoice leaves to pay.
+- The credit expiring first is used first, up to what the invoice leaves to
+  pay.
 - A grant limited to certain services applies only to their lines.
-- Billing serves the balance from its grants and what it applied to
-  invoices.
+- Billing names the credits an invoice may use when it sends it. The
+  provider, which has the tax, works out how much with billing's rule, and
+  each invoice's record of what it used is the ledger.
 
 ### Locations and Tax
 

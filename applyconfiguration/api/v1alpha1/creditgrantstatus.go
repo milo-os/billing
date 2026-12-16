@@ -13,20 +13,27 @@ import (
 // CreditGrantStatusApplyConfiguration represents a declarative configuration of the CreditGrantStatus type for use
 // with apply.
 //
-// CreditGrantStatus defines the observed state of a CreditGrant.
-// Populated exclusively by the billing provider.
+// CreditGrantStatus defines the observed state of a CreditGrant. Billing
+// writes it.
 type CreditGrantStatusApplyConfiguration struct {
 	// Phase represents the current lifecycle phase of the grant.
 	Phase *apiv1alpha1.CreditGrantPhase `json:"phase,omitempty"`
-	// EffectiveAt is when the grant became active in the billing provider's ledger.
+	// Used is how much of the credit has paid for invoices so far, as a
+	// decimal string. Credit comes back if its invoice is voided.
+	Used *string `json:"used,omitempty"`
+	// Remaining is how much of the credit can still be used, as a decimal
+	// string: zero once it's voided. A credit pays for the period it expires
+	// in, which is invoiced after it ends, so an expired credit keeps what's
+	// left until that invoice is sent.
+	Remaining *string `json:"remaining,omitempty"`
+	// EffectiveAt is when the grant became active.
 	EffectiveAt *v1.Time `json:"effectiveAt,omitempty"`
 	// ExpiresAt is when the grant expires, computed from effectiveAt and spec.expiresAfter.
 	ExpiresAt *v1.Time `json:"expiresAt,omitempty"`
 	// Conditions represent the latest available observations of the grant's state.
 	// See CreditGrantConditionReady.
 	Conditions []metav1.ConditionApplyConfiguration `json:"conditions,omitempty"`
-	// ObservedGeneration is the most recent generation observed by the
-	// reconciling provider controller.
+	// ObservedGeneration is the most recent generation billing observed.
 	ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
 }
 
@@ -41,6 +48,22 @@ func CreditGrantStatus() *CreditGrantStatusApplyConfiguration {
 // If called multiple times, the Phase field is set to the value of the last call.
 func (b *CreditGrantStatusApplyConfiguration) WithPhase(value apiv1alpha1.CreditGrantPhase) *CreditGrantStatusApplyConfiguration {
 	b.Phase = &value
+	return b
+}
+
+// WithUsed sets the Used field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Used field is set to the value of the last call.
+func (b *CreditGrantStatusApplyConfiguration) WithUsed(value string) *CreditGrantStatusApplyConfiguration {
+	b.Used = &value
+	return b
+}
+
+// WithRemaining sets the Remaining field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Remaining field is set to the value of the last call.
+func (b *CreditGrantStatusApplyConfiguration) WithRemaining(value string) *CreditGrantStatusApplyConfiguration {
+	b.Remaining = &value
 	return b
 }
 

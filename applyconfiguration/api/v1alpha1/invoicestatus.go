@@ -31,8 +31,18 @@ type InvoiceStatusApplyConfiguration struct {
 	// derived client-side from total and amountPaid.
 	AmountDue *string `json:"amountDue,omitempty"`
 	// CreditsApplied is the total amount of credits applied to this invoice,
-	// expressed as a decimal string (e.g. "50.00").
+	// expressed as a decimal string (e.g. "50.00"). Credit comes off after
+	// tax: total is before it, and amountDue after.
+	//
+	// On an invoice with spec.credits, the provider sets it once it has
+	// settled what the invoice uses: "0.00" for one that uses none, that will
+	// never be issued, or that was voided, which gives its credit back.
+	// Until then billing sends the account no other invoice, since that one
+	// may use the same credit.
 	CreditsApplied *string `json:"creditsApplied,omitempty"`
+	// Credits are what the invoice used of each credit in spec.credits. They
+	// add up to creditsApplied.
+	Credits []AppliedCreditApplyConfiguration `json:"credits,omitempty"`
 	// DueDate is when payment is due.
 	DueDate *v1.Time `json:"dueDate,omitempty"`
 	// PaidAt is set once amountDue reaches zero.
@@ -105,6 +115,19 @@ func (b *InvoiceStatusApplyConfiguration) WithAmountDue(value string) *InvoiceSt
 // If called multiple times, the CreditsApplied field is set to the value of the last call.
 func (b *InvoiceStatusApplyConfiguration) WithCreditsApplied(value string) *InvoiceStatusApplyConfiguration {
 	b.CreditsApplied = &value
+	return b
+}
+
+// WithCredits adds the given value to the Credits field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Credits field.
+func (b *InvoiceStatusApplyConfiguration) WithCredits(values ...*AppliedCreditApplyConfiguration) *InvoiceStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithCredits")
+		}
+		b.Credits = append(b.Credits, *values[i])
+	}
 	return b
 }
 

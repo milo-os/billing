@@ -227,8 +227,11 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				if err = (&controller.SignupCreditReconciler{}).SetupWithManager(mgr); err != nil {
 					return fmt.Errorf("creating SignupCredit controller: %w", err)
 				}
+				if err = (&controller.CreditGrantReconciler{}).SetupWithManager(mgr); err != nil {
+					return fmt.Errorf("creating CreditGrant controller: %w", err)
+				}
 			} else {
-				setupLog.Info("CreditGrants feature gate disabled; skipping SignupCredit controller")
+				setupLog.Info("CreditGrants feature gate disabled; skipping the credit controllers")
 			}
 
 			switch mode := serverConfig.InvoiceRun; mode {
