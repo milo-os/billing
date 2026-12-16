@@ -104,6 +104,8 @@ type Service struct {
 	EndsAt *time.Time
 	// AlignToInvoiceDate renews the service on the account's invoice date:
 	// the stub runs to the first invoice date on or after BillingStartsAt.
+	// It's the invoice day the account had when the service was made, so
+	// moving the day later doesn't move periods already billed.
 	AlignToInvoiceDate bool
 	// Terms is what the service charges over time, oldest first. The first
 	// applies from the start, and each change from the first period that
@@ -136,6 +138,9 @@ type PricedUsage struct {
 	// Key names the usage price: the service key, and the rate it's for.
 	Key    string
 	Period Period
+	// Meter is what measured it, Name what its price is called, and Unit
+	// the price's unit, for the checks.
+	Meter, Name, Unit string
 	// Quantity is the usage, in the price's unit.
 	Quantity string
 	// AmountBeforeDiscounts and Discount are what the usage costs.
@@ -173,11 +178,14 @@ type Line struct {
 
 // Input is everything a run needs.
 type Input struct {
-	// Date is the invoice date the run is for.
+	// Date is the invoice date the run is for. It isn't on InvoiceDay when
+	// the day was moved too late for this invoice.
 	Date time.Time
 	// InvoiceDay is the account's invoice day, 1 to 28.
 	InvoiceDay int
-	Services   []Service
+	// EarlierDays are the invoice days it had before, oldest first.
+	EarlierDays []EarlierDay
+	Services    []Service
 	// Usage is the usage priced for every period UsagePeriods returns.
 	Usage []PricedUsage
 	// Billed is every line already billed on invoices that aren't voided.
@@ -189,9 +197,17 @@ type Input struct {
 	BilledBefore time.Time
 }
 
-// NextInvoiceDate is the invoice date after date.
-func NextInvoiceDate(date time.Time) time.Time {
-	return date.AddDate(0, 1, 0)
+// EarlierDay is an invoice day an account had until it was moved.
+type EarlierDay struct {
+	Day   int
+	Until time.Time
+}
+
+// NextInvoiceDate is the invoice date after date, for an account invoiced
+// on invoiceDay: never more than a month later, so moving the day brings
+// the next invoice forward and nothing is billed late.
+func NextInvoiceDate(date time.Time, invoiceDay int) time.Time {
+	return InvoiceDateOnOrAfter(date.AddDate(0, 0, 1), invoiceDay)
 }
 
 // Lines returns what the invoice for in.Date bills, in order: services,
@@ -202,9 +218,10 @@ func Lines(in Input) ([]Line, error) {
 	if in.InvoiceDay < 1 || in.InvoiceDay > 28 {
 		return nil, fmt.Errorf("invoice day %d isn't 1 to 28", in.InvoiceDay)
 	}
-	if date.Day() != in.InvoiceDay || !date.Equal(date.Truncate(24*time.Hour)) {
-		return nil, fmt.Errorf("%s isn't an invoice date for invoice day %d", date.Format(time.RFC3339), in.InvoiceDay)
+	if !date.Equal(date.Truncate(24 * time.Hour)) {
+		return nil, fmt.Errorf("%s isn't an invoice date: it isn't midnight UTC", date.Format(time.RFC3339))
 	}
+	next := NextInvoiceDate(date, in.InvoiceDay)
 	billed := newLedger(in.Billed)
 
 	// A key can name more than one service: a line that ended and came
@@ -212,7 +229,7 @@ func Lines(in Input) ([]Line, error) {
 	periodsOf := make([]map[ledgerKey]bool, len(in.Services))
 	for i, svc := range in.Services {
 		periodsOf[i] = map[ledgerKey]bool{}
-		for _, p := range periods(svc, in.InvoiceDay, NextInvoiceDate(date)) {
+		for _, p := range periods(svc, in.alignDay(svc), next) {
 			periodsOf[i][keyOf(false, svc.Key, p.Period)] = true
 		}
 	}
@@ -227,7 +244,7 @@ func Lines(in Input) ([]Line, error) {
 				}
 			}
 		}
-		got, err := serviceLines(svc, date, in.InvoiceDay, billed, others, in.BilledBefore)
+		got, err := serviceLines(svc, in.alignDay(svc), date, next, billed, others, in.BilledBefore)
 		if err != nil {
 			return nil, fmt.Errorf("service %s: %w", svc.Key, err)
 		}
@@ -244,6 +261,20 @@ func Lines(in Input) ([]Line, error) {
 		)
 	})
 	return lines, nil
+}
+
+// alignDay is the invoice day a service aligned to it renews on: the
+// account's when the service was made.
+func (in Input) alignDay(svc Service) int {
+	if len(svc.Terms) > 0 {
+		made := madeAt(svc)
+		for _, e := range in.EarlierDays {
+			if made.Before(e.Until) {
+				return e.Day
+			}
+		}
+	}
+	return in.InvoiceDay
 }
 
 // ledgerKey names a service or usage period.

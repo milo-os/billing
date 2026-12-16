@@ -22,7 +22,7 @@ type api interface {
 	listMeterDefinitions(ctx context.Context) ([]billingv1alpha1.MeterDefinition, error)
 	// paymentTerms returns the billing account's terms for the scope, or nil
 	// when they can't be read; callers fall back to calendar months.
-	paymentTerms(ctx context.Context, s usagereport.Scope) *billingv1alpha1.PaymentTerms
+	cycleAccount(ctx context.Context, s usagereport.Scope) *billingv1alpha1.BillingAccount
 
 	// projectOrganization returns the organization a project belongs to.
 	projectOrganization(ctx context.Context, project string) (string, error)
@@ -89,8 +89,8 @@ func (c *datumClient) listMeterDefinitions(ctx context.Context) ([]billingv1alph
 	return c.client.ListMeterDefinitions(ctx)
 }
 
-func (c *datumClient) paymentTerms(ctx context.Context, s usagereport.Scope) *billingv1alpha1.PaymentTerms {
-	return c.client.PaymentTerms(ctx, s)
+func (c *datumClient) cycleAccount(ctx context.Context, s usagereport.Scope) *billingv1alpha1.BillingAccount {
+	return c.client.CycleAccount(ctx, s)
 }
 
 func (c *datumClient) projectOrganization(ctx context.Context, project string) (string, error) {

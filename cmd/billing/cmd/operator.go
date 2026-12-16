@@ -244,6 +244,10 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				if !utilfeature.DefaultFeatureGate.Enabled(features.BillingBuiltInvoices) {
 					return fmt.Errorf("invoiceRun %s needs the BillingBuiltInvoices feature gate", mode)
 				}
+				limits, err := serverConfig.InvoiceChecks.Limits()
+				if err != nil {
+					return err
+				}
 				usageScheme := runtime.NewScheme()
 				if err = usagev1alpha1.AddToScheme(usageScheme); err != nil {
 					return err
@@ -254,12 +258,23 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				}
 				setupLog.Info("invoice run on: building, freezing and sending accounts' invoice drafts")
 				if err = (&controller.InvoiceRunReconciler{
-					Usage: &controller.UsageQueryPricer{Client: usageClient},
+					Usage:  &controller.UsageQueryPricer{Client: usageClient},
+					Limits: limits,
 				}).SetupWithManager(mgr); err != nil {
 					return fmt.Errorf("creating invoice run controller: %w", err)
 				}
 				if err = (&controller.InvoiceSendReconciler{}).SetupWithManager(mgr); err != nil {
 					return fmt.Errorf("creating invoice send controller: %w", err)
+				}
+				if emails := serverConfig.PaymentTermsApplicationEmails; serverConfig.InvoiceHeldEmails.Disabled {
+					setupLog.Info("held invoice emails disabled")
+				} else if err = (&controller.InvoiceHeldEmailReconciler{
+					EmailNamespace:      emails.EmailNamespace,
+					EmailTemplate:       serverConfig.InvoiceHeldEmails.Template,
+					SupportEmailAddress: *emails.SupportEmailAddress,
+					StaffPortalURL:      emails.StaffPortalURL,
+				}).SetupWithManager(mgr); err != nil {
+					return fmt.Errorf("creating held invoice email controller: %w", err)
 				}
 				if err = (&controller.InvoiceLineActivityReconciler{}).SetupWithManager(mgr); err != nil {
 					return fmt.Errorf("creating invoice line activity controller: %w", err)
@@ -380,13 +395,13 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				if err = billingwebhooks.SetupInvoiceWebhookWithManager(mgr); err != nil {
 					return fmt.Errorf("creating Invoice webhook: %w", err)
 				}
-				if err = billingwebhooks.SetupServicePricingWebhookWithManager(mgr); err != nil {
+				if err = billingwebhooks.SetupServicePricingWebhookWithManager(mgr, serverConfig.SellFromLocationClasses); err != nil {
 					return fmt.Errorf("creating ServicePricing webhook: %w", err)
 				}
 				if err = billingwebhooks.SetupPriceListWebhookWithManager(mgr); err != nil {
 					return fmt.Errorf("creating PriceList webhook: %w", err)
 				}
-				if err = billingwebhooks.SetupOfferWebhookWithManager(mgr); err != nil {
+				if err = billingwebhooks.SetupOfferWebhookWithManager(mgr, serverConfig.SellFromLocationClasses); err != nil {
 					return fmt.Errorf("creating Offer webhook: %w", err)
 				}
 				if err = billingwebhooks.SetupBillingArrangementWebhookWithManager(mgr); err != nil {

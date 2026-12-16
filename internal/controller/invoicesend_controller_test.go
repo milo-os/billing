@@ -104,9 +104,10 @@ func TestInvoiceSend(t *testing.T) {
 	if len(inv.OwnerReferences) != 1 || inv.OwnerReferences[0].Kind != "BillingAccount" || inv.OwnerReferences[0].Name != "acme" {
 		t.Errorf("owner references = %+v", inv.OwnerReferences)
 	}
+	// It bills no usage, so it's for the month ahead.
 	wantPeriod := billingv1alpha1.InvoicePeriod{
-		Start: metav1.NewTime(runDay("2026-12-15")),
-		End:   metav1.NewTime(runDay("2027-01-14T23:59:59Z")),
+		Start: metav1.NewTime(runDay("2027-01-15")),
+		End:   metav1.NewTime(runDay("2027-02-14T23:59:59Z")),
 	}
 	if !inv.Spec.Period.Start.Equal(&wantPeriod.Start) || !inv.Spec.Period.End.Equal(&wantPeriod.End) {
 		t.Errorf("period = %s to %s, want %s to %s", inv.Spec.Period.Start, inv.Spec.Period.End, wantPeriod.Start, wantPeriod.End)

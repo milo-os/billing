@@ -93,10 +93,7 @@ func (r *InvoiceSendReconciler) Reconcile(ctx context.Context, req reconcile.Req
 			return ctrl.Result{}, nil
 		}
 		draft.Status.Phase = billingv1alpha1.InvoiceDraftPhaseHeld
-		draft.Status.Holds = append(draft.Status.Holds, billingv1alpha1.InvoiceDraftHold{
-			Check:   InvoiceDraftHoldTooManyLines,
-			Message: fmt.Sprintf("it has %d lines; an invoice takes %d", n, validation.MaxInvoiceLines),
-		})
+		draft.Status.Holds = append(draft.Status.Holds, tooManyLines(n))
 		if err := r.client.Status().Update(ctx, &draft); err != nil {
 			return ctrl.Result{}, fmt.Errorf("updating invoice draft %s: %w", draft.Name, err)
 		}
@@ -186,6 +183,15 @@ func readyToSend(d *billingv1alpha1.InvoiceDraft) bool {
 	return false
 }
 
+// tooManyLines is the hold of a draft with n lines, more than an invoice
+// takes.
+func tooManyLines(n int) billingv1alpha1.InvoiceDraftHold {
+	return billingv1alpha1.InvoiceDraftHold{
+		Check:   InvoiceDraftHoldTooManyLines,
+		Message: fmt.Sprintf("it has %d lines; an invoice takes %d", n, validation.MaxInvoiceLines),
+	}
+}
+
 func hasHold(d *billingv1alpha1.InvoiceDraft, check string) bool {
 	for _, h := range d.Status.Holds {
 		if h.Check == check {
@@ -230,14 +236,23 @@ func invoiceFromDraft(d *billingv1alpha1.InvoiceDraft, account *billingv1alpha1.
 }
 
 // invoicePeriod is the period an Invoice sent from a draft covers, with an
-// inclusive end as on a provider's invoices: the month up to the draft's
-// date for the account's invoice, whose usage it bills, or from the first
+// inclusive end as on a provider's invoices: from the invoice before it up
+// to the draft's date for the account's invoice, whose usage it bills, or
+// the month from that date for one that bills no usage; or from the first
 // to the last day its lines are for, for a separate invoice.
 func invoicePeriod(d *billingv1alpha1.InvoiceDraft) billingv1alpha1.InvoicePeriod {
 	date := d.Spec.Date.UTC()
 	if !validation.IsSeparateInvoice(d) {
+		start := date.AddDate(0, -1, 0)
+		if from := d.Status.PeriodStart; from != nil {
+			start = from.UTC()
+		}
+		if !start.Before(date) {
+			// The account's first invoice, for the month ahead.
+			return billingv1alpha1.InvoicePeriod{Start: metav1.NewTime(date), End: metav1.NewTime(date.AddDate(0, 1, 0).Add(-time.Second))}
+		}
 		return billingv1alpha1.InvoicePeriod{
-			Start: metav1.NewTime(date.AddDate(0, -1, 0)),
+			Start: metav1.NewTime(start),
 			End:   metav1.NewTime(date.Add(-time.Second)),
 		}
 	}

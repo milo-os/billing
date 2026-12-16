@@ -3,6 +3,8 @@
 package v1alpha1
 
 import (
+	"time"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -369,6 +371,14 @@ type BillingAccountStatus struct {
 	// +kubebuilder:validation:Optional
 	PaymentArrangement *BillingAccountPaymentArrangement `json:"paymentArrangement,omitempty"`
 
+	// InvoiceSchedule is when the account is invoiced, and next will be,
+	// copied from its BillingEntitlement so customers can see it. It comes
+	// before spec.paymentTerms.invoiceDayOfMonth and a contract's billing
+	// day. Unset until billing builds the account's invoices, when those say.
+	//
+	// +kubebuilder:validation:Optional
+	InvoiceSchedule *InvoiceSchedule `json:"invoiceSchedule,omitempty"`
+
 	// Discounts lists the discount on each service pricing in the account's
 	// Offer, copied from the Offer's published snapshot so customers can see
 	// their discounts without reading the Offer. Set only while at least one
@@ -376,8 +386,7 @@ type BillingAccountStatus struct {
 	// when the account has no discount.
 	//
 	// +kubebuilder:validation:Optional
-	// +listType=map
-	// +listMapKey=name
+	// +listType=atomic
 	Discounts []BillingAccountDiscount `json:"discounts,omitempty"`
 
 	// Contract summarises the contract on the account's BillingEntitlement,
@@ -396,8 +405,7 @@ type BillingAccountStatus struct {
 	// discount, which is also given. Cleared when the account has no published Offer.
 	//
 	// +kubebuilder:validation:Optional
-	// +listType=map
-	// +listMapKey=name
+	// +listType=atomic
 	Prices []BillingAccountPrice `json:"prices,omitempty"`
 
 	// ObservedGeneration is the most recent generation observed by the controller.
@@ -458,6 +466,21 @@ type BillingAccountDiscount struct {
 	// +kubebuilder:validation:MaxLength=253
 	Name string `json:"name"`
 
+	// Key is the Offer line's key, when it isn't the pricing's name: a fee
+	// staff gave a key, or one at a location. The same pricing is listed
+	// once for each.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	Key string `json:"key,omitempty"`
+
+	// Location is the Milo Location the fee is supplied at. Empty for one
+	// that isn't at any.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	Location string `json:"location,omitempty"`
+
 	// ServiceRef is the service the pricing belongs to (e.g.
 	// "networking.datumapis.com").
 	//
@@ -515,8 +538,7 @@ type BillingAccountContract struct {
 	// amended after it started omits the one-time fees already charged.
 	//
 	// +kubebuilder:validation:Optional
-	// +listType=map
-	// +listMapKey=name
+	// +listType=atomic
 	Fees []BillingAccountContractFee `json:"fees,omitempty"`
 
 	// UsageBilled is true when the contract also bills usage, at the rates
@@ -530,6 +552,19 @@ type BillingAccountContract struct {
 	//
 	// +kubebuilder:validation:Optional
 	Term *BillingAccountContractTerm `json:"term,omitempty"`
+}
+
+// StoppedBy reports whether the contract stopped at or before now, after
+// which the account bills on its invoice day again.
+func (c *BillingAccountContract) StoppedBy(now time.Time) bool {
+	term := c.Term
+	if term == nil {
+		return false
+	}
+	if term.Phase == ContractTermPhaseStopped {
+		return !now.Before(term.EndsAt.Time)
+	}
+	return term.StopsAt != nil && !now.Before(term.StopsAt.Time)
 }
 
 // ContractTermPhase is where a contract is in its term.
@@ -612,6 +647,21 @@ type BillingAccountContractFee struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
 	Name string `json:"name"`
+
+	// Key is the Offer line's key, when it isn't the pricing's name: a fee
+	// staff gave a key, or one at a location. The same pricing is listed
+	// once for each.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	Key string `json:"key,omitempty"`
+
+	// Location is the Milo Location the fee is supplied at. Empty for one
+	// that isn't at any.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	Location string `json:"location,omitempty"`
 
 	// DisplayName is the fee's label, as invoices show it (e.g. "Setup
 	// fee").
@@ -724,6 +774,21 @@ type BillingAccountPrice struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
 	Name string `json:"name"`
+
+	// Key is the Offer line's key, when it isn't the pricing's name: a fee
+	// staff gave a key, or one at a location. The same pricing is listed
+	// once for each.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	Key string `json:"key,omitempty"`
+
+	// Location is the Milo Location the fee is supplied at. Empty for one
+	// that isn't at any.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	Location string `json:"location,omitempty"`
 
 	// ServiceRef is the service the pricing belongs to (e.g.
 	// "networking.datumapis.com"). Empty for a fee that isn't for any one

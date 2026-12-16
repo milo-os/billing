@@ -305,6 +305,12 @@ func TestValidateSwitching(t *testing.T) {
 		t.Errorf("an Offer change on an account that hasn't switched: %v, want allowed", errs)
 	}
 
+	own := switching()
+	own.Annotations[billingv1alpha1.BillingEntitlementInvoicedSinceAnnotation] = "2026-12-15"
+	if errs := validateSwitching(own, newOffer, now); len(errs) != 0 {
+		t.Errorf("an Offer change on an account billing has invoiced from the start: %v, want allowed", errs)
+	}
+
 	invoiceDay := switching()
 	invoiceDay.Spec.InvoiceDay = 15
 	if errs := validateSwitching(switching(), invoiceDay, now); len(errs) != 0 {

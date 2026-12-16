@@ -5,6 +5,7 @@ package validation
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
@@ -61,14 +62,17 @@ func ValidateOfferUpdate(oldOffer, newOffer *billingv1alpha1.Offer, opts OfferUp
 	return allErrs
 }
 
-// ValidateOfferServicePricingRefs resolves an Offer's servicePricingRefs
-// and rejects two Usage pricings on the same meter, which would bill the
-// same usage twice. A ref that doesn't resolve is left to the Offer
+// ValidateOfferServicePricingRefs resolves an Offer's servicePricingRefs,
+// checks each line fits its pricing, including where it's supplied, and
+// rejects two Usage pricings on the same meter, which would bill the
+// same usage twice. locationClasses are the LocationClasses billing sells
+// from. A ref that doesn't resolve is left to the Offer
 // controller, which reports it on publish.
 func ValidateOfferServicePricingRefs(
 	ctx context.Context,
 	c client.Client,
 	offer *billingv1alpha1.Offer,
+	locationClasses []string,
 ) field.ErrorList {
 	var allErrs field.ErrorList
 	fldPath := field.NewPath("spec", "servicePricingRefs")
@@ -111,6 +115,7 @@ func ValidateOfferServicePricingRefs(
 				servicePeriodNotOneTimeMessage,
 			))
 		}
+		allErrs = append(allErrs, validateLineLocation(ctx, c, ref, &sp.Spec, locationClasses, fldPath.Index(i).Child("location"))...)
 		pricings = append(pricings, billingv1alpha1.ServicePricingSnapshot{Name: sp.Name, Spec: sp.Spec})
 		chargeTypes[ServiceKey(ref)] = sp.Spec.ChargeType
 	}
@@ -124,6 +129,24 @@ func ValidateOfferServicePricingRefs(
 		))
 	}
 	return allErrs
+}
+
+// validateLineLocation checks where an Offer line is supplied: one of the
+// places its pricing is sold at, or, when the pricing doesn't say, anywhere
+// billing sells from.
+func validateLineLocation(ctx context.Context, c client.Reader, ref billingv1alpha1.ServicePricingRef,
+	spec *billingv1alpha1.ServicePricingSpec, locationClasses []string, fldPath *field.Path) field.ErrorList {
+	switch {
+	case ref.Location == "" && len(spec.Locations) == 0:
+		return nil
+	case ref.Location == "":
+		return field.ErrorList{field.Required(fldPath, fmt.Sprintf("%s is sold at %s; say which", ref.Name, locationNames(spec.Locations)))}
+	case spec.ChargeType == billingv1alpha1.ChargeTypeUsage:
+		return field.ErrorList{field.Forbidden(fldPath, "only a OneTime or Recurring fee is at a location; usage is priced by its meter's dimensions")}
+	case len(spec.Locations) > 0 && !slices.ContainsFunc(spec.Locations, func(l billingv1alpha1.PricingLocation) bool { return l.Name == ref.Location }):
+		return field.ErrorList{field.Invalid(fldPath, ref.Location, fmt.Sprintf("%s isn't sold there; it's sold at %s", ref.Name, locationNames(spec.Locations)))}
+	}
+	return validateSellLocation(ctx, c, locationClasses, ref.Location, fldPath)
 }
 
 const quantityOnUsageMessage = "quantity is only allowed for OneTime and Recurring fees; " +
@@ -725,4 +748,50 @@ func validateOfferSignupCredit(offer *billingv1alpha1.Offer) field.ErrorList {
 	}
 
 	return allErrs
+}
+
+func ValidateOfferDelete(ctx context.Context, c client.Reader, offer *billingv1alpha1.Offer) field.ErrorList {
+	if offer.Spec.LaunchStage != billingv1alpha1.OfferLaunchStageGA {
+		return nil
+	}
+	fldPath := field.NewPath("spec", "launchStage")
+	var list billingv1alpha1.BillingEntitlementList
+	if err := c.List(ctx, &list); err != nil {
+		return field.ErrorList{field.InternalError(fldPath, fmt.Errorf("listing billing entitlements: %w", err))}
+	}
+	user, use := offerUser(list.Items, offer.Name)
+	if user == nil {
+		return nil
+	}
+	torn, err := DeletedWithParent(ctx, c, offer, "")
+	if err != nil {
+		return field.ErrorList{field.InternalError(field.NewPath("metadata"), err)}
+	}
+	if torn {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(fldPath, fmt.Sprintf(
+		"offer %q is published and billing entitlement %s/%s %s",
+		offer.Name, user.Namespace, user.Name, use))}
+}
+
+func offerUser(entitlements []billingv1alpha1.BillingEntitlement, offerName string) (*billingv1alpha1.BillingEntitlement, string) {
+	for i := range entitlements {
+		be := &entitlements[i]
+		if !be.DeletionTimestamp.IsZero() {
+			continue
+		}
+		if be.Spec.OfferRef.Name == offerName {
+			return be, "bills its account on it, so it can't be deleted: move the entitlement onto another offer first"
+		}
+		if c := be.Spec.Contract; c != nil && c.Term != nil && c.Term.OfferAfterRef != nil && c.Term.OfferAfterRef.Name == offerName {
+			return be, "moves its account onto it when the contract stops, so it can't be deleted: move the entitlement onto another offer first"
+		}
+		for _, past := range be.Status.Offers {
+			if past.Name == offerName {
+				return be, "was billed on it, so it can't be deleted: billing still works out the account's invoices from it"
+			}
+		}
+	}
+	return nil, ""
 }

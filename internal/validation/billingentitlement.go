@@ -92,10 +92,11 @@ func ValidateBillingEntitlementUpdate(
 // between billing switching it and its switch date. OpenMeter's
 // subscription bills the account until the switch date as it was when it
 // switched, and stops changing then, so a change in between would reach
-// neither OpenMeter nor billing for the days before the switch date.
+// neither OpenMeter nor billing for the days before the switch date. An
+// account billing has invoiced from the start has no such days.
 func validateSwitching(oldBE, newBE *billingv1alpha1.BillingEntitlement, now time.Time) field.ErrorList {
 	v, ok := oldBE.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]
-	if !ok {
+	if _, own := oldBE.Annotations[billingv1alpha1.BillingEntitlementInvoicedSinceAnnotation]; !ok || own {
 		return nil
 	}
 	switchDate, err := time.Parse(time.DateOnly, v)
@@ -693,4 +694,36 @@ func validateTiedTermsStillFit(ctx context.Context, c client.Reader, be *billing
 		}
 	}
 	return nil
+}
+
+func ValidateBillingEntitlementDelete(
+	ctx context.Context,
+	c client.Reader,
+	be *billingv1alpha1.BillingEntitlement,
+	now time.Time,
+) field.ErrorList {
+	contract := be.Spec.Contract
+	if contract == nil || contract.StartsAt.After(now) {
+		return nil
+	}
+	var account *billingv1alpha1.BillingAccount
+	var existing billingv1alpha1.BillingAccount
+	key := types.NamespacedName{Namespace: be.Namespace, Name: be.Spec.BillingAccountRef.Name}
+	if err := c.Get(ctx, key, &existing); err == nil {
+		account = &existing
+	}
+	if ContractStopped(contract, AccountInvoiceDay(account), now) {
+		return nil
+	}
+	torn, err := DeletedWithParent(ctx, c, be, be.Spec.BillingAccountRef.Name)
+	if err != nil {
+		return field.ErrorList{field.InternalError(field.NewPath("metadata"), err)}
+	}
+	if torn {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(field.NewPath("spec", "contract"), fmt.Sprintf(
+		"the contract started on %s and is in force, so it can't be deleted: it's the record of what the account agreed to. "+
+			"Amend it by moving offerRef to a new offer, or end it by setting its term to stop",
+		formatDate(contract.StartsAt.Time)))}
 }

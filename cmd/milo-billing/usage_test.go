@@ -62,8 +62,8 @@ func (f *fakeAPI) listMeterDefinitions(context.Context) ([]billingv1alpha1.Meter
 	return f.defs, nil
 }
 
-func (f *fakeAPI) paymentTerms(context.Context, usagereport.Scope) *billingv1alpha1.PaymentTerms {
-	return f.terms
+func (f *fakeAPI) cycleAccount(context.Context, usagereport.Scope) *billingv1alpha1.BillingAccount {
+	return &billingv1alpha1.BillingAccount{Spec: billingv1alpha1.BillingAccountSpec{PaymentTerms: f.terms}}
 }
 
 func meterDef(name, meterName, display, unit, aggregation string, dims ...string) billingv1alpha1.MeterDefinition {

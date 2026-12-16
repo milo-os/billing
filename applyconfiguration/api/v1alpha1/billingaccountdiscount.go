@@ -15,6 +15,13 @@ type BillingAccountDiscountApplyConfiguration struct {
 	// Name is the metadata.name of the ServicePricing the discount applies
 	// to.
 	Name *string `json:"name,omitempty"`
+	// Key is the Offer line's key, when it isn't the pricing's name: a fee
+	// staff gave a key, or one at a location. The same pricing is listed
+	// once for each.
+	Key *string `json:"key,omitempty"`
+	// Location is the Milo Location the fee is supplied at. Empty for one
+	// that isn't at any.
+	Location *string `json:"location,omitempty"`
 	// ServiceRef is the service the pricing belongs to (e.g.
 	// "networking.datumapis.com").
 	ServiceRef *string `json:"serviceRef,omitempty"`
@@ -36,6 +43,22 @@ func BillingAccountDiscount() *BillingAccountDiscountApplyConfiguration {
 // If called multiple times, the Name field is set to the value of the last call.
 func (b *BillingAccountDiscountApplyConfiguration) WithName(value string) *BillingAccountDiscountApplyConfiguration {
 	b.Name = &value
+	return b
+}
+
+// WithKey sets the Key field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Key field is set to the value of the last call.
+func (b *BillingAccountDiscountApplyConfiguration) WithKey(value string) *BillingAccountDiscountApplyConfiguration {
+	b.Key = &value
+	return b
+}
+
+// WithLocation sets the Location field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Location field is set to the value of the last call.
+func (b *BillingAccountDiscountApplyConfiguration) WithLocation(value string) *BillingAccountDiscountApplyConfiguration {
+	b.Location = &value
 	return b
 }
 

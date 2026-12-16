@@ -40,11 +40,11 @@ type OfferSpec struct {
 
 	// ServicePricingRefs names the ServicePricing resources to include.
 	// Authored while Draft; retained for audit after publish. Runtime
-	// rating uses servicePricings only.
+	// rating uses servicePricings only. A pricing can be there once for each
+	// location; no two can have the same key.
 	//
 	// +kubebuilder:validation:Optional
-	// +listType=map
-	// +listMapKey=name
+	// +listType=atomic
 	ServicePricingRefs []ServicePricingRef `json:"servicePricingRefs,omitempty"`
 
 	// ServicePricings is an immutable snapshot of referenced
@@ -52,8 +52,7 @@ type OfferSpec struct {
 	// first becomes GA. Empty while Draft.
 	//
 	// +kubebuilder:validation:Optional
-	// +listType=map
-	// +listMapKey=name
+	// +listType=atomic
 	ServicePricings []ServicePricingSnapshot `json:"servicePricings,omitempty"`
 
 	// SignupCredit defines an optional promotional credit awarded to an

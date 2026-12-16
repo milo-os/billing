@@ -62,6 +62,7 @@ export interface Invoice {
     amountPaid?: string;
     amountDue?: string;
     creditsApplied?: string;
+    number?: string;
     dueDate?: string;
     paidAt?: string;
   };

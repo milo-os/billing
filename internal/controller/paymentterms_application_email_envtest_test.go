@@ -79,14 +79,37 @@ func TestPaymentTermsApplicationEmail_Manager(t *testing.T) {
 			Namespace: "milo-system",
 			Name:      "payment-terms-application-" + string(application.UID) + "-submitted",
 		}
-		deadline := time.Now().Add(30 * time.Second)
-		for c.Get(ctx, name, &notificationv1alpha1.Email{}) != nil {
-			if time.Now().After(deadline) {
-				t.Fatal("the support notice was never created")
-			}
-			time.Sleep(200 * time.Millisecond)
+		waitForEmail(t, c, name)
+
+		// And so is a held invoice.
+		must(t, c.Create(ctx, &billingv1alpha1.BillingAccount{
+			ObjectMeta: metav1.ObjectMeta{Name: "ba-1", Namespace: "organization-acme"},
+			Spec:       billingv1alpha1.BillingAccountSpec{CurrencyCode: "USD"},
+		}))
+		draft := &billingv1alpha1.InvoiceDraft{
+			ObjectMeta: metav1.ObjectMeta{Name: "ba-1-2027-02-01", Namespace: "organization-acme"},
+			Spec: billingv1alpha1.InvoiceDraftSpec{
+				BillingAccountRef: billingv1alpha1.BillingAccountRef{Name: "ba-1"}, Date: metav1.NewTime(runDay("2027-02-01")),
+			},
 		}
+		must(t, c.Create(ctx, draft))
+		draft.Status.Phase = billingv1alpha1.InvoiceDraftPhaseHeld
+		draft.Status.Holds = []billingv1alpha1.InvoiceDraftHold{{Check: "LateUsage", Message: "usage arrived late"}}
+		must(t, c.Status().Update(ctx, draft))
+		waitForEmail(t, c, types.NamespacedName{Namespace: "milo-system", Name: "invoice-held-" + string(draft.UID)})
 	})
+}
+
+// waitForEmail waits for the controllers to create an Email.
+func waitForEmail(t *testing.T, c client.Client, name types.NamespacedName) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for c.Get(context.Background(), name, &notificationv1alpha1.Email{}) != nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("email %s was never created", name.Name)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // startEmailEnv starts an API server serving billing's CRDs and crds.
@@ -132,6 +155,10 @@ func startEmailManager(t *testing.T, cfg *rest.Config) client.Client {
 		PortalURL:              "https://cloud.example.com",
 		StaffPortalURL:         "https://staff.example.com",
 		MaxEventAge:            time.Hour,
+	}).SetupWithManager(mgr))
+	must(t, (&InvoiceHeldEmailReconciler{
+		EmailNamespace: "milo-system", EmailTemplate: "held",
+		SupportEmailAddress: "support@example.com", StaffPortalURL: "https://staff.example.com",
 	}).SetupWithManager(mgr))
 
 	c, err := client.New(cfg, client.Options{Scheme: scheme})

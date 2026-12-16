@@ -422,6 +422,19 @@ spec:
                           - quarterly
                           - annual
                           type: string
+                        key:
+                          description: |-
+                            Key is the Offer line's key, when it isn't the pricing's name: a fee
+                            staff gave a key, or one at a location. The same pricing is listed
+                            once for each.
+                          maxLength: 63
+                          type: string
+                        location:
+                          description: |-
+                            Location is the Milo Location the fee is supplied at. Empty for one
+                            that isn't at any.
+                          maxLength: 63
+                          type: string
                         name:
                           description: Name is the metadata.name of the fee's ServicePricing.
                           maxLength: 253
@@ -512,9 +525,7 @@ spec:
                       - name
                       type: object
                     type: array
-                    x-kubernetes-list-map-keys:
-                    - name
-                    x-kubernetes-list-type: map
+                    x-kubernetes-list-type: atomic
                   startsAt:
                     description: |-
                       StartsAt is when the contract starts, at midnight UTC: its one-time
@@ -618,6 +629,19 @@ spec:
                         Requests").
                       maxLength: 128
                       type: string
+                    key:
+                      description: |-
+                        Key is the Offer line's key, when it isn't the pricing's name: a fee
+                        staff gave a key, or one at a location. The same pricing is listed
+                        once for each.
+                      maxLength: 63
+                      type: string
+                    location:
+                      description: |-
+                        Location is the Milo Location the fee is supplied at. Empty for one
+                        that isn't at any.
+                      maxLength: 63
+                      type: string
                     name:
                       description: |-
                         Name is the metadata.name of the ServicePricing the discount applies
@@ -642,9 +666,39 @@ spec:
                   - percentage
                   type: object
                 type: array
-                x-kubernetes-list-map-keys:
-                - name
-                x-kubernetes-list-type: map
+                x-kubernetes-list-type: atomic
+              invoiceSchedule:
+                description: |-
+                  InvoiceSchedule is when the account is invoiced, and next will be,
+                  copied from its BillingEntitlement so customers can see it. It comes
+                  before spec.paymentTerms.invoiceDayOfMonth and a contract's billing
+                  day. Unset until billing builds the account's invoices, when those say.
+                properties:
+                  day:
+                    description: Day of the month the account is invoiced on, 1 to
+                      28.
+                    format: int32
+                    maximum: 28
+                    minimum: 1
+                    type: integer
+                  nextInvoiceDate:
+                    description: |-
+                      NextInvoiceDate is the date of the next invoice, when the current
+                      billing period ends. It isn't always on day: one moved too late for
+                      the next invoice applies from the one after.
+                    format: date-time
+                    type: string
+                  periodStart:
+                    description: |-
+                      PeriodStart is when the current billing period started: the date of
+                      the last invoice.
+                    format: date-time
+                    type: string
+                required:
+                - day
+                - nextInvoiceDate
+                - periodStart
+                type: object
               latestInvoiceRef:
                 description: |-
                   LatestInvoiceRef references the most recently created Invoice for
@@ -805,6 +859,19 @@ spec:
                       - quarterly
                       - annual
                       type: string
+                    key:
+                      description: |-
+                        Key is the Offer line's key, when it isn't the pricing's name: a fee
+                        staff gave a key, or one at a location. The same pricing is listed
+                        once for each.
+                      maxLength: 63
+                      type: string
+                    location:
+                      description: |-
+                        Location is the Milo Location the fee is supplied at. Empty for one
+                        that isn't at any.
+                      maxLength: 63
+                      type: string
                     metric:
                       description: |-
                         Metric is the meterName of the meter a Usage pricing bills (e.g.
@@ -923,9 +990,7 @@ spec:
                   - name
                   type: object
                 type: array
-                x-kubernetes-list-map-keys:
-                - name
-                x-kubernetes-list-type: map
+                x-kubernetes-list-type: atomic
             type: object
         type: object
     served: true

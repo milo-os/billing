@@ -53,6 +53,38 @@ func BillingCycles(terms *billingv1alpha1.PaymentTerms, now time.Time) (current,
 	return current, previous
 }
 
+// AccountCycles returns an account's current and previous billing cycles.
+// Once billing builds its invoices, the current one runs from its last
+// invoice to its next; until then they follow its terms (see CycleTerms),
+// and calendar months without an account.
+func AccountCycles(account *billingv1alpha1.BillingAccount, now time.Time) (current, previous Window) {
+	if account == nil || account.Status.InvoiceSchedule == nil {
+		return BillingCycles(CycleTerms(account, now), now)
+	}
+	now = now.UTC()
+	schedule := account.Status.InvoiceSchedule
+	start, end := schedule.PeriodStart.UTC(), schedule.NextInvoiceDate.UTC()
+	previousStart := start.AddDate(0, -1, 0)
+	// An invoice waits for its usage after its date, which is when the next
+	// cycle starts.
+	for !end.After(now) {
+		previousStart, start = start, end
+		end = invoiceDateAfter(start, int(schedule.Day))
+	}
+	current = Window{Name: "current billing cycle", Start: start, End: minTime(end, now), PeriodEnd: end}
+	previous = Window{Name: "previous billing cycle", Start: previousStart, End: start, PeriodEnd: start}
+	return current, previous
+}
+
+// invoiceDateAfter is the first date after t on day.
+func invoiceDateAfter(t time.Time, day int) time.Time {
+	next := time.Date(t.Year(), t.Month(), day, 0, 0, 0, 0, time.UTC)
+	if !next.After(t) {
+		next = next.AddDate(0, 1, 0)
+	}
+	return next
+}
+
 // CycleTerms returns the terms an account's billing cycles follow: its
 // payment terms, except that a contract that has started bills monthly on
 // its own day until it stops. Nil when the account has neither.
@@ -61,7 +93,7 @@ func CycleTerms(account *billingv1alpha1.BillingAccount, now time.Time) *billing
 		return nil
 	}
 	contract := account.Status.Contract
-	if contract == nil || now.Before(contract.StartsAt.Time) || contractStoppedBy(contract, now) {
+	if contract == nil || now.Before(contract.StartsAt.Time) || contract.StoppedBy(now) {
 		return account.Spec.PaymentTerms
 	}
 	terms := &billingv1alpha1.PaymentTerms{}
@@ -71,19 +103,6 @@ func CycleTerms(account *billingv1alpha1.BillingAccount, now time.Time) *billing
 	terms.InvoiceFrequency = "Monthly"
 	terms.InvoiceDayOfMonth = contract.BillingDayOfMonth
 	return terms
-}
-
-// contractStoppedBy reports whether contract stopped at or before now, after
-// which the account bills on its invoice day again.
-func contractStoppedBy(contract *billingv1alpha1.BillingAccountContract, now time.Time) bool {
-	term := contract.Term
-	if term == nil {
-		return false
-	}
-	if term.Phase == billingv1alpha1.ContractTermPhaseStopped {
-		return !now.Before(term.EndsAt.Time)
-	}
-	return term.StopsAt != nil && !now.Before(term.StopsAt.Time)
 }
 
 // anchorDate is the invoice day in a month, clamped to the month's length:

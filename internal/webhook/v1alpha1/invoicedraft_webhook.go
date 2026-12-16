@@ -225,12 +225,13 @@ func invalidInvoiceDraft(d *billingv1alpha1.InvoiceDraft, errs field.ErrorList) 
 }
 
 // options asks IAM whether the caller may write billing's lines, only when
-// the request changes them or makes an upcoming invoice, which only billing
-// does.
+// the request changes them, or makes or moves an upcoming invoice, which
+// only billing does.
 func (r *invoiceDraftWebhook) options(ctx context.Context, oldObj, newObj *billingv1alpha1.InvoiceDraft) (validation.InvoiceDraftOptions, error) {
 	var opts validation.InvoiceDraftOptions
 	upcoming := oldObj == nil && !validation.IsSeparateInvoice(newObj)
-	if !upcoming && !validation.BillingLinesChanged(oldObj, newObj) {
+	moved := oldObj != nil && !oldObj.Spec.Date.Equal(&newObj.Spec.Date)
+	if !upcoming && !moved && !validation.BillingLinesChanged(oldObj, newObj) {
 		return opts, nil
 	}
 	req, err := admission.RequestFromContext(ctx)

@@ -12,6 +12,7 @@ spec:
     4. Moving the billing account of an arrangement is rejected.
     5. Ending the terms early by setting endsAt moves the arrangement to Ended and the account to PaymentReady=False (Reason: ArrangementEnded).
     6. New terms starting after the old ones ended are accepted and make the account PaymentReady again.
+    7. Terms in force can't be deleted, but go with their billing account.
   steps:
     - name: grant-terms
       description: Create a BillingAccount with no payment method, and grant it invoice terms.
@@ -165,3 +166,25 @@ spec:
                   - type: PaymentReady
                     status: "True"
                     reason: InvoiceTerms
+
+    - name: delete-terms-with-account
+      description: Terms in force are ended, not deleted, but they're deleted with their billing account.
+      try:
+        - script:
+            content: |
+              kubectl delete billingarrangement arrangement-lifecycle-renewed -n default
+            check:
+              ($error != null): true
+              (contains($stderr, 'payment terms are in force')): true
+        - delete:
+            ref:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: BillingAccount
+              name: arrangement-lifecycle-acct
+              namespace: default
+        - delete:
+            ref:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: BillingArrangement
+              name: arrangement-lifecycle-renewed
+              namespace: default

@@ -37,7 +37,7 @@ func periods(svc Service, invoiceDay int, until time.Time) []servicePeriod {
 
 	first := svc.BillingStartsAt.UTC()
 	if svc.AlignToInvoiceDate {
-		first = invoiceDateOnOrAfter(first, invoiceDay)
+		first = InvoiceDateOnOrAfter(first, invoiceDay)
 	}
 	ended := func(t time.Time) bool { return svc.EndsAt != nil && !t.Before(*svc.EndsAt) }
 
@@ -68,8 +68,9 @@ func NoPeriodAcross(svc Service, invoiceDay int, date time.Time) bool {
 	return true
 }
 
-// invoiceDateOnOrAfter is the first date with day invoiceDay on or after t.
-func invoiceDateOnOrAfter(t time.Time, invoiceDay int) time.Time {
+// InvoiceDateOnOrAfter is the first invoice date on or after t, for an
+// account invoiced on invoiceDay.
+func InvoiceDateOnOrAfter(t time.Time, invoiceDay int) time.Time {
 	d := time.Date(t.Year(), t.Month(), invoiceDay, 0, 0, 0, 0, time.UTC)
 	if d.Before(t) {
 		d = d.AddDate(0, 1, 0)
@@ -78,9 +79,9 @@ func invoiceDateOnOrAfter(t time.Time, invoiceDay int) time.Time {
 }
 
 // due reports whether a period is billed on an invoice dated date: in
-// advance, when it starts before the next invoice date; in arrears, once
-// it has ended; a one-time fee, once its date has come.
-func due(svc Service, p servicePeriod, date time.Time) bool {
+// advance, when it starts before next, the invoice date after it; in
+// arrears, once it has ended; a one-time fee, once its date has come.
+func due(svc Service, p servicePeriod, date, next time.Time) bool {
 	switch {
 	case svc.OneTime:
 		// A one-time fee goes on the first invoice on or after its date.
@@ -88,7 +89,7 @@ func due(svc Service, p servicePeriod, date time.Time) bool {
 	case svc.InArrears:
 		return !p.End.After(date)
 	}
-	return p.Start.Before(NextInvoiceDate(date))
+	return p.Start.Before(next)
 }
 
 // billedByOpenMeter reports whether OpenMeter billed a period, for an
@@ -104,18 +105,21 @@ func billedByOpenMeter(svc Service, p servicePeriod, switchDate time.Time) bool 
 	if switchDate.IsZero() || !p.Start.Before(switchDate) {
 		return false
 	}
-	first := svc.Terms[0]
-	made := first.MadeAt
-	if made.IsZero() {
-		made = first.From
+	return madeAt(svc).Before(switchDate)
+}
+
+// madeAt is when the service was made: when its first terms were.
+func madeAt(svc Service) time.Time {
+	if first := svc.Terms[0]; first.MadeAt.IsZero() {
+		return first.From
 	}
-	return made.Before(switchDate)
+	return svc.Terms[0].MadeAt
 }
 
 // serviceLines bills what's owed for each of the service's periods due on
 // date, less what's been billed for it, and credits periods billed that it
 // ended before.
-func serviceLines(svc Service, date time.Time, invoiceDay int, billed ledger, others map[ledgerKey]bool, billedBefore time.Time) ([]Line, error) {
+func serviceLines(svc Service, alignDay int, date, next time.Time, billed ledger, others map[ledgerKey]bool, billedBefore time.Time) ([]Line, error) {
 	if len(svc.Terms) == 0 {
 		return nil, errors.New("has no terms")
 	}
@@ -125,8 +129,8 @@ func serviceLines(svc Service, date time.Time, invoiceDay int, billed ledger, ot
 
 	var lines []Line
 	seen := map[ledgerKey]bool{}
-	for _, p := range periods(svc, invoiceDay, NextInvoiceDate(date)) {
-		if !due(svc, p, date) {
+	for _, p := range periods(svc, alignDay, next) {
+		if !due(svc, p, date, next) {
 			continue
 		}
 		if billedByOpenMeter(svc, p, billedBefore) {

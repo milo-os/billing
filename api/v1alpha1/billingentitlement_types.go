@@ -30,6 +30,13 @@ const BillingEntitlementInvoiceRunSwitchDateAnnotation = "billing.miloapis.com/i
 // already running.
 const BillingEntitlementInvoiceRunPeriodAnchorAnnotation = "billing.miloapis.com/invoice-run-period-anchor"
 
+// BillingEntitlementInvoicedSinceAnnotation records, as YYYY-MM-DD, the day
+// an account first used anything, a service or usage, when billing has
+// invoiced it from the start: OpenMeter never had a subscription for it, so
+// there's nothing to split at its switch date, which is its first invoice
+// date. The account's invoice day comes from it.
+const BillingEntitlementInvoicedSinceAnnotation = "billing.miloapis.com/invoiced-since"
+
 // BillingEntitlementConditionInvoiceRun is True once billing builds the
 // account's invoices, and False with the reason when it can't switch it.
 const BillingEntitlementConditionInvoiceRun = "InvoiceRun"
@@ -79,7 +86,8 @@ type BillingEntitlementSpec struct {
 	// on once billing builds its invoices. Billing sets it from the first
 	// day the account uses anything, committed or usage, moving the 29th
 	// to the 31st to the 1st. It stays fixed after that: staff can move it
-	// as an exception, and the next invoice covers the gap. Once set, it
+	// as an exception. The next invoice is then the first time the new day
+	// comes round, and covers the days since the last one. Once set, it
 	// can't be removed. It replaces contract.billingDay and
 	// billingDayOfMonth, which billing providers read until then.
 	//
@@ -286,6 +294,61 @@ type BillingEntitlementStatus struct {
 	// +kubebuilder:validation:MaxItems=500
 	// +listType=atomic
 	Offers []OfferPeriod `json:"offers,omitempty"`
+
+	// InvoiceDays is every invoice day the account has had since billing
+	// started building its invoices, oldest first. A service lined up with
+	// the invoice date keeps the day it was made under, so moving the day
+	// doesn't change periods already billed.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=500
+	// +listType=atomic
+	InvoiceDays []InvoiceDayChange `json:"invoiceDays,omitempty"`
+
+	// InvoiceSchedule is when billing invoices the account next. Unset until
+	// billing builds the account's invoices.
+	//
+	// +kubebuilder:validation:Optional
+	InvoiceSchedule *InvoiceSchedule `json:"invoiceSchedule,omitempty"`
+}
+
+// InvoiceSchedule is when an account is invoiced: monthly on one day, for
+// what it used since the invoice before.
+type InvoiceSchedule struct {
+	// Day of the month the account is invoiced on, 1 to 28.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=28
+	Day int32 `json:"day"`
+
+	// PeriodStart is when the current billing period started: the date of
+	// the last invoice.
+	//
+	// +kubebuilder:validation:Required
+	PeriodStart metav1.Time `json:"periodStart"`
+
+	// NextInvoiceDate is the date of the next invoice, when the current
+	// billing period ends. It isn't always on day: one moved too late for
+	// the next invoice applies from the one after.
+	//
+	// +kubebuilder:validation:Required
+	NextInvoiceDate metav1.Time `json:"nextInvoiceDate"`
+}
+
+// InvoiceDayChange is an invoice day an account was moved to.
+type InvoiceDayChange struct {
+	// Day of the month, 1 to 28.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=28
+	Day int32 `json:"day"`
+
+	// From is when the account was moved to it.
+	//
+	// +kubebuilder:validation:Required
+	From metav1.Time `json:"from"`
 }
 
 // OfferPeriod is an Offer an account was on, from when it started

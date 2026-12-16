@@ -9,6 +9,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -365,8 +367,9 @@ func (r *BillingAccountReconciler) reconcileDefaultPaymentMethodCondition(
 
 // reconcileEntitlementSummary publishes the prices and discounts of the
 // Offer the account is entitled to on status.prices and status.discounts,
-// and its entitlement's contract on status.contract, with the
-// ContractRenewalDue condition. An account without a BillingEntitlement, or
+// its entitlement's contract on status.contract, with the
+// ContractRenewalDue condition, and when it's invoiced on
+// status.invoiceSchedule. An account without a BillingEntitlement, or
 // whose Offer isn't published yet, has none of them. It returns the next
 // time the contract's term state changes, or the zero time.
 func (r *BillingAccountReconciler) reconcileEntitlementSummary(
@@ -382,6 +385,13 @@ func (r *BillingAccountReconciler) reconcileEntitlementSummary(
 	account.Status.Discounts = accountDiscounts(offer)
 	account.Status.Contract = accountContract(entitlement, offer, invoiceDay, now)
 	account.Status.Prices = accountPrices(offer)
+	// Whatever has become of its Offer, the account is still invoiced.
+	account.Status.InvoiceSchedule = nil
+	if be, err := r.accountEntitlement(ctx, account); err != nil {
+		return time.Time{}, err
+	} else if be != nil {
+		account.Status.InvoiceSchedule = be.Status.InvoiceSchedule.DeepCopy()
+	}
 
 	var contract *billingv1alpha1.BillingContract
 	if account.Status.Contract != nil {
@@ -412,6 +422,16 @@ func (r *BillingAccountReconciler) reconcileEntitlementSummary(
 		})
 	}
 	return next, nil
+}
+
+// invoiceScheduleChanged passes an entitlement whose invoice schedule
+// changed, which is on its status.
+func invoiceScheduleChanged() predicate.Predicate {
+	return predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+		before, ok1 := e.ObjectOld.(*billingv1alpha1.BillingEntitlement)
+		after, ok2 := e.ObjectNew.(*billingv1alpha1.BillingEntitlement)
+		return ok1 && ok2 && !apiequality.Semantic.DeepEqual(before.Status.InvoiceSchedule, after.Status.InvoiceSchedule)
+	}}
 }
 
 // contractStopRecheck is how often billing checks again that an account can
@@ -481,32 +501,39 @@ func (r *BillingAccountReconciler) entitledOffer(
 	ctx context.Context,
 	account *billingv1alpha1.BillingAccount,
 ) (*billingv1alpha1.BillingEntitlement, *billingv1alpha1.Offer, error) {
+	be, err := r.accountEntitlement(ctx, account)
+	if be == nil || err != nil {
+		return nil, nil, err
+	}
+	var offer billingv1alpha1.Offer
+	if err := r.client.Get(ctx, types.NamespacedName{Name: be.Spec.OfferRef.Name}, &offer); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil, nil
+		}
+		return nil, nil, fmt.Errorf("getting offer %q: %w", be.Spec.OfferRef.Name, err)
+	}
+	if !validation.OfferIsAssignable(&offer) {
+		return nil, nil, nil
+	}
+	return be, &offer, nil
+}
+
+// accountEntitlement returns the account's BillingEntitlement, or nil when
+// it has none.
+func (r *BillingAccountReconciler) accountEntitlement(ctx context.Context, account *billingv1alpha1.BillingAccount) (*billingv1alpha1.BillingEntitlement, error) {
 	var entitlements billingv1alpha1.BillingEntitlementList
 	if err := r.client.List(ctx, &entitlements,
 		client.InNamespace(account.Namespace),
 		client.MatchingFields{BillingEntitlementBillingAccountRefField: account.Name},
 	); err != nil {
-		return nil, nil, fmt.Errorf("listing billing entitlements: %w", err)
+		return nil, fmt.Errorf("listing billing entitlements: %w", err)
 	}
-
 	for i := range entitlements.Items {
-		be := &entitlements.Items[i]
-		if !be.DeletionTimestamp.IsZero() || be.Spec.OfferRef.Name == "" {
-			continue
+		if be := &entitlements.Items[i]; be.DeletionTimestamp.IsZero() && be.Spec.OfferRef.Name != "" {
+			return be, nil
 		}
-		var offer billingv1alpha1.Offer
-		if err := r.client.Get(ctx, types.NamespacedName{Name: be.Spec.OfferRef.Name}, &offer); err != nil {
-			if apierrors.IsNotFound(err) {
-				return nil, nil, nil
-			}
-			return nil, nil, fmt.Errorf("getting offer %q: %w", be.Spec.OfferRef.Name, err)
-		}
-		if !validation.OfferIsAssignable(&offer) {
-			return nil, nil, nil
-		}
-		return be, &offer, nil
 	}
-	return nil, nil, nil
+	return nil, nil
 }
 
 // accountDiscounts lists every pricing in the Offer's snapshot with its
@@ -528,6 +555,8 @@ func accountDiscounts(offer *billingv1alpha1.Offer) []billingv1alpha1.BillingAcc
 		discounted = discounted || percentage > 0
 		discounts = append(discounts, billingv1alpha1.BillingAccountDiscount{
 			Name:        sp.Name,
+			Key:         lineKey(sp),
+			Location:    sp.Location,
 			ServiceRef:  sp.Spec.ServiceRef,
 			DisplayName: sp.Spec.DisplayName,
 			Percentage:  percentage,
@@ -537,6 +566,14 @@ func accountDiscounts(offer *billingv1alpha1.Offer) []billingv1alpha1.BillingAcc
 		return nil
 	}
 	return discounts
+}
+
+// lineKey is an Offer line's key when it says more than its pricing's name.
+func lineKey(sp billingv1alpha1.ServicePricingSnapshot) string {
+	if key := validation.SnapshotServiceKey(sp); key != sp.Name {
+		return key
+	}
+	return ""
 }
 
 // accountPrices lists every pricing in the Offer's snapshot, in order, with
@@ -553,6 +590,8 @@ func accountPrices(offer *billingv1alpha1.Offer) []billingv1alpha1.BillingAccoun
 	for _, sp := range offer.Spec.ServicePricings {
 		price := billingv1alpha1.BillingAccountPrice{
 			Name:        sp.Name,
+			Key:         lineKey(sp),
+			Location:    sp.Location,
 			ServiceRef:  sp.Spec.ServiceRef,
 			DisplayName: sp.Spec.DisplayName,
 			SKU:         sp.Spec.SKU,
@@ -622,6 +661,8 @@ func accountContract(entitlement *billingv1alpha1.BillingEntitlement, offer *bil
 		case billingv1alpha1.ChargeTypeOneTime, billingv1alpha1.ChargeTypeRecurring:
 			fee := billingv1alpha1.BillingAccountContractFee{
 				Name:          sp.Name,
+				Key:           lineKey(sp),
+				Location:      sp.Location,
 				DisplayName:   sp.Spec.DisplayName,
 				SKU:           sp.Spec.SKU,
 				ServiceRef:    sp.Spec.ServiceRef,
@@ -1075,7 +1116,7 @@ func (r *BillingAccountReconciler) SetupWithManager(mgr ctrl.Manager) error {
 					}}
 				},
 			),
-			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
+			builder.WithPredicates(predicate.Or(predicate.GenerationChangedPredicate{}, invoiceScheduleChanged())),
 		).
 		// Publishing an Offer writes its snapshot, discounts included.
 		Watches(&billingv1alpha1.Offer{},

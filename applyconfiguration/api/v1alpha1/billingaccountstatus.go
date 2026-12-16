@@ -11,7 +11,6 @@ import (
 
 // BillingAccountStatusApplyConfiguration represents a declarative configuration of the BillingAccountStatus type for use
 // with apply.
-//
 // BillingAccountStatus defines the observed state of a BillingAccount.
 type BillingAccountStatusApplyConfiguration struct {
 	// Phase represents the current lifecycle phase of the billing account.
@@ -29,6 +28,11 @@ type BillingAccountStatusApplyConfiguration struct {
 	// effect for this account, if any. Cleared when no arrangement is
 	// active.
 	PaymentArrangement *BillingAccountPaymentArrangementApplyConfiguration `json:"paymentArrangement,omitempty"`
+	// InvoiceSchedule is when the account is invoiced, and next will be,
+	// copied from its BillingEntitlement so customers can see it. It comes
+	// before spec.paymentTerms.invoiceDayOfMonth and a contract's billing
+	// day. Unset until billing builds the account's invoices, when those say.
+	InvoiceSchedule *InvoiceScheduleApplyConfiguration `json:"invoiceSchedule,omitempty"`
 	// Discounts lists the discount on each service pricing in the account's
 	// Offer, copied from the Offer's published snapshot so customers can see
 	// their discounts without reading the Offer. Set only while at least one
@@ -99,6 +103,14 @@ func (b *BillingAccountStatusApplyConfiguration) WithLatestInvoiceRef(value *Lat
 // If called multiple times, the PaymentArrangement field is set to the value of the last call.
 func (b *BillingAccountStatusApplyConfiguration) WithPaymentArrangement(value *BillingAccountPaymentArrangementApplyConfiguration) *BillingAccountStatusApplyConfiguration {
 	b.PaymentArrangement = value
+	return b
+}
+
+// WithInvoiceSchedule sets the InvoiceSchedule field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the InvoiceSchedule field is set to the value of the last call.
+func (b *BillingAccountStatusApplyConfiguration) WithInvoiceSchedule(value *InvoiceScheduleApplyConfiguration) *BillingAccountStatusApplyConfiguration {
+	b.InvoiceSchedule = value
 	return b
 }
 

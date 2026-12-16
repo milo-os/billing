@@ -79,7 +79,9 @@ spec:
                 description: |-
                   Date is the invoice's date, at midnight UTC: the account's invoice
                   date for its upcoming invoice, or the day a separate invoice is made,
-                  which is filled in when it's left out.
+                  which is filled in when it's left out. Only billing changes it, for
+                  an upcoming invoice it's still building, when the account's invoice
+                  day moves.
                 format: date-time
                 type: string
               daysUntilDue:
@@ -97,7 +99,8 @@ spec:
                   Lines are the invoice's lines. Billing rebuilds the lines it writes
                   (Service, Usage and Credit) whenever it updates the draft, and never
                   changes or drops a Staff line. Staff add, change and remove Staff
-                  lines. Nothing changes once the draft is frozen.
+                  lines. Nothing changes once the draft is frozen, or is held and has
+                  been released.
                 items:
                   description: |-
                     InvoiceLine is one line of an invoice. Amounts are decimal strings in
@@ -237,8 +240,18 @@ spec:
               release:
                 description: |-
                   Release sends a held draft anyway, once staff have looked at why it
-                  was held. Only staff set it.
+                  was held. Only staff set it, with releaseGeneration, and it can't be
+                  taken back.
                 type: boolean
+              releaseGeneration:
+                description: |-
+                  ReleaseGeneration is the metadata.generation of the draft staff looked
+                  at when they released it. Billing keeps a held draft up to date, so
+                  the release is refused if the draft has changed since: what's sent is
+                  what they saw.
+                format: int64
+                minimum: 1
+                type: integer
               send:
                 default: OnDate
                 description: |-
@@ -258,8 +271,6 @@ spec:
             x-kubernetes-validations:
             - message: billingAccountRef is immutable
               rule: self.billingAccountRef == oldSelf.billingAccountRef
-            - message: date is immutable
-              rule: self.date == oldSelf.date
           status:
             description: InvoiceDraftStatus is where a draft is.
             properties:
@@ -329,7 +340,9 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               holds:
-                description: Holds says why a held draft was held.
+                description: |-
+                  Holds says why a draft is held. A held draft with none has nothing
+                  wrong with it any more, and still waits for staff to release it.
                 items:
                   description: InvoiceDraftHold is why a draft was held for staff.
                   properties:
@@ -359,6 +372,13 @@ spec:
                 description: ObservedGeneration is the generation billing last built.
                 format: int64
                 type: integer
+              periodStart:
+                description: |-
+                  PeriodStart is when the period an upcoming invoice covers starts: the
+                  date of the invoice before it, a month earlier unless the account's
+                  invoice day moved. The period ends on spec.date.
+                format: date-time
+                type: string
               phase:
                 description: Phase is Draft, Frozen, Held, Sent or Skipped.
                 enum:
@@ -436,6 +456,8 @@ spec:
                 type: string
             type: object
         type: object
+    selectableFields:
+    - jsonPath: .status.phase
     served: true
     storage: true
     subresources:

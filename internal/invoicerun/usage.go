@@ -9,24 +9,44 @@ import (
 
 // UsagePeriods returns the usage periods a run on date prices, oldest
 // first: the one ending on date, and every earlier one still open to late
-// usage. A period is open while late events for it could have arrived
-// since the last invoice date: until LateUsageWindow after it ends.
-// Nothing before usageStartsAt, where billing's usage starts, is priced.
-func UsagePeriods(date, usageStartsAt time.Time) []Period {
+// usage. Each runs from one invoice date to the next. invoiced is the dates
+// of the account's earlier invoices, so a period keeps its dates once it's
+// been billed, whatever the account's invoice day is now; before the first
+// of them, periods are a month. A period is open while late events for it
+// could have arrived since the last invoice date: until LateUsageWindow
+// after it ends. An account that has never been invoiced has every period
+// since its usage starts. Nothing before usageStartsAt, where billing's usage
+// starts, is priced.
+func UsagePeriods(date, usageStartsAt time.Time, invoiced []time.Time) []Period {
 	date = date.UTC()
-	previous := date.AddDate(0, -1, 0)
+	previous := PreviousInvoiceDate(date, invoiced)
 	var out []Period
-	for end := date; end.After(usageStartsAt); end = end.AddDate(0, -1, 0) {
-		if end.Before(date) && !end.Add(LateUsageWindow).After(previous) {
+	for end := date; end.After(usageStartsAt); end = PreviousInvoiceDate(end, invoiced) {
+		if len(invoiced) > 0 && end.Before(date) && !end.Add(LateUsageWindow).After(previous) {
 			break
 		}
-		start := end.AddDate(0, -1, 0)
+		start := PreviousInvoiceDate(end, invoiced)
 		if start.Before(usageStartsAt) {
 			start = usageStartsAt
 		}
 		out = append([]Period{{start, end}}, out...)
 	}
 	return out
+}
+
+// PreviousInvoiceDate is the last of invoiced before date, or a month
+// before it when there's none.
+func PreviousInvoiceDate(date time.Time, invoiced []time.Time) time.Time {
+	var last time.Time
+	for _, d := range invoiced {
+		if d = d.UTC(); d.Before(date) && d.After(last) {
+			last = d
+		}
+	}
+	if last.IsZero() {
+		return date.AddDate(0, -1, 0)
+	}
+	return last
 }
 
 // usageLines bills each usage price's usage for each period less what's
