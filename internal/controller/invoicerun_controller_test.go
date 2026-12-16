@@ -593,3 +593,37 @@ func TestOffersOver(t *testing.T) {
 		t.Errorf("offersOver = %v, want %s", got, want)
 	}
 }
+
+// An account's entitlement stays when the account is deleted, and its drafts
+// don't. The run doesn't start its invoices again.
+func TestInvoiceRunLeavesADeletedAccount(t *testing.T) {
+	for name, finalizers := range map[string][]string{"gone": nil, "being deleted": {"test/keep"}} {
+		t.Run(name, func(t *testing.T) {
+			cl := switched(t)
+			ctx := context.Background()
+			reconcileRun(t, cl, &fakeUsage{}, "2027-01-15T01:00:00Z")
+			var account billingv1alpha1.BillingAccount
+			if err := cl.Get(ctx, types.NamespacedName{Namespace: runNS, Name: "acme"}, &account); err != nil {
+				t.Fatal(err)
+			}
+			account.Finalizers = finalizers
+			if err := cl.Update(ctx, &account); err != nil {
+				t.Fatal(err)
+			}
+			if err := cl.Delete(ctx, &account); err != nil {
+				t.Fatal(err)
+			}
+			if err := cl.DeleteAllOf(ctx, &billingv1alpha1.InvoiceDraft{}, client.InNamespace(runNS)); err != nil {
+				t.Fatal(err)
+			}
+			reconcileRun(t, cl, &fakeUsage{}, "2027-01-16T00:00:00Z")
+			var drafts billingv1alpha1.InvoiceDraftList
+			if err := cl.List(ctx, &drafts); err != nil {
+				t.Fatal(err)
+			}
+			if len(drafts.Items) > 0 {
+				t.Errorf("built %s for an account that's %s", drafts.Items[0].Name, name)
+			}
+		})
+	}
+}
