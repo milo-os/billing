@@ -34,7 +34,8 @@ const InvoiceDraftHoldTooManyLines = "TooManyLines"
 
 // InvoiceSendReconciler sends invoice drafts. A separate invoice staff make
 // is kept a Draft, with its total, until they send it (spec.send Now), and
-// then frozen here; the invoice run freezes the upcoming one. Once a draft is frozen, or
+// then frozen here; the invoice run freezes the upcoming one, and a separate
+// one that bills services. Once a draft is frozen, or
 // held and then released by staff, it creates the customer's Invoice from
 // it, under the draft's name, with its lines and without staff notes, and
 // marks the draft Sent. The invoicing provider writes the Invoice to
@@ -142,10 +143,11 @@ func (r *InvoiceSendReconciler) Reconcile(ctx context.Context, req reconcile.Req
 }
 
 // prepareSeparateInvoice keeps the status of a separate invoice staff are
-// preparing, and freezes it once they send it. The write fails if the draft
+// preparing, and freezes it once they send it. One that bills services is
+// the invoice run's, which knows what they owe. The write fails if the draft
 // changed since it was read, so what's frozen is what was sent.
 func (r *InvoiceSendReconciler) prepareSeparateInvoice(ctx context.Context, d *billingv1alpha1.InvoiceDraft) error {
-	if !validation.IsSeparateInvoice(d) || (d.Status.Phase != "" && d.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft) {
+	if !validation.IsSeparateInvoice(d) || validation.BillsServicesNow(d) || (d.Status.Phase != "" && d.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft) {
 		return nil
 	}
 	status := d.Status.DeepCopy()

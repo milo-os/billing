@@ -68,16 +68,22 @@ type UsagePricer interface {
 //  3. builds the lines due on it with internal/invoicerun, from the
 //     account's Offers over time, its usage priced by the usage provider,
 //     and the lines on its frozen drafts;
-//  4. writes them to the account's upcoming draft, named <account>-<date>,
+//  4. does the same for the separate invoices staff are making for some of
+//     its services now, and freezes the ones they've sent, so the account's
+//     own invoice skips what those bill;
+//  5. writes them to the account's upcoming draft, named <account>-<date>,
 //     keeping staff lines. When staff have moved the invoice day, the
 //     draft moves to the new date;
-//  5. on the date, once usage is complete, checks the invoice and freezes
+//  6. on the date, once usage is complete, checks the invoice and freezes
 //     the draft, or holds it for staff when it looks wrong, and moves on to
 //     the next. A draft still waiting for usage after a while is held too.
 //     One it holds is kept up to date until staff release it.
 type InvoiceRunReconciler struct {
 	client client.Client
-	Usage  UsagePricer
+	// live reads past the cache, which may not show yet that the last pass
+	// froze a draft.
+	live  client.Reader
+	Usage UsagePricer
 	// Rebuild and UsageWait default to defaultInvoiceRunRebuild and
 	// defaultInvoiceRunUsageWait.
 	Rebuild   time.Duration
@@ -159,7 +165,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 	invoiceDay := int(be.Spec.InvoiceDay)
 
-	drafts, err := r.accountDrafts(ctx, be.Namespace, account)
+	drafts, separate, err := r.drafts(ctx, be.Namespace, account)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -201,7 +207,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 	run := &accountRun{
 		be: &be, now: now, own: own, since: since, billedBefore: billedBefore, usageStart: usageStart,
-		services: services, pricings: pricings,
+		services: services, pricings: pricings, separate: separate,
 	}
 	behind, err := r.rebuildHeld(ctx, run, drafts)
 	if err != nil {
@@ -210,6 +216,12 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		}
 		return ctrl.Result{}, err
 	}
+
+	// Whatever is wrong with one staff are preparing, the account's own
+	// invoice still goes out: it bills what they haven't. One being sent may
+	// have been frozen even so, and then it has billed its periods, so the
+	// account's waits until that's known.
+	separateErr := r.buildServiceInvoices(ctx, run, drafts, date)
 
 	inv, err := r.build(ctx, run, drafts, date)
 	if err != nil {
@@ -230,7 +242,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if behind != nil && result.RequeueAfter > behindRetry {
 		result.RequeueAfter = behindRetry
 	}
-	if !now.Before(date) {
+	if !now.Before(date) && !slices.ContainsFunc(run.separate, sendingServices) {
 		switch {
 		// With no usage period on it, such as the first invoice after the
 		// switch, there's no usage to wait for. Every invoice also waits for
@@ -266,6 +278,13 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 	logger.Info("built the upcoming invoice", "invoiceDraft", draft.Name, "phase", status.Phase,
 		"lines", len(draft.Spec.Lines), "total", status.Total)
+	if apierrors.IsConflict(separateErr) {
+		// Staff changed one while it was being built.
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+	if separateErr != nil {
+		return ctrl.Result{}, separateErr
+	}
 	return result, nil
 }
 
@@ -331,17 +350,45 @@ func openMeterStops(be *billingv1alpha1.BillingEntitlement) bool {
 		(c.Reason == openMeterReasonSwitchScheduled || c.Reason == openMeterReasonInvoicedByBilling || c.Reason == openMeterReasonNeverSubscribed)
 }
 
-// accountDrafts lists the account's invoice drafts that billing builds.
-// Separate invoices staff make aren't among them: they don't move its
-// invoice date.
-func (r *InvoiceRunReconciler) accountDrafts(ctx context.Context, namespace, account string) ([]billingv1alpha1.InvoiceDraft, error) {
-	var list billingv1alpha1.InvoiceDraftList
-	if err := r.client.List(ctx, &list, client.InNamespace(namespace), client.MatchingLabels{InvoiceRunAccountLabel: account}); err != nil {
-		return nil, fmt.Errorf("listing invoice drafts: %w", err)
+// drafts lists the account's invoice drafts, by date, and its separate
+// invoices that bill services, oldest first. Other separate invoices staff
+// make aren't among them: they bill none of its services, and don't move
+// its invoice date.
+//
+// A pass works out from these what's been billed, so while a separate
+// invoice is being sent they're read live: the cache may not show yet that
+// the pass before froze it, or the account's own invoice.
+func (r *InvoiceRunReconciler) drafts(ctx context.Context, namespace, account string) (own, separate []billingv1alpha1.InvoiceDraft, err error) {
+	own, separate, err = listDrafts(ctx, r.client, namespace, account)
+	if err == nil && r.live != nil && slices.ContainsFunc(separate, sendingServices) {
+		return listDrafts(ctx, r.live, namespace, account)
 	}
-	drafts := slices.DeleteFunc(list.Items, func(d billingv1alpha1.InvoiceDraft) bool { return validation.IsSeparateInvoice(&d) })
-	sort.Slice(drafts, func(i, j int) bool { return drafts[i].Spec.Date.Before(&drafts[j].Spec.Date) })
-	return drafts, nil
+	return own, separate, err
+}
+
+func listDrafts(ctx context.Context, c client.Reader, namespace, account string) (own, separate []billingv1alpha1.InvoiceDraft, err error) {
+	var list billingv1alpha1.InvoiceDraftList
+	if err := c.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+		return nil, nil, fmt.Errorf("listing invoice drafts: %w", err)
+	}
+	for _, d := range list.Items {
+		switch {
+		case validation.BillsServicesNow(&d):
+			if d.Spec.BillingAccountRef.Name == account {
+				separate = append(separate, d)
+			}
+		case !validation.IsSeparateInvoice(&d) && d.Labels[InvoiceRunAccountLabel] == account:
+			own = append(own, d)
+		}
+	}
+	sort.Slice(own, func(i, j int) bool { return own[i].Spec.Date.Before(&own[j].Spec.Date) })
+	sort.Slice(separate, func(i, j int) bool {
+		if a, b := &separate[i].CreationTimestamp, &separate[j].CreationTimestamp; !a.Equal(b) {
+			return a.Before(b)
+		}
+		return separate[i].Name < separate[j].Name
+	})
+	return own, separate, nil
 }
 
 // nextInvoiceDate is the date of the invoice to build: the account's
@@ -814,11 +861,12 @@ func offersOver(history []billingv1alpha1.OfferPeriod, p invoicerun.Period) []us
 	return out
 }
 
-// billedLines is what the account's frozen drafts before date billed.
+// billedLines is what the account's frozen drafts before date billed, or
+// all of them without a date.
 func billedLines(drafts []billingv1alpha1.InvoiceDraft, date time.Time) []invoicerun.BilledLine {
 	var out []invoicerun.BilledLine
 	for _, d := range drafts {
-		if !d.Spec.Date.Time.Before(date) || building(&d) {
+		if building(&d) || (!date.IsZero() && !d.Spec.Date.Time.Before(date)) {
 			continue
 		}
 		for _, l := range d.Spec.Lines {
@@ -1018,6 +1066,7 @@ func (r *InvoiceRunReconciler) usageWait() time.Duration {
 // SetupWithManager sets up the controller with the Manager.
 func (r *InvoiceRunReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	r.client = mgr.GetClient()
+	r.live = mgr.GetAPIReader()
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("invoicerun").
 		For(&billingv1alpha1.BillingEntitlement{}).
@@ -1029,9 +1078,12 @@ func (r *InvoiceRunReconciler) SetupWithManager(mgr ctrl.Manager) error {
 }
 
 // mapDraftToEntitlement rebuilds an account's invoice when staff change a
-// draft, such as adding a line.
+// draft, such as adding a line, or make a separate invoice for services.
 func (r *InvoiceRunReconciler) mapDraftToEntitlement(ctx context.Context, obj client.Object) []reconcile.Request {
 	account := obj.GetLabels()[InvoiceRunAccountLabel]
+	if d, ok := obj.(*billingv1alpha1.InvoiceDraft); ok && validation.BillsServicesNow(d) {
+		account = d.Spec.BillingAccountRef.Name
+	}
 	if account == "" {
 		return nil
 	}

@@ -32,6 +32,9 @@ type accountRun struct {
 	billedBefore, usageStart time.Time
 	services                 []invoicerun.Service
 	pricings                 map[string]billingv1alpha1.ServicePricingSnapshot
+	// separate is the account's separate invoices that bill services. What
+	// the frozen ones bill, its own invoices don't.
+	separate []billingv1alpha1.InvoiceDraft
 }
 
 // builtInvoice is an account's invoice for a date, as a run works it out.
@@ -98,7 +101,7 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 		EarlierDays:  earlierDays(run.be),
 		Services:     run.services,
 		Usage:        usageToBill(inv.usage, drafts, date),
-		Billed:       billedLines(drafts, date),
+		Billed:       append(billedLines(drafts, date), billedLines(run.separate, time.Time{})...),
 		BilledBefore: run.billedBefore,
 	})
 	if err != nil {
