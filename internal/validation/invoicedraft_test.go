@@ -146,6 +146,28 @@ func TestValidateInvoiceDraftUpdate(t *testing.T) {
 			opts: billing,
 		},
 		{
+			name: "billing moves it off midnight",
+			old:  invoiceDraft(draft, service),
+			new: func() *billingv1alpha1.InvoiceDraft {
+				d := invoiceDraft(draft, service)
+				d.Spec.Date = metav1.NewTime(d.Spec.Date.Add(time.Hour))
+				return d
+			}(),
+			opts:    billing,
+			wantErr: "must be midnight UTC",
+		},
+		{
+			name: "billing moves a separate invoice",
+			old:  separate(manual, staff),
+			new: func() *billingv1alpha1.InvoiceDraft {
+				d := separate(manual, staff)
+				d.Spec.Date = metav1.NewTime(d.Spec.Date.AddDate(0, 0, 1))
+				return d
+			}(),
+			opts:    billing,
+			wantErr: "an invoice's date can't be changed",
+		},
+		{
 			name:    "staff remove a billing line",
 			old:     invoiceDraft(draft, service, staff),
 			new:     invoiceDraft(draft, staff),

@@ -54,13 +54,15 @@ var _ = Describe("InvoiceDraft CRD", func() {
 		Expect(d.Spec.Send).To(Equal(billingv1alpha1.InvoiceDraftSendOnDate))
 	})
 
-	It("keeps its account and date", func() {
+	It("keeps its account, and lets billing move its date", func() {
 		d := draft("moved")
 		Expect(k8sClient.Create(ctx, d)).To(Succeed())
-		d.Spec.Date = metav1.NewTime(d.Spec.Date.AddDate(0, 1, 0))
+		d.Spec.Date = metav1.NewTime(d.Spec.Date.AddDate(0, 0, 5))
+		Expect(k8sClient.Update(ctx, d)).To(Succeed())
+		d.Spec.BillingAccountRef.Name = "globex"
 		err := k8sClient.Update(ctx, d)
 		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
-		Expect(err.Error()).To(ContainSubstring("date is immutable"))
+		Expect(err.Error()).To(ContainSubstring("billingAccountRef is immutable"))
 	})
 
 	It("refuses an amount in fractions of a cent", func() {

@@ -143,6 +143,17 @@ func ValidateInvoiceDraftUpdate(oldDraft, newDraft *billingv1alpha1.InvoiceDraft
 		}
 	}
 
+	if date := newDraft.Spec.Date.UTC(); !date.Equal(oldDraft.Spec.Date.UTC()) {
+		fldPath := field.NewPath("spec", "date")
+		switch building := oldDraft.Status.Phase == "" || oldDraft.Status.Phase == billingv1alpha1.InvoiceDraftPhaseDraft; {
+		case !building || IsSeparateInvoice(oldDraft) || !opts.CanWriteBillingLines:
+			errs = append(errs, field.Forbidden(fldPath,
+				"an invoice's date can't be changed: only billing moves an upcoming one, when the account's invoice day moves"))
+		case !date.Equal(date.Truncate(24 * time.Hour)):
+			errs = append(errs, field.Invalid(fldPath, newDraft.Spec.Date.Format(time.RFC3339), "must be midnight UTC"))
+		}
+	}
+
 	if !equalDays(oldDraft.Spec.DaysUntilDue, newDraft.Spec.DaysUntilDue) && oldDraft.Spec.Send != billingv1alpha1.InvoiceDraftSendManual {
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "daysUntilDue"),
 			"only a separate invoice that hasn't been sent can have its due date changed"))

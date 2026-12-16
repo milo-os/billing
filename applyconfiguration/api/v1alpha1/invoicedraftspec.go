@@ -11,7 +11,6 @@ import (
 
 // InvoiceDraftSpecApplyConfiguration represents a declarative configuration of the InvoiceDraftSpec type for use
 // with apply.
-//
 // InvoiceDraftSpec is an invoice before it's sent.
 type InvoiceDraftSpecApplyConfiguration struct {
 	// BillingAccountRef is the billing account the invoice is for, in the
@@ -19,7 +18,9 @@ type InvoiceDraftSpecApplyConfiguration struct {
 	BillingAccountRef *BillingAccountRefApplyConfiguration `json:"billingAccountRef,omitempty"`
 	// Date is the invoice's date, at midnight UTC: the account's invoice
 	// date for its upcoming invoice, or the day a separate invoice is made,
-	// which is filled in when it's left out.
+	// which is filled in when it's left out. Only billing changes it, for
+	// an upcoming invoice it's still building, when the account's invoice
+	// day moves.
 	Date *v1.Time `json:"date,omitempty"`
 	// Send is when the draft is sent: OnDate, the default, on spec.date,
 	// for the upcoming invoice billing builds; Manual, not until staff

@@ -232,7 +232,21 @@ anything, committed or usage, with the 29th to 31st moved to the 1st.
 - A usage-only account follows the same rule. Usage starting on 15 December
   is invoiced on 15 January, for 15 December to 14 January.
 - The invoice date doesn't change when the first service ends.
-- Staff can move it as an exception. The next invoice covers the gap.
+- Staff can move it as an exception. The next invoice goes out the first
+  time the new day comes round, so nothing is billed late:
+
+  | Invoiced on 1 January, then | Next invoices |
+  |---|---|
+  | moved to the 15th on 5 January | 15 January, for usage from 1 to 14 January, then 15 February |
+  | moved to the 15th on 20 January, after it's gone by | 1 February as planned, then 15 February |
+
+  The upcoming invoice moves to its new date with the lines staff have put
+  on it. Services keep their own renewal dates, including ones lined up with
+  the old invoice date: those renew on the day they were made under. Usage
+  is priced for each period as it is, so a short one gets a whole month's
+  free allowance and starts again at the first tier.
+- An account moved before billing's first invoice for it still gets that
+  one on its [switch date](#switching-an-account).
 
 This replaces a contract's `billingDay`, and the 1st for every account
 without a contract.
@@ -528,9 +542,9 @@ This needs nothing beyond staff lines, and comes after the rest.
 | Resource | Change |
 |---|---|
 | Offer line (`ServicePricingRef`) | `key`: the line's identity across Offer versions, defaulting to the price and location. `startsAt` (activation), `billingStartsAt`, `endsAt`, `alignToInvoiceDate` and `parentKey` (for a child service). `location` and `note` come from [Pricing by Location][location-pricing]. `periods` stays, as another way to set `endsAt`. |
-| `BillingEntitlement` | `spec.invoiceDay` (1 to 28), set by billing at first use and changeable by staff. It replaces `contract.billingDay` and `billingDayOfMonth`. `status.services`: each line's last billed period and next renewal date. `status.offers`: every Offer the account has been on, from when it applied and when it was made, which gives each service its terms over time. `contract.term` stays: at its end, `Stop` ends the lines and moves the account to `offerAfterRef`, as today. |
+| `BillingEntitlement` | `spec.invoiceDay` (1 to 28), set by billing at first use and changeable by staff. It replaces `contract.billingDay` and `billingDayOfMonth`. `status.services`: each line's last billed period and next renewal date. `status.offers`: every Offer the account has been on, from when it applied and when it was made, which gives each service its terms over time. `status.invoiceDays`: every invoice day it's had, and since when. `contract.term` stays: at its end, `Stop` ends the lines and moves the account to `offerAfterRef`, as today. |
 | `InvoiceDraft` (new) | An invoice before it's sent, which only staff can read. Billing keeps the account's upcoming one, and staff make separate ones. `spec.date`, `spec.send` (`OnDate` for the upcoming one; `Manual`, then `Now`, for a separate one) and `spec.release` (for a held draft). `spec.lines`, each with a `source` (`Service`, `Usage`, `Credit` or `Staff`), description, service key, location, period, quantity, unit amount, unit, amount, discount, `servicePricing`, SKU, tax code, and on a staff line its discount percentage, a note and who added it. Phases `Draft`, `Frozen`, `Held`, `Sent` and `Skipped` (frozen with no lines, so nothing was sent), with the hold reasons. `status.preview`: a separate invoice's tax and total, from the invoicing provider. Account drafts are named `<account>-<date>`. |
-| `Invoice` | `spec.lines`. Billing creates it from a draft when the draft is sent, with the same name and lines, without staff notes or who added them, and its lines never change. Its period is the month up to the draft's date, the usage it bills, or the days its lines are for on a separate invoice. Customers read it as today. |
+| `Invoice` | `spec.lines`. Billing creates it from a draft when the draft is sent, with the same name and lines, without staff notes or who added them, and its lines never change. Its period is from the invoice before it up to the draft's date, the usage it bills, or the days its lines are for on a separate invoice. Customers read it as today. |
 | `Charge`, `ChargeDraft` | Removed. See [One-Time Fees and Staff Lines](#one-time-fees-and-staff-lines). |
 | `UsageQuery` | A priced mode: an account, a period split by Offer, and the start of the usage period for tiers. It returns one line per usage price, with metered quantity, amount before discounts and discount. |
 | `InvoiceRequest` | Previews of an Offer change call the run as a dry run instead of the provider. Charge-draft previews go: a draft invoice previews itself. |
@@ -619,6 +633,8 @@ it twice.
 - A staff line has limits on what staff type: quantity, unit
   amount precision, USD only, a service period of whole days, and a tax
   code from the allowed list.
+- Only billing changes a draft's date: the upcoming one's, while it's still
+  building it, when the invoice day moves.
 - A frozen draft's lines can't change, and it can't be deleted while its
   account exists: later invoices are worked out from what it billed.
 

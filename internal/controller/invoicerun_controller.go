@@ -57,13 +57,14 @@ type UsagePricer interface {
 //  1. switches the account, once: its invoice day has to be the day
 //     OpenMeter bills it on, and its switch date, the first invoice date
 //     from then, and when it switched are recorded on the entitlement;
-//  2. works out the next invoice date: a month after the last frozen
-//     draft's, or the switch date before any;
+//  2. works out the next invoice date: its invoice day after the last
+//     frozen draft's date, or the switch date before any;
 //  3. builds the lines due on it with internal/invoicerun, from the
 //     account's Offers over time, its usage priced by the usage provider,
 //     and the lines on its frozen drafts;
-//  4. writes them to the draft named <account>-<date>, keeping staff
-//     lines;
+//  4. writes them to the account's upcoming draft, named <account>-<date>,
+//     keeping staff lines. When staff have moved the invoice day, the
+//     draft moves to the new date;
 //  5. on the date, once usage is complete, freezes the draft and moves on
 //     to the next. A draft still waiting for usage after a while is held.
 type InvoiceRunReconciler struct {
@@ -118,13 +119,20 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		}
 		return ctrl.Result{}, err
 	}
+	if err := r.recordInvoiceDay(ctx, &be, first, now); err != nil {
+		if apierrors.IsConflict(err) {
+			return ctrl.Result{RequeueAfter: time.Second}, nil
+		}
+		return ctrl.Result{}, err
+	}
 	invoiceDay := int(be.Spec.InvoiceDay)
 
 	drafts, err := r.accountDrafts(ctx, be.Namespace, account)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	date := nextInvoiceDate(drafts, first)
+	date := nextInvoiceDate(drafts, first, invoiceDay, now)
+	invoiced := invoiceDates(drafts)
 
 	offers, pricings, err := r.offerHistory(ctx, &be)
 	if err != nil {
@@ -145,12 +153,13 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if first.After(usageStart) {
 		usageStart = first
 	}
-	periods := invoicerun.UsagePeriods(date, usageStart)
+	periods := invoicerun.UsagePeriods(date, usageStart, invoiced)
 	usage, rates, complete, usageErr := r.priceUsage(ctx, types.NamespacedName{Namespace: be.Namespace, Name: account}, periods, be.Status.Offers, pricings)
 
 	lines, err := invoicerun.Lines(invoicerun.Input{
 		Date:         date,
 		InvoiceDay:   invoiceDay,
+		EarlierDays:  earlierDays(&be),
 		Services:     services,
 		Usage:        usage,
 		Billed:       billedLines(drafts, date),
@@ -160,7 +169,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		return ctrl.Result{}, fmt.Errorf("working out the invoice for %s: %w", date.Format(time.DateOnly), err)
 	}
 
-	draft, err := r.writeDraft(ctx, &be, date, invoiceLines(lines, services, pricings, rates))
+	draft, err := r.writeDraft(ctx, &be, upcomingDraft(drafts), date, invoiceLines(lines, services, pricings, rates))
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -168,6 +177,8 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	status := draft.Status.DeepCopy()
 	status.Phase = billingv1alpha1.InvoiceDraftPhaseDraft
 	status.Total = draftTotal(draft.Spec.Lines)
+	from := metav1.NewTime(invoicerun.PreviousInvoiceDate(date, invoiced))
+	status.PeriodStart = &from
 	built := metav1.NewTime(now)
 	status.BuiltAt = &built
 	status.ObservedGeneration = draft.Generation
@@ -281,18 +292,86 @@ func (r *InvoiceRunReconciler) accountDrafts(ctx context.Context, namespace, acc
 	return drafts, nil
 }
 
-// nextInvoiceDate is the date of the invoice to build: a month after the
-// last frozen draft's, or the account's switch date before any.
-func nextInvoiceDate(drafts []billingv1alpha1.InvoiceDraft, switchDate time.Time) time.Time {
-	next := switchDate
-	for _, d := range drafts {
-		if d.Status.Phase != billingv1alpha1.InvoiceDraftPhaseDraft && d.Status.Phase != "" {
-			if after := invoicerun.NextInvoiceDate(d.Spec.Date.UTC()); after.After(next) {
-				next = after
-			}
+// nextInvoiceDate is the date of the invoice to build: the account's
+// switch date before billing has invoiced it, whatever its invoice day,
+// since OpenMeter's subscription ends that day; then the first time its
+// invoice day comes round after the last invoice. Moving the day brings the
+// next invoice forward, unless the new day has already gone by since the
+// last one: then that invoice goes out when it was going to, and the new
+// day applies from there.
+func nextInvoiceDate(drafts []billingv1alpha1.InvoiceDraft, switchDate time.Time, invoiceDay int, now time.Time) time.Time {
+	dates := invoiceDates(drafts)
+	if len(dates) == 0 {
+		return switchDate
+	}
+	last := slices.MaxFunc(dates, time.Time.Compare)
+	next, usual := invoicerun.NextInvoiceDate(last, invoiceDay), last.AddDate(0, 1, 0)
+	if !next.Before(now.Truncate(24 * time.Hour)) {
+		return next
+	}
+	// It was due while billing wasn't running, rather than moved too late.
+	if d := upcomingDraft(drafts); d != nil && d.Spec.Date.Time.Equal(next) {
+		return next
+	}
+	return usual
+}
+
+// building reports whether billing still builds a draft: its lines and
+// date can change.
+func building(d *billingv1alpha1.InvoiceDraft) bool {
+	return d.Status.Phase == billingv1alpha1.InvoiceDraftPhaseDraft || d.Status.Phase == ""
+}
+
+// invoiceDates is the dates of the account's invoices billing has finished
+// building.
+func invoiceDates(drafts []billingv1alpha1.InvoiceDraft) []time.Time {
+	var out []time.Time
+	for i := range drafts {
+		if !building(&drafts[i]) {
+			out = append(out, drafts[i].Spec.Date.UTC())
 		}
 	}
-	return next
+	return out
+}
+
+// upcomingDraft is the account's upcoming invoice, nil before it's made.
+func upcomingDraft(drafts []billingv1alpha1.InvoiceDraft) *billingv1alpha1.InvoiceDraft {
+	for i := range drafts {
+		if building(&drafts[i]) {
+			return &drafts[i]
+		}
+	}
+	return nil
+}
+
+// recordInvoiceDay notes in status.invoiceDays when the account's invoice
+// day changes, starting with its switch date's.
+func (r *InvoiceRunReconciler) recordInvoiceDay(ctx context.Context, be *billingv1alpha1.BillingEntitlement, switchDate, now time.Time) error {
+	days := be.Status.InvoiceDays
+	if len(days) == 0 {
+		days = append(days, billingv1alpha1.InvoiceDayChange{Day: int32(switchDate.Day()), From: metav1.NewTime(now.Truncate(time.Second))})
+	}
+	if days[len(days)-1].Day != be.Spec.InvoiceDay {
+		days = append(days, billingv1alpha1.InvoiceDayChange{Day: be.Spec.InvoiceDay, From: metav1.NewTime(now.Truncate(time.Second))})
+	}
+	if len(days) == len(be.Status.InvoiceDays) {
+		return nil
+	}
+	be.Status.InvoiceDays = days
+	if err := r.client.Status().Update(ctx, be); err != nil {
+		return fmt.Errorf("recording the account's invoice day: %w", err)
+	}
+	return nil
+}
+
+// earlierDays is the invoice days the account had before its current one.
+func earlierDays(be *billingv1alpha1.BillingEntitlement) []invoicerun.EarlierDay {
+	var out []invoicerun.EarlierDay
+	days := be.Status.InvoiceDays
+	for i := 0; i+1 < len(days); i++ {
+		out = append(out, invoicerun.EarlierDay{Day: int(days[i].Day), Until: days[i+1].From.UTC()})
+	}
+	return out
 }
 
 // switchAccount moves an account onto invoices billing builds, from the
@@ -608,7 +687,7 @@ func offersOver(history []billingv1alpha1.OfferPeriod, p invoicerun.Period) []us
 func billedLines(drafts []billingv1alpha1.InvoiceDraft, date time.Time) []invoicerun.BilledLine {
 	var out []invoicerun.BilledLine
 	for _, d := range drafts {
-		if !d.Spec.Date.Time.Before(date) || d.Status.Phase == billingv1alpha1.InvoiceDraftPhaseDraft || d.Status.Phase == "" {
+		if !d.Spec.Date.Time.Before(date) || building(&d) {
 			continue
 		}
 		for _, l := range d.Spec.Lines {
@@ -727,37 +806,14 @@ func draftTotal(lines []billingv1alpha1.InvoiceLine) string {
 	return total.FloatString(2)
 }
 
-// writeDraft creates or updates the account's draft for date with billing's
-// lines, keeping staff's.
-func (r *InvoiceRunReconciler) writeDraft(ctx context.Context, be *billingv1alpha1.BillingEntitlement, date time.Time,
-	lines []billingv1alpha1.InvoiceLine) (*billingv1alpha1.InvoiceDraft, error) {
-	account := be.Spec.BillingAccountRef.Name
-	name := account + "-" + date.Format(time.DateOnly)
-	var draft billingv1alpha1.InvoiceDraft
-	err := r.client.Get(ctx, types.NamespacedName{Namespace: be.Namespace, Name: name}, &draft)
-	switch {
-	case apierrors.IsNotFound(err):
-		draft = billingv1alpha1.InvoiceDraft{
-			ObjectMeta: metav1.ObjectMeta{
-				Namespace: be.Namespace,
-				Name:      name,
-				Labels:    map[string]string{InvoiceRunAccountLabel: account},
-			},
-			Spec: billingv1alpha1.InvoiceDraftSpec{
-				BillingAccountRef: be.Spec.BillingAccountRef,
-				Date:              metav1.NewTime(date),
-				Lines:             lines,
-			},
-		}
-		if err := r.client.Create(ctx, &draft); err != nil {
-			return nil, fmt.Errorf("creating invoice draft %s: %w", name, err)
-		}
-		return &draft, nil
-	case err != nil:
-		return nil, fmt.Errorf("reading invoice draft %s: %w", name, err)
-	case validation.IsSeparateInvoice(&draft):
-		return nil, fmt.Errorf("invoice draft %s is a separate invoice, and has the name of the account's upcoming one", name)
+// writeDraft creates the account's upcoming draft, or updates it with
+// billing's lines, keeping staff's, and moves it to date.
+func (r *InvoiceRunReconciler) writeDraft(ctx context.Context, be *billingv1alpha1.BillingEntitlement, upcoming *billingv1alpha1.InvoiceDraft,
+	date time.Time, lines []billingv1alpha1.InvoiceLine) (*billingv1alpha1.InvoiceDraft, error) {
+	if upcoming == nil {
+		return r.createDraft(ctx, be, date, lines)
 	}
+	draft := upcoming.DeepCopy()
 	var staff []billingv1alpha1.InvoiceLine
 	for _, l := range draft.Spec.Lines {
 		if !validation.IsBillingLine(l) {
@@ -765,14 +821,55 @@ func (r *InvoiceRunReconciler) writeDraft(ctx context.Context, be *billingv1alph
 		}
 	}
 	lines = append(lines, staff...)
-	if apiequality.Semantic.DeepEqual(lines, draft.Spec.Lines) {
-		return &draft, nil
+	if apiequality.Semantic.DeepEqual(lines, draft.Spec.Lines) && draft.Spec.Date.Time.Equal(date) {
+		return draft, nil
 	}
 	draft.Spec.Lines = lines
-	if err := r.client.Update(ctx, &draft); err != nil {
-		return nil, fmt.Errorf("updating invoice draft %s: %w", name, err)
+	draft.Spec.Date = metav1.NewTime(date)
+	if err := r.client.Update(ctx, draft); err != nil {
+		return nil, fmt.Errorf("updating invoice draft %s: %w", draft.Name, err)
 	}
-	return &draft, nil
+	return draft, nil
+}
+
+// createDraft makes the account's upcoming draft, named for its date. A
+// draft that moved keeps its name, so the name can be another invoice's:
+// then it's numbered.
+func (r *InvoiceRunReconciler) createDraft(ctx context.Context, be *billingv1alpha1.BillingEntitlement, date time.Time,
+	lines []billingv1alpha1.InvoiceLine) (*billingv1alpha1.InvoiceDraft, error) {
+	account := be.Spec.BillingAccountRef.Name
+	base := account + "-" + date.Format(time.DateOnly)
+	name := base
+	for n := 2; ; n++ {
+		var existing billingv1alpha1.InvoiceDraft
+		err := r.client.Get(ctx, types.NamespacedName{Namespace: be.Namespace, Name: name}, &existing)
+		if apierrors.IsNotFound(err) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reading invoice draft %s: %w", name, err)
+		}
+		if existing.Spec.Date.Time.Equal(date) && !validation.IsSeparateInvoice(&existing) {
+			return nil, fmt.Errorf("the account already has an invoice draft for %s, %s", date.Format(time.DateOnly), name)
+		}
+		name = fmt.Sprintf("%s-%d", base, n)
+	}
+	draft := &billingv1alpha1.InvoiceDraft{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: be.Namespace,
+			Name:      name,
+			Labels:    map[string]string{InvoiceRunAccountLabel: account},
+		},
+		Spec: billingv1alpha1.InvoiceDraftSpec{
+			BillingAccountRef: be.Spec.BillingAccountRef,
+			Date:              metav1.NewTime(date),
+			Lines:             lines,
+		},
+	}
+	if err := r.client.Create(ctx, draft); err != nil {
+		return nil, fmt.Errorf("creating invoice draft %s: %w", name, err)
+	}
+	return draft, nil
 }
 
 func (r *InvoiceRunReconciler) rebuild() time.Duration {

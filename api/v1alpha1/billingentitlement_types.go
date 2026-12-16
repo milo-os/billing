@@ -79,7 +79,8 @@ type BillingEntitlementSpec struct {
 	// on once billing builds its invoices. Billing sets it from the first
 	// day the account uses anything, committed or usage, moving the 29th
 	// to the 31st to the 1st. It stays fixed after that: staff can move it
-	// as an exception, and the next invoice covers the gap. Once set, it
+	// as an exception. The next invoice is then the first time the new day
+	// comes round, and covers the days since the last one. Once set, it
 	// can't be removed. It replaces contract.billingDay and
 	// billingDayOfMonth, which billing providers read until then.
 	//
@@ -286,6 +287,31 @@ type BillingEntitlementStatus struct {
 	// +kubebuilder:validation:MaxItems=500
 	// +listType=atomic
 	Offers []OfferPeriod `json:"offers,omitempty"`
+
+	// InvoiceDays is every invoice day the account has had since billing
+	// started building its invoices, oldest first. A service lined up with
+	// the invoice date keeps the day it was made under, so moving the day
+	// doesn't change periods already billed.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=500
+	// +listType=atomic
+	InvoiceDays []InvoiceDayChange `json:"invoiceDays,omitempty"`
+}
+
+// InvoiceDayChange is an invoice day an account was moved to.
+type InvoiceDayChange struct {
+	// Day of the month, 1 to 28.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=28
+	Day int32 `json:"day"`
+
+	// From is when the account was moved to it.
+	//
+	// +kubebuilder:validation:Required
+	From metav1.Time `json:"from"`
 }
 
 // OfferPeriod is an Offer an account was on, from when it started

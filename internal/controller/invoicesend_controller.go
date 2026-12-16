@@ -230,14 +230,18 @@ func invoiceFromDraft(d *billingv1alpha1.InvoiceDraft, account *billingv1alpha1.
 }
 
 // invoicePeriod is the period an Invoice sent from a draft covers, with an
-// inclusive end as on a provider's invoices: the month up to the draft's
-// date for the account's invoice, whose usage it bills, or from the first
+// inclusive end as on a provider's invoices: from the invoice before it up
+// to the draft's date for the account's invoice, whose usage it bills, or from the first
 // to the last day its lines are for, for a separate invoice.
 func invoicePeriod(d *billingv1alpha1.InvoiceDraft) billingv1alpha1.InvoicePeriod {
 	date := d.Spec.Date.UTC()
 	if !validation.IsSeparateInvoice(d) {
+		start := date.AddDate(0, -1, 0)
+		if from := d.Status.PeriodStart; from != nil {
+			start = from.UTC()
+		}
 		return billingv1alpha1.InvoicePeriod{
-			Start: metav1.NewTime(date.AddDate(0, -1, 0)),
+			Start: metav1.NewTime(start),
 			End:   metav1.NewTime(date.Add(-time.Second)),
 		}
 	}
