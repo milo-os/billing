@@ -111,6 +111,19 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	now := nowFrom(r.now).UTC()
 	account := be.Spec.BillingAccountRef.Name
 
+	// An entitlement outlives its account, whose drafts go with it. Built
+	// again they'd start over, with everything the account was ever billed.
+	var owner billingv1alpha1.BillingAccount
+	if err := r.client.Get(ctx, types.NamespacedName{Namespace: be.Namespace, Name: account}, &owner); err != nil {
+		if apierrors.IsNotFound(err) {
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{}, fmt.Errorf("reading billing account %s: %w", account, err)
+	}
+	if !owner.DeletionTimestamp.IsZero() {
+		return ctrl.Result{}, nil
+	}
+
 	switchDate, switched := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]
 	if !switched {
 		if neverSubscribed(&be) {
