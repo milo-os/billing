@@ -244,6 +244,10 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				if !utilfeature.DefaultFeatureGate.Enabled(features.BillingBuiltInvoices) {
 					return fmt.Errorf("invoiceRun %s needs the BillingBuiltInvoices feature gate", mode)
 				}
+				limits, err := serverConfig.InvoiceChecks.Limits()
+				if err != nil {
+					return err
+				}
 				usageScheme := runtime.NewScheme()
 				if err = usagev1alpha1.AddToScheme(usageScheme); err != nil {
 					return err
@@ -254,7 +258,8 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				}
 				setupLog.Info("invoice run on: building, freezing and sending accounts' invoice drafts")
 				if err = (&controller.InvoiceRunReconciler{
-					Usage: &controller.UsageQueryPricer{Client: usageClient},
+					Usage:  &controller.UsageQueryPricer{Client: usageClient},
+					Limits: limits,
 				}).SetupWithManager(mgr); err != nil {
 					return fmt.Errorf("creating invoice run controller: %w", err)
 				}

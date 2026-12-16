@@ -138,6 +138,9 @@ type PricedUsage struct {
 	// Key names the usage price: the service key, and the rate it's for.
 	Key    string
 	Period Period
+	// Meter is what measured it, Name what its price is called, and Unit
+	// the price's unit, for the checks.
+	Meter, Name, Unit string
 	// Quantity is the usage, in the price's unit.
 	Quantity string
 	// AmountBeforeDiscounts and Discount are what the usage costs.

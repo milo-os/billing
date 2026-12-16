@@ -6,9 +6,12 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"math/big"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -22,6 +25,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
+
+	"go.miloapis.com/billing/internal/invoicerun"
 )
 
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object
@@ -91,6 +96,84 @@ type BillingOperator struct {
 	//     BillingBuiltInvoices feature gate, and the Invoice Operator role
 	//     and platform usage queries for billing's controller.
 	InvoiceRun InvoiceRunMode `json:"invoiceRun,omitempty"`
+
+	// InvoiceChecks sets when an invoice looks wrong enough to be held for
+	// staff instead of sent.
+	InvoiceChecks InvoiceChecksConfig `json:"invoiceChecks"`
+}
+
+// +k8s:deepcopy-gen=true
+
+// InvoiceChecksConfig sets the limits an invoice is held over. Amounts are
+// decimal strings in US dollars, after discounts and before tax. Separate
+// invoices staff make aren't checked.
+type InvoiceChecksConfig struct {
+	// Disabled lists checks to turn off: UsageChange, LateUsage and
+	// LargeFirstInvoice.
+	Disabled []string `json:"disabled,omitempty"`
+
+	// UsageChangePercent holds an invoice when a meter's usage went up or
+	// down by more than this from the period before, by the day. Defaults
+	// to 30.
+	UsageChangePercent int64 `json:"usageChangePercent,omitempty"`
+
+	// UsageChangeAmount is how much the change has to make to the cost for
+	// UsageChangePercent to count, so small accounts aren't held for small
+	// amounts. Defaults to 100.
+	UsageChangeAmount string `json:"usageChangeAmount,omitempty"`
+
+	// LateUsageAmount holds an invoice with more than this of usage for
+	// periods already invoiced. Defaults to 100.
+	LateUsageAmount string `json:"lateUsageAmount,omitempty"`
+
+	// FirstInvoiceAmount holds an account's first invoice, or its first
+	// usage, when it's over this. Defaults to 5000.
+	FirstInvoiceAmount string `json:"firstInvoiceAmount,omitempty"`
+}
+
+// SetDefaults_InvoiceChecksConfig sets defaults for InvoiceChecksConfig.
+func SetDefaults_InvoiceChecksConfig(obj *InvoiceChecksConfig) {
+	if obj.UsageChangePercent == 0 {
+		obj.UsageChangePercent = 30
+	}
+	if obj.UsageChangeAmount == "" {
+		obj.UsageChangeAmount = "100"
+	}
+	if obj.LateUsageAmount == "" {
+		obj.LateUsageAmount = "100"
+	}
+	if obj.FirstInvoiceAmount == "" {
+		obj.FirstInvoiceAmount = "5000"
+	}
+}
+
+// Limits reads the limits, with an error for a check that doesn't exist or
+// an amount that isn't one.
+func (c InvoiceChecksConfig) Limits() (invoicerun.Limits, error) {
+	for _, name := range c.Disabled {
+		if !slices.Contains(invoicerun.Checks(), name) {
+			return invoicerun.Limits{}, fmt.Errorf("invoiceChecks.disabled: %q isn't a check; they are %s", name, strings.Join(invoicerun.Checks(), ", "))
+		}
+	}
+	if c.UsageChangePercent < 0 {
+		return invoicerun.Limits{}, fmt.Errorf("invoiceChecks.usageChangePercent can't be negative")
+	}
+	limits := invoicerun.Limits{Off: c.Disabled, UsageChangePercent: c.UsageChangePercent}
+	for _, a := range []struct {
+		name, value string
+		to          **big.Rat
+	}{
+		{"usageChangeAmount", c.UsageChangeAmount, &limits.UsageChangeAmount},
+		{"lateUsageAmount", c.LateUsageAmount, &limits.LateUsage},
+		{"firstInvoiceAmount", c.FirstInvoiceAmount, &limits.FirstInvoice},
+	} {
+		r, ok := new(big.Rat).SetString(a.value)
+		if !ok || r.Sign() < 0 {
+			return invoicerun.Limits{}, fmt.Errorf("invoiceChecks.%s must be an amount such as \"100\", not %q", a.name, a.value)
+		}
+		*a.to = r
+	}
+	return limits, nil
 }
 
 // InvoiceRunMode is whether billing builds invoices. See
