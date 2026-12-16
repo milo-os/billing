@@ -155,7 +155,9 @@ func ServicesFromOffers(offers []OfferAt, openMeter OpenMeterPeriods) ([]Service
 // applying at from. openMeter is set for a line whose periods OpenMeter
 // counted.
 func serviceOf(sp billingv1alpha1.ServicePricingSnapshot, key string, from time.Time, openMeter *OpenMeterPeriods) (Service, error) {
-	svc := Service{Key: key, Pricing: sp.Name, StartsAt: from}
+	// Services bill whole days, and an Offer applies from the moment staff
+	// moved the account onto it.
+	svc := Service{Key: key, Pricing: sp.Name, StartsAt: from.Truncate(24 * time.Hour)}
 	if sp.StartsAt != nil {
 		svc.StartsAt = sp.StartsAt.UTC()
 	}

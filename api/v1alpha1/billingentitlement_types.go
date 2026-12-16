@@ -30,6 +30,13 @@ const BillingEntitlementInvoiceRunSwitchDateAnnotation = "billing.miloapis.com/i
 // already running.
 const BillingEntitlementInvoiceRunPeriodAnchorAnnotation = "billing.miloapis.com/invoice-run-period-anchor"
 
+// BillingEntitlementInvoicedSinceAnnotation records, as YYYY-MM-DD, the day
+// an account first used anything, a service or usage, when billing has
+// invoiced it from the start: OpenMeter never had a subscription for it, so
+// there's nothing to split at its switch date, which is its first invoice
+// date. The account's invoice day comes from it.
+const BillingEntitlementInvoicedSinceAnnotation = "billing.miloapis.com/invoiced-since"
+
 // BillingEntitlementConditionInvoiceRun is True once billing builds the
 // account's invoices, and False with the reason when it can't switch it.
 const BillingEntitlementConditionInvoiceRun = "InvoiceRun"

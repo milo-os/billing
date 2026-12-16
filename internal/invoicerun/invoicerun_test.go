@@ -371,7 +371,9 @@ func TestUsagePeriods(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []string
-			for _, p := range UsagePeriods(d(tt.date), d(tt.startsAt), nil) {
+			// Invoiced monthly until then.
+			invoiced := []time.Time{d(tt.date).AddDate(0, -1, 0), d(tt.date).AddDate(0, -2, 0), d(tt.date).AddDate(0, -3, 0)}
+			for _, p := range UsagePeriods(d(tt.date), d(tt.startsAt), invoiced) {
 				got = append(got, p.String())
 			}
 			if strings.Join(got, " ") != strings.Join(tt.want, " ") {
