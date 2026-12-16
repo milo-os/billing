@@ -71,12 +71,11 @@ type BillingOperator struct {
 	// TODO: Disable / remove this configuration once all projects have a billing account.
 	DisableQuarantineOnAttributionFailure bool `json:"disableQuarantineOnAttributionFailure,omitempty"`
 
-	// EnableChargeDueDates lets a charge invoiced now give its own due date
-	// (Charge and ChargeDraft spec.daysUntilDue). Off, the webhooks refuse
-	// the field. Turn it on only once openmeter-provider and stripe-provider
-	// in this environment carry it to the Stripe invoice: before that, the
-	// invoice would be due by the account's net days while the charge and
-	// its activity said otherwise.
+	// EnableChargeDueDates isn't used any more: it was for charges, which
+	// have been removed. It's still accepted, so a configuration that sets
+	// it keeps loading.
+	//
+	// Deprecated: remove it from the configuration.
 	EnableChargeDueDates bool `json:"enableChargeDueDates,omitempty"`
 
 	// PaymentTermsApplicationEmails configures the emails sent about

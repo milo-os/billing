@@ -69,7 +69,8 @@ other two into billing.
   period is billed twice or skipped.
 - **An upcoming invoice per account** that billing keeps up to date until
   its date, as a draft only staff can see. Staff add one-off lines straight
-  to it, or to an invoice they send now. `Charge` and `ChargeDraft` go away.
+  to it, or to an invoice they send now. They replace `Charge` and
+  `ChargeDraft`, which are gone.
 - **Usage** is priced by the usage provider for whatever period billing asks
   for, from the Offer's prices, with OpenMeter's pricing library.
 - **Checks** hold invoices that look wrong for staff, before they reach
@@ -93,7 +94,7 @@ contract work has been working around that:
   the next billing date, and per-account bridge plans carry tiers across.
 - A contract's billing day can't change, and a contract can't be removed.
 - A line can't be taken off a pending invoice, so staff charges are held
-  back until a day before the invoice date. Billing keeps its own `Charge`
+  back until a day before the invoice date. Billing kept its own `Charge`
   and `ChargeDraft` resources, with invoice groups and a removable-until
   time, mostly to work around that.
 - Testing needs a patched OpenMeter whose clock can be moved.
@@ -388,10 +389,9 @@ correction. Staff either:
 
 A staff line is picked from the price list, which fills in its description,
 price, unit, SKU and tax code, or typed as a custom item. Staff can set the
-quantity, service period, tax code, discount and a note, as they do on a
-`Charge` today. Staff can change or remove a line any time before its
-invoice is frozen. Nothing is held back until a day before the invoice
-date.
+quantity, service period, tax code, discount and a note. Staff can change
+or remove a line any time before its invoice is frozen. Nothing is held
+back until a day before the invoice date.
 
 Billing fills a line in, works out its amount and discount and records who
 added it when it's added or changed. After that it's left alone: a price
@@ -410,22 +410,9 @@ A separate invoice for an account on payment terms can have its own due
 date, `spec.daysUntilDue`, which the `Invoice` carries to the invoicing
 provider.
 
-Until charges are removed, billing takes over the ones OpenMeter won't
-invoice. openmeter-provider marks a charge `InvoicedByBilling` when it would
-be invoiced after its account's switch date. Billing then makes it a staff
-line, with its note and who added it, and deletes the charge:
-
-- one due on the next invoice goes on the upcoming invoice;
-- one invoiced now goes on a separate invoice, with the rest of its invoice
-  group, which is sent straight away.
-
-The draft records which charges it took, so a move that's interrupted never
-bills one twice. A charge that can't be moved stays as it is, for staff to
-add by hand.
-
 That replaces `Charge` and `ChargeDraft`:
 
-| Today | After |
+| Before | Now |
 |---|---|
 | A `Charge` on the next invoice | A staff line on the upcoming invoice |
 | A `Charge` to invoice now | A separate invoice, sent now |
@@ -601,7 +588,7 @@ stripe-provider today, so the writer has to take:
 - a discount as an amount, not a percentage: usage discounts come from
   pricing, already worked out;
 - lines with no price, such as most staff lines, under the custom charge
-  price as charges are now.
+  price.
 
 A Stripe invoice takes at most 250 lines, so a draft with more is held (see
 [Review Holds](#review-holds)) and an `Invoice` has at most 250.
@@ -629,7 +616,7 @@ it twice.
 - Only billing makes an account's upcoming invoice. Staff make separate
   ones, for an account in USD whose invoices are written to Stripe, under a
   name no upcoming invoice or `Invoice` has, with at most 250 lines.
-- A staff line has the same limits as a `Charge` today: quantity, unit
+- A staff line has limits on what staff type: quantity, unit
   amount precision, USD only, a service period of whole days, and a tax
   code from the allowed list.
 - A frozen draft's lines can't change, and it can't be deleted while its
@@ -642,11 +629,10 @@ it twice.
   notes and hold reasons are never visible to customers.
 - `Invoice` stays readable by the account's members. It's only created when
   a draft is sent.
-- A staff line's note is for staff only, as on a `Charge` today. It lives
+- A staff line's note is for staff only. It lives
   on the draft's line and isn't copied to the `Invoice`.
 - Adding staff lines, making a separate invoice and releasing a held draft
-  are in a staff-only Invoice Admin role. Charge Admin inherits it until
-  charges are removed. Changing `invoiceDay` stays with the staff who
+  are in a staff-only Invoice Admin role. Changing `invoiceDay` stays with the staff who
   manage entitlements.
 
 ### Activity
@@ -660,7 +646,7 @@ Events, following the [billing activity](billing-activity.md) contract:
 - the invoice date set or moved.
 
 Staff line events are on the `BillingAccount` and carry no organization
-scope, so only staff see them. An audit rule, as for charges, would put them
+scope, so only staff see them. An audit rule would put them
 on the customer's timeline before the invoice is sent. The webhook notes each
 change on the draft, since only it sees who made it and what was there
 before, and billing's controller records it and takes the note off. The
@@ -691,15 +677,17 @@ line's own note isn't included.
    configuration, off by default.
 3. **Staging switches**, by configuration. For a switched account,
    openmeter-provider ends its subscription on the account's [switch
-   date](#switching-an-account), and billing takes over from it. Charges still waiting become staff
-   lines on the account's upcoming invoice. The staff portal adds lines to
-   invoices instead of making charges.
+   date](#switching-an-account), and billing takes over from it. The staff
+   portal adds lines to its invoices.
 4. **Two or three staging cycles** checked against invoices worked out by
    hand.
 5. **Production** switches the same way, each account from its switch
    date.
-6. **Removal** of [what goes away](#what-goes-away), including the `Charge`
-   and `ChargeDraft` APIs once no account uses them.
+6. **Removal** of [what goes away](#what-goes-away). `Charge` and
+   `ChargeDraft` go first, since nothing uses them. openmeter-provider has
+   to let go of every charge before their CRDs are deleted: its finalizer is
+   on each one, and would keep the CRD, and any organization with a charge,
+   from ever going.
 
 Credits, holds that need inventory data and child services can follow
 step 5.
@@ -761,8 +749,6 @@ the switch date: **before it is OpenMeter's, from it is billing's.**
   OpenMeter billed after the switch date and annotate the entitlement
   `openmeter.miloapis.com/invoice-run-overlap-credited`. Staff release
   drafts already held with `spec.release`.
-- A charge due by the switch date goes on OpenMeter's last invoice. Any due
-  after it become [staff lines](#one-time-fees-and-staff-lines).
 
 On the switch date the customer gets two invoices, once: OpenMeter's last,
 for the month before in arrears, and billing's first, for what's billed in
@@ -880,8 +866,8 @@ billing to one invoicing provider. Rejected.
   becomes the customer's `Invoice`, with `spec.lines`. A draft with no
   lines is `Skipped`.
 - 2026-12-15: Staff lines are filled in and worked out by billing, and
-  separate invoices are prepared as `Manual` and sent as `Now`. Charges due
-  after an account's switch date become staff lines.
+  separate invoices are prepared as `Manual` and sent as `Now`.
+- 2026-12-15: `Charge` and `ChargeDraft` removed.
 - 2026-12-15: A Stripe invoice takes 250 lines: a draft with more is held.
 - 2026-12-15: Split at the switch date. OpenMeter's subscription ends on
   it and its last invoice bills what came before; billing bills from it.

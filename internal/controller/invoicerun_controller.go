@@ -64,9 +64,7 @@ type UsagePricer interface {
 //     and the lines on its frozen drafts;
 //  4. writes them to the draft named <account>-<date>, keeping staff
 //     lines;
-//  5. moves charges OpenMeter won't invoice any more onto the draft, or onto
-//     a separate invoice when they were to be invoiced now;
-//  6. on the date, once usage is complete, freezes the draft and moves on
+//  5. on the date, once usage is complete, freezes the draft and moves on
 //     to the next. A draft still waiting for usage after a while is held.
 type InvoiceRunReconciler struct {
 	client client.Client
@@ -164,13 +162,6 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 
 	draft, err := r.writeDraft(ctx, &be, date, invoiceLines(lines, services, pricings, rates))
 	if err != nil {
-		return ctrl.Result{}, err
-	}
-
-	if err := r.moveCharges(ctx, account, draft, drafts); err != nil {
-		if apierrors.IsConflict(err) {
-			return ctrl.Result{RequeueAfter: time.Second}, nil
-		}
 		return ctrl.Result{}, err
 	}
 
@@ -808,23 +799,18 @@ func (r *InvoiceRunReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// it again: the run's own status updates don't.
 		Watches(&billingv1alpha1.InvoiceDraft{}, handler.EnqueueRequestsFromMapFunc(r.mapDraftToEntitlement),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
-		Watches(&billingv1alpha1.Charge{}, handler.EnqueueRequestsFromMapFunc(r.mapChargeToEntitlement)).
 		Complete(r)
 }
 
 // mapDraftToEntitlement rebuilds an account's invoice when staff change a
 // draft, such as adding a line.
 func (r *InvoiceRunReconciler) mapDraftToEntitlement(ctx context.Context, obj client.Object) []reconcile.Request {
-	return r.entitlementsOf(ctx, obj.GetNamespace(), obj.GetLabels()[InvoiceRunAccountLabel])
-}
-
-// entitlementsOf is a request for each of an account's entitlements.
-func (r *InvoiceRunReconciler) entitlementsOf(ctx context.Context, namespace, account string) []reconcile.Request {
+	account := obj.GetLabels()[InvoiceRunAccountLabel]
 	if account == "" {
 		return nil
 	}
 	var list billingv1alpha1.BillingEntitlementList
-	if err := r.client.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+	if err := r.client.List(ctx, &list, client.InNamespace(obj.GetNamespace())); err != nil {
 		return nil
 	}
 	var out []reconcile.Request

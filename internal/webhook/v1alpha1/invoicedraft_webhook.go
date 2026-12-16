@@ -100,17 +100,6 @@ func (r *invoiceDraftWebhook) Default(ctx context.Context, draft *billingv1alpha
 			addOwnerReference(draft, "BillingAccount", account.Name, account.UID)
 		}
 	}
-	// A line billing moves from a Charge keeps who added the charge. Anyone
-	// else's says who's asking, whatever they sent.
-	keepAddedBy := false
-	if slices.ContainsFunc(changed, func(i int) bool {
-		by := draft.Spec.Lines[i].AddedBy
-		return by != "" && by != req.UserInfo.Username
-	}) {
-		if keepAddedBy, err = r.canWriteBillingLines(ctx, req, draft); err != nil {
-			return err
-		}
-	}
 	var period *billingv1alpha1.BilledPeriod
 	if slices.ContainsFunc(changed, func(i int) bool { return draft.Spec.Lines[i].Period == nil }) {
 		if period, err = validation.StaffLineDefaultPeriod(ctx, r.reader, account, r.clock()); err != nil {
@@ -120,9 +109,7 @@ func (r *invoiceDraftWebhook) Default(ctx context.Context, draft *billingv1alpha
 	var errs field.ErrorList
 	for _, i := range changed {
 		line := &draft.Spec.Lines[i]
-		if !keepAddedBy || line.AddedBy == "" {
-			line.AddedBy = req.UserInfo.Username
-		}
+		line.AddedBy = req.UserInfo.Username
 		errs = append(errs, validation.CompleteStaffLine(line, validation.StaffLinePricing(ctx, r.reader, line), period,
 			field.NewPath("spec", "lines").Index(i))...)
 	}
@@ -131,10 +118,6 @@ func (r *invoiceDraftWebhook) Default(ctx context.Context, draft *billingv1alpha
 	// it couldn't be worked out.
 	if err := invalidInvoiceDraft(draft, errs); err != nil {
 		return err
-	}
-	if keepAddedBy {
-		// Billing moving charges: adding each is on the timeline already.
-		return nil
 	}
 	return r.recordLineChanges(req, old, draft, changed)
 }

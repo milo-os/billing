@@ -1,11 +1,18 @@
 ---
-status: provisional
+status: replaced
 stage: alpha
 latest-milestone: "v0"
 ---
 
 <!-- omit from toc -->
 # Charges Staff Add
+
+> **Replaced.** `Charge` and `ChargeDraft` have been removed. Staff add lines
+> straight to the invoices billing builds: see [One-Time Fees and Staff
+> Lines](billing-built-invoices.md#one-time-fees-and-staff-lines). [Service
+> periods on one-time contract
+> fees](#service-periods-on-one-time-contract-fees) still work as described
+> here.
 
 - [Summary](#summary)
 - [What We Have Today](#what-we-have-today)
