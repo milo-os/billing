@@ -64,3 +64,49 @@ var _ = Describe("ServicePricing tax", func() {
 		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
 	})
 })
+
+// The CRD's own rules on where a fee is sold.
+var _ = Describe("ServicePricing locations", func() {
+	ctx := context.Background()
+	ns := "pricing-locations-crd"
+
+	BeforeEach(func() {
+		err := k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})
+		if err != nil && !apierrors.IsAlreadyExists(err) {
+			Expect(err).NotTo(HaveOccurred())
+		}
+	})
+
+	rack := func(name string, locations ...string) *billingv1alpha1.ServicePricing {
+		sp := &billingv1alpha1.ServicePricing{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+			Spec: billingv1alpha1.ServicePricingSpec{
+				ChargeType: billingv1alpha1.ChargeTypeRecurring, Interval: billingv1alpha1.ChargeIntervalMonthly,
+				Currency: "USD", Amount: "1000.00",
+			},
+		}
+		for _, l := range locations {
+			sp.Spec.Locations = append(sp.Spec.Locations, billingv1alpha1.PricingLocation{Name: l})
+		}
+		return sp
+	}
+
+	It("accepts the places a fee is sold at", func() {
+		Expect(k8sClient.Create(ctx, rack("two-places", "us-central-1", "us-east-1"))).To(Succeed())
+	})
+
+	It("refuses the same place twice", func() {
+		err := k8sClient.Create(ctx, rack("twice", "us-central-1", "us-central-1"))
+		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+	})
+
+	It("refuses them on usage", func() {
+		sp := rack("usage", "us-central-1")
+		sp.Spec.ChargeType, sp.Spec.Interval, sp.Spec.Amount = billingv1alpha1.ChargeTypeUsage, "", ""
+		sp.Spec.ServiceRef, sp.Spec.Metric, sp.Spec.PricingUnit = "compute.datumapis.com", "compute.datumapis.com/cpu", "vcpu"
+		sp.Spec.Rates = []billingv1alpha1.PricingRate{{Flat: "1"}}
+		err := k8sClient.Create(ctx, sp)
+		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+		Expect(err.Error()).To(ContainSubstring("locations is only allowed for OneTime and Recurring"))
+	})
+})

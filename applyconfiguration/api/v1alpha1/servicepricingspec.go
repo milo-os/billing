@@ -83,6 +83,15 @@ type ServicePricingSpecApplyConfiguration struct {
 	// Amount is the fixed USD decimal string for OneTime and Recurring
 	// charges.
 	Amount *string `json:"amount,omitempty"`
+	// Locations are the places a OneTime or Recurring fee is sold at, such
+	// as the data centers with racks. An Offer adds the fee once for each
+	// Location the customer takes it at. Unset, it can be added without a
+	// Location, or at any billing sells from.
+	//
+	// Each is a Milo Location on the platform control plane, of a class
+	// billing sells from. The amount is the same at all of them. A new place
+	// means a new pricing, with the same sku, as any change to a price does.
+	Locations []PricingLocationApplyConfiguration `json:"locations,omitempty"`
 	// Trigger identifies when a OneTime charge fires.
 	Trigger *apiv1alpha1.ChargeTrigger `json:"trigger,omitempty"`
 	// Interval is the cadence for a Recurring charge: monthly, quarterly
@@ -97,8 +106,8 @@ type ServicePricingSpecApplyConfiguration struct {
 	// serviceRef, metric, pricingUnit, unitConversion, each rate's match and
 	// whether it's flat or tiered, and tier bounds. A OneTime or Recurring
 	// pricing must match it in everything but its amount and displayName:
-	// serviceRef, pricingUnit, trigger and interval. Either kind has its
-	// list pricing's sku and tax.
+	// serviceRef, pricingUnit, trigger, interval and locations. Either kind
+	// has its list pricing's sku and tax.
 	//
 	// Billing doesn't change with basedOn: it records which list price the
 	// customer's price replaces, so portals can show them side by side.
@@ -201,6 +210,19 @@ func (b *ServicePricingSpecApplyConfiguration) WithRates(values ...*PricingRateA
 // If called multiple times, the Amount field is set to the value of the last call.
 func (b *ServicePricingSpecApplyConfiguration) WithAmount(value string) *ServicePricingSpecApplyConfiguration {
 	b.Amount = &value
+	return b
+}
+
+// WithLocations adds the given value to the Locations field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Locations field.
+func (b *ServicePricingSpecApplyConfiguration) WithLocations(values ...*PricingLocationApplyConfiguration) *ServicePricingSpecApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithLocations")
+		}
+		b.Locations = append(b.Locations, *values[i])
+	}
 	return b
 }
 

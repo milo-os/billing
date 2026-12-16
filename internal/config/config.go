@@ -97,6 +97,12 @@ type BillingOperator struct {
 	//     and platform usage queries for billing's controller.
 	InvoiceRun InvoiceRunMode `json:"invoiceRun,omitempty"`
 
+	// SellFromLocationClasses are the LocationClasses of the Milo Locations
+	// billing sells from: the only ones a ServicePricing can list. Defaults
+	// to datum-managed, Datum's own Locations, and datum-colocation, places
+	// it sells from where no workloads run.
+	SellFromLocationClasses []string `json:"sellFromLocationClasses,omitempty"`
+
 	// InvoiceChecks sets when an invoice looks wrong enough to be held for
 	// staff instead of sent.
 	InvoiceChecks InvoiceChecksConfig `json:"invoiceChecks"`
@@ -495,8 +501,11 @@ func SetDefaults_TLSConfig(obj *TLSConfig) {
 // defaults (MetricsServerConfig, WebhookServerConfig, TLSConfig), so this
 // function only sets top-level defaults.
 func SetDefaults_BillingOperator(obj *BillingOperator) {
-	// Top-level defaults are handled by nested SetDefaults_* functions
-	// which are called by the generated SetObjectDefaults_BillingOperator.
+	// Nested configuration is defaulted by its own SetDefaults_* function,
+	// which the generated SetObjectDefaults_BillingOperator calls.
+	if len(obj.SellFromLocationClasses) == 0 {
+		obj.SellFromLocationClasses = []string{"datum-managed", "datum-colocation"}
+	}
 }
 
 func init() {

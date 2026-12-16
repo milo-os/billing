@@ -534,6 +534,13 @@ The two server checks need inventory data billing doesn't have yet; see
 
 ### Locations and Tax
 
+A fee's price lists the Milo `Location`s it's sold at (`spec.locations`), at
+one amount for all of them. Billing accepts a Location declared on the
+platform control plane whose class it sells from
+(`sellFromLocationClasses`), so never a customer's own. A customer's own
+price is sold where its list price is. Each entry is an object, so a place
+can have its own amount when a price needs one.
+
 As [Pricing by Location][location-pricing] describes: every line for a
 service at a location says where it is ("Colocation Rack · Dallas"), with
 the note in its description and the SKU and location in metadata. A price

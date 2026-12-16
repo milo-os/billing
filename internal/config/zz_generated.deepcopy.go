@@ -23,6 +23,11 @@ func (in *BillingOperator) DeepCopyInto(out *BillingOperator) {
 	}
 	out.Nats = in.Nats
 	in.PaymentTermsApplicationEmails.DeepCopyInto(&out.PaymentTermsApplicationEmails)
+	if in.SellFromLocationClasses != nil {
+		in, out := &in.SellFromLocationClasses, &out.SellFromLocationClasses
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	in.InvoiceChecks.DeepCopyInto(&out.InvoiceChecks)
 }
 

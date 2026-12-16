@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -28,11 +29,14 @@ var serviceListGVK = schema.GroupVersionKind{
 // ValidateServicePricingCreate validates a ServicePricing on creation. A
 // Usage pricing is checked against the MeterDefinition it selects; a
 // OneTime or Recurring pricing against the Service it names, if it names
-// one. Either is checked against its list pricing when it has basedOn.
+// one, and the Locations it's sold at, whose class must be one of
+// locationClasses. Either is checked against its list pricing when it has
+// basedOn.
 func ValidateServicePricingCreate(
 	ctx context.Context,
 	c client.Client,
 	sp *billingv1alpha1.ServicePricing,
+	locationClasses []string,
 ) field.ErrorList {
 	fldPath := field.NewPath("spec")
 	if allErrs := validateServicePricingSpec(&sp.Spec, fldPath); len(allErrs) > 0 {
@@ -45,6 +49,9 @@ func ValidateServicePricingCreate(
 		allErrs = validateServicePricingMeter(ctx, c, &sp.Spec, fldPath)
 	case sp.Spec.ServiceRef != "":
 		allErrs = validateServicePricingService(ctx, c, &sp.Spec, fldPath)
+	}
+	for i, loc := range sp.Spec.Locations {
+		allErrs = append(allErrs, validateSellLocation(ctx, c, locationClasses, loc.Name, fldPath.Child("locations").Index(i).Child("name"))...)
 	}
 	if sp.Spec.BasedOn != "" {
 		allErrs = append(allErrs, validateServicePricingBasedOn(ctx, c, sp, fldPath)...)
@@ -109,6 +116,7 @@ func validateBasedOnSpec(spec, list *billingv1alpha1.ServicePricingSpec, fldPath
 	if spec.ChargeType != billingv1alpha1.ChargeTypeUsage {
 		same("trigger", string(spec.Trigger), string(list.Trigger))
 		same("interval", string(spec.Interval), string(list.Interval))
+		same("locations", locationNames(spec.Locations), locationNames(list.Locations))
 		return allErrs
 	}
 	same("metric", spec.Metric, list.Metric)
@@ -143,6 +151,16 @@ func validateBasedOnSpec(spec, list *billingv1alpha1.ServicePricingSpec, fldPath
 		}
 	}
 	return allErrs
+}
+
+// locationNames lists the places a fee is sold at, in name order.
+func locationNames(locations []billingv1alpha1.PricingLocation) string {
+	names := make([]string, 0, len(locations))
+	for _, l := range locations {
+		names = append(names, l.Name)
+	}
+	slices.Sort(names)
+	return strings.Join(names, ", ")
 }
 
 // ValidateServicePricingUpdate validates a ServicePricing on update. The
@@ -283,6 +301,10 @@ func validateServicePricingSpec(spec *billingv1alpha1.ServicePricingSpec, fldPat
 			allErrs = append(allErrs, field.Required(fldPath.Child("rates"), "rates is required when chargeType is Usage"))
 		}
 		allErrs = append(allErrs, validatePricingRates(spec.Rates, fldPath.Child("rates"))...)
+		if len(spec.Locations) > 0 {
+			allErrs = append(allErrs, field.Forbidden(fldPath.Child("locations"),
+				"only a OneTime or Recurring fee lists where it's sold; usage is priced by its meter's dimensions"))
+		}
 	case billingv1alpha1.ChargeTypeOneTime:
 		if spec.Amount == "" {
 			allErrs = append(allErrs, field.Required(fldPath.Child("amount"), "amount is required when chargeType is OneTime"))
