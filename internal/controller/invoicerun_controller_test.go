@@ -179,12 +179,16 @@ func getEntitlement(t *testing.T, cl client.Client) *billingv1alpha1.BillingEnti
 func TestInvoiceRunSwitchesTheAccount(t *testing.T) {
 	cl := runWorld(t, 0)
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
-	if be := getEntitlement(t, cl); be.Spec.InvoiceDay != 15 {
-		t.Fatalf("invoiceDay = %d, want 15, the day OpenMeter bills the account on", be.Spec.InvoiceDay)
+	if be := getEntitlement(t, cl); be.Spec.InvoiceDay != 0 {
+		t.Fatalf("invoiceDay = %d before openmeter-provider has said whether OpenMeter bills the account", be.Spec.InvoiceDay)
 	}
-	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:01Z")
 	if c := apimeta.FindStatusCondition(getEntitlement(t, cl).Status.Conditions, billingv1alpha1.BillingEntitlementConditionInvoiceRun); c == nil || c.Reason != "OpenMeterNotSynced" {
 		t.Fatalf("InvoiceRun condition = %+v, want OpenMeterNotSynced until openmeter-provider reports", c)
+	}
+	openMeterReports(t, cl, openMeterReasonSynced)
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:01Z")
+	if be := getEntitlement(t, cl); be.Spec.InvoiceDay != 15 {
+		t.Fatalf("invoiceDay = %d, want 15, the day OpenMeter bills the account on", be.Spec.InvoiceDay)
 	}
 	openMeterReports(t, cl, openMeterReasonSynced)
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:02Z")
@@ -471,6 +475,7 @@ func TestInvoiceRunSwitchesAfterAContractStopped(t *testing.T) {
 	if err := cl.Update(context.Background(), be); err != nil {
 		t.Fatal(err)
 	}
+	openMeterReports(t, cl, openMeterReasonSynced)
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
 	openMeterReports(t, cl, openMeterReasonSynced)
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:01Z")
