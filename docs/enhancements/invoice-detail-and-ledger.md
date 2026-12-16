@@ -59,7 +59,7 @@ Payments exist as Events. `InvoicePaymentSucceeded` has an amount,
 `InvoicePartiallyPaid` has running totals, and `InvoicePaymentFailed` has a
 decline reason. None says how the customer paid.
 
-Tax codes are on `ServicePricing.spec.tax` and `Charge.spec.tax`. A
+Tax codes are on `ServicePricing.spec.tax` and on the lines staff add. A
 contract's fees on `BillingAccount.status.contract.fees` don't carry them.
 
 `BillingAccountBalance` gives one number for what's owed now. There's no
@@ -114,9 +114,8 @@ becomes read the same, plus:
 | Field | Meaning |
 |---|---|
 | `key` | Identifies the line within the invoice. |
-| `source.type` | `Usage`, `Fee` or `Charge`: what the line bills. |
+| `source.type` | `Usage`, `Fee` or `Staff` (a line staff added): what the line bills. |
 | `source.servicePricingRef` | The pricing the line was billed at. |
-| `source.chargeRef` | The `Charge` behind a `Charge` line. |
 | `taxCode` | The tax engine's code the line was taxed under. |
 
 The SKU isn't on the line. Staff tools read it from the pricing, and it
@@ -339,7 +338,10 @@ customer already sees it on the credit note.
 The provider leaves out the balance moves an invoice or credit note
 already counts: credit applied to an invoice (its `amountDue` is already
 lower), an invoice too small to charge carried to the next one, and a
-credit note credited to the balance. `status.customerBalance` is the
+credit note credited to the balance. It also leaves out
+[account credit](credits/README.md) it puts on the balance for an invoice to
+use: that's the invoice's `Credit` entry, from `creditsApplied`, and would
+otherwise count twice. `status.customerBalance` is the
 balance as it stands now: what the provider will carry onto the next
 invoice.
 
@@ -443,9 +445,9 @@ line sources.
   transactions become changes and which are left out, and that the served
   ledger is `Build` over the account's invoices and balance and no one
   else's.
-- Staging: issue a staff charge to a card account and to an account on
+- Staging: bill a line staff added to a card account and to an account on
   terms, pay one in two parts, void one, refund one with a credit note and
-  one without, give a goodwill credit, open a test-mode dispute and lose
+  one without, give a goodwill credit, use a `CreditGrant`, open a test-mode dispute and lose
   it, and compare the ledger with the Stripe dashboard.
 
 ## Out of scope
@@ -454,8 +456,9 @@ line sources.
   1,000. A statement for a past month needs a query with a start and end
   (or paging); that changes how the ledger is read, so it's a decision of
   its own.
-- The credit ledger (grants, use, expiry). It waits for credits to be
-  served.
+- The history of a credit: when it was granted, and when it expired. Each
+  `CreditGrant` says what's used and what remains, and the ledger shows what
+  each invoice used.
 - A readable name for a tax code. The portals show the code.
 
 ## Open questions

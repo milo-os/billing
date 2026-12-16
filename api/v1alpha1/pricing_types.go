@@ -389,3 +389,34 @@ type OfferReference struct {
 	// +kubebuilder:validation:MaxLength=253
 	Name string `json:"name"`
 }
+
+const (
+	// ChargePurposeLabel, set to ChargePurposeCustomCharge on a
+	// ServicePricing, marks the pricing whose product custom invoice lines
+	// use: ones staff type rather than pick from the price list. The staff
+	// portal hides it from its pickers.
+	ChargePurposeLabel = "billing.miloapis.com/purpose"
+	// ChargePurposeCustomCharge is ChargePurposeLabel's value for the
+	// custom line pricing.
+	ChargePurposeCustomCharge = "custom-charge"
+)
+
+// ServicePeriod is the dates something billed once is for, as UTC days. Both ends are
+// included, so a single day has start equal to end.
+//
+// +kubebuilder:validation:XValidation:rule="self.end >= self.start",message="the service period can't end before it starts"
+type ServicePeriod struct {
+	// Start is the first day, as YYYY-MM-DD.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=10
+	// +kubebuilder:validation:Pattern=`^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$`
+	Start string `json:"start"`
+
+	// End is the last day, as YYYY-MM-DD.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=10
+	// +kubebuilder:validation:Pattern=`^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$`
+	End string `json:"end"`
+}

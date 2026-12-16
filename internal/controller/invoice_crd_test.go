@@ -72,6 +72,16 @@ var _ = Describe("Invoice CRD", func() {
 		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
 	})
 
+	It("keeps the credits it may use", func() {
+		inv := invoice("credited", rack)
+		inv.Spec.Credits = []billingv1alpha1.InvoiceCredit{{Grant: "welcome", Amount: "50.00"}}
+		Expect(k8sClient.Create(ctx, inv)).To(Succeed())
+		inv.Spec.Credits[0].Amount = "500.00"
+		err := k8sClient.Update(ctx, inv)
+		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+		Expect(err.Error()).To(ContainSubstring("credits are immutable"))
+	})
+
 	It("can't be given lines later", func() {
 		inv := invoice("provider")
 		Expect(k8sClient.Create(ctx, inv)).To(Succeed())

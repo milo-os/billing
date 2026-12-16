@@ -92,10 +92,59 @@ spec:
                 x-kubernetes-validations:
                 - message: billingAccountRef is immutable
                   rule: self == oldSelf
+              credits:
+                description: |-
+                  Credits, on an invoice billing built, are the account's credits it may
+                  use, in the order to use them, each with what was left of it when the
+                  invoice was sent. Only the invoicing provider knows the tax, so it
+                  works out what the invoice uses, with billing's pkg/credits, takes it
+                  off what's due, and reports it in status.credits and
+                  status.creditsApplied. Immutable once set.
+                items:
+                  description: InvoiceCredit is a credit an invoice may use.
+                  properties:
+                    amount:
+                      description: Amount is the most the invoice may use of it, as
+                        a decimal string.
+                      maxLength: 32
+                      pattern: ^[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    grant:
+                      description: Grant is the CreditGrant's name, in the invoice's
+                        namespace.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    services:
+                      description: |-
+                        Services limits it to the lines with these service keys. Unset, it
+                        pays for any line.
+                      items:
+                        type: string
+                      maxItems: 50
+                      type: array
+                      x-kubernetes-list-type: atomic
+                  required:
+                  - amount
+                  - grant
+                  type: object
+                maxItems: 50
+                type: array
+                x-kubernetes-list-type: atomic
+              daysUntilDue:
+                description: |-
+                  DaysUntilDue, on an invoice billing built, is how many days the
+                  customer has to pay it, in place of the net days of the account's
+                  payment terms. Immutable once set.
+                format: int32
+                maximum: 365
+                minimum: 1
+                type: integer
               lines:
                 description: |-
                   Lines, on an invoice billing built, are what it bills: the lines of
-                  the InvoiceDraft it was sent from, without their staff notes. The
+                  the InvoiceDraft it was sent from, without their staff notes or who
+                  added them. The
                   invoicing provider writes them to its system and reports back in
                   status. An invoice a provider made from its own system has none.
                   Immutable once set. At most 250, the most a Stripe invoice takes.
@@ -103,9 +152,22 @@ spec:
                   description: |-
                     InvoiceLine is one line of an invoice. Amounts are decimal strings in
                     the account's currency, rounded to the cent; negative for a credit.
+
+                    On a Staff line, staff give a quantity, and either a servicePricing from
+                    the price list or a description and unitAmount of their own. Billing
+                    fills in what they leave out from the price list when the line is added
+                    or changed, and always works out amount and discount, and sets sku and
+                    addedBy, itself.
                   properties:
+                    addedBy:
+                      description: |-
+                        AddedBy is who added a Staff line, or last changed it. Billing sets
+                        it from the request. Like the note, it stays on the draft.
+                      type: string
                     amount:
-                      description: Amount is the line's amount before its discount.
+                      description: |-
+                        Amount is the line's amount before its discount. On a Staff line it's
+                        quantity × unitAmount, which billing works out.
                       maxLength: 32
                       pattern: ^-?[0-9]+(\.[0-9]{1,2})?$
                       type: string
@@ -115,9 +177,18 @@ spec:
                       minLength: 1
                       type: string
                     discount:
-                      description: Discount is what comes off Amount. Unset is none.
+                      description: |-
+                        Discount is what comes off Amount. Unset is none. On a Staff line
+                        it's worked out from discountPercent.
                       maxLength: 32
                       pattern: ^-?[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    discountPercent:
+                      description: |-
+                        DiscountPercent, on a Staff line, is a percentage off it, more than 0
+                        and up to 100, with up to two decimal places (e.g. "10"). Billing
+                        works out discount from it, which must come to whole cents.
+                      pattern: ^(100(\.0{1,2})?|[1-9]?[0-9](\.[0-9]{1,2})?)$
                       type: string
                     note:
                       description: |-
@@ -128,7 +199,9 @@ spec:
                     period:
                       description: |-
                         Period is what the line bills for: a service's period, or a usage
-                        period. Every billing line has one.
+                        period. Every billing line has one. On a Staff line it's the service
+                        period, in whole UTC days, and defaults to the account's current
+                        billing period.
                       properties:
                         end:
                           description: End is when the next period starts.
@@ -167,7 +240,8 @@ spec:
                     servicePricing:
                       description: |-
                         ServicePricing is the name of the ServicePricing the line is priced
-                        from, when it is.
+                        from, when it is. On a Staff line, a OneTime or Recurring one from the
+                        price list; without it the line is a custom item.
                       maxLength: 253
                       type: string
                     sku:
@@ -185,7 +259,10 @@ spec:
                       - Staff
                       type: string
                     taxCode:
-                      description: TaxCode is the line's tax code.
+                      description: |-
+                        TaxCode is the line's tax code. On a Staff line it defaults to the
+                        servicePricing's, and NontaxableTaxCode, for a line that's never
+                        taxed, needs a note saying why unless the servicePricing has it.
                       maxLength: 64
                       type: string
                     unit:
@@ -193,8 +270,9 @@ spec:
                       maxLength: 64
                       type: string
                     unitAmount:
-                      description: UnitAmount is the price of one unit, when the line
-                        has one.
+                      description: |-
+                        UnitAmount is the price of one unit, when the line has one. On a
+                        Staff line it defaults to the servicePricing's amount.
                       maxLength: 32
                       pattern: ^-?[0-9]+(\.[0-9]+)?$
                       type: string
@@ -209,6 +287,8 @@ spec:
                 x-kubernetes-validations:
                 - message: an invoice's lines have no staff notes
                   rule: self.all(l, !has(l.note))
+                - message: an invoice's lines don't say which staff added them
+                  rule: self.all(l, !has(l.addedBy))
               period:
                 description: Period is the billing period this invoice covers. Immutable
                   once set.
@@ -235,6 +315,12 @@ spec:
             - period
             type: object
             x-kubernetes-validations:
+            - message: daysUntilDue is immutable
+              rule: has(self.daysUntilDue) == has(oldSelf.daysUntilDue) && (!has(self.daysUntilDue)
+                || self.daysUntilDue == oldSelf.daysUntilDue)
+            - message: credits are immutable
+              rule: has(self.credits) == has(oldSelf.credits) && (!has(self.credits)
+                || self.credits == oldSelf.credits)
             - message: lines are immutable
               rule: has(self.lines) == has(oldSelf.lines) && (!has(self.lines) ||
                 self.lines == oldSelf.lines)
@@ -391,10 +477,43 @@ spec:
                 x-kubernetes-list-map-keys:
                 - id
                 x-kubernetes-list-type: map
+              credits:
+                description: |-
+                  Credits are what the invoice used of each credit in spec.credits. They
+                  add up to creditsApplied.
+                items:
+                  description: AppliedCredit is what an invoice used of a credit.
+                  properties:
+                    amount:
+                      description: Amount is how much of it paid for the invoice,
+                        as a decimal string.
+                      pattern: ^[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    grant:
+                      description: Grant is the CreditGrant's name.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                  required:
+                  - amount
+                  - grant
+                  type: object
+                maxItems: 50
+                type: array
+                x-kubernetes-list-map-keys:
+                - grant
+                x-kubernetes-list-type: map
               creditsApplied:
                 description: |-
                   CreditsApplied is the total amount of credits applied to this invoice,
-                  expressed as a decimal string (e.g. "50.00").
+                  expressed as a decimal string (e.g. "50.00"). Credit comes off after
+                  tax: total is before it, and amountDue after.
+
+                  On an invoice with spec.credits, the provider sets it once it has
+                  settled what the invoice uses: "0.00" for one that uses none, that will
+                  never be issued, or that was voided, which gives its credit back.
+                  Until then billing sends the account no other invoice, since that one
+                  may use the same credit.
                 pattern: ^[0-9]+(\.[0-9]+)?$
                 type: string
               currencyCode:
@@ -550,23 +669,10 @@ spec:
                         Source is what the line bills. Unset when the provider can't say,
                         such as on an invoice it didn't write.
                       properties:
-                        chargeRef:
-                          description: |-
-                            ChargeRef names the Charge behind a Charge line, in the invoice's
-                            namespace.
-                          properties:
-                            name:
-                              description: Name of the Charge.
-                              maxLength: 253
-                              minLength: 1
-                              type: string
-                          required:
-                          - name
-                          type: object
                         servicePricingRef:
                           description: |-
                             ServicePricingRef names the pricing the line was billed at. Unset for
-                            a custom charge, which has no pricing of its own.
+                            a custom item staff added, which has no pricing of its own.
                           properties:
                             name:
                               description: Name of the ServicePricing.
@@ -581,18 +687,15 @@ spec:
                           - name
                           type: object
                         type:
-                          description: Type is Usage, Fee or Charge.
+                          description: Type is Usage, Fee or Staff.
                           enum:
                           - Usage
                           - Fee
-                          - Charge
+                          - Staff
                           type: string
                       required:
                       - type
                       type: object
-                      x-kubernetes-validations:
-                      - message: chargeRef can only be set on a Charge line
-                        rule: '!has(self.chargeRef) || self.type == ''Charge'''
                     tax:
                       description: |-
                         Tax is the tax on the charge, as a decimal string. Unset when the
@@ -602,7 +705,7 @@ spec:
                     taxCode:
                       description: |-
                         TaxCode is the tax engine's code the line was taxed under: its
-                        pricing's, the charge's own, or the billing profile's default.
+                        pricing's, the line's own, or the billing profile's default.
                       maxLength: 64
                       type: string
                     unitAmount:

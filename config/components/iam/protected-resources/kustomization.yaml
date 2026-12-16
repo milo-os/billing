@@ -26,7 +26,5 @@ resources:
   - billingaccountbalance.yaml
   - billingaccountledger.yaml
   - creditgrant.yaml
-  - charge.yaml
-  - chargedraft.yaml
   - invoicedraft.yaml
 

@@ -19,12 +19,24 @@ type InvoiceSpecApplyConfiguration struct {
 	BillingAccountRef *BillingAccountRefApplyConfiguration `json:"billingAccountRef,omitempty"`
 	// Period is the billing period this invoice covers. Immutable once set.
 	Period *InvoicePeriodApplyConfiguration `json:"period,omitempty"`
+	// DaysUntilDue, on an invoice billing built, is how many days the
+	// customer has to pay it, in place of the net days of the account's
+	// payment terms. Immutable once set.
+	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
 	// Lines, on an invoice billing built, are what it bills: the lines of
-	// the InvoiceDraft it was sent from, without their staff notes. The
+	// the InvoiceDraft it was sent from, without their staff notes or who
+	// added them. The
 	// invoicing provider writes them to its system and reports back in
 	// status. An invoice a provider made from its own system has none.
 	// Immutable once set. At most 250, the most a Stripe invoice takes.
 	Lines []InvoiceLineApplyConfiguration `json:"lines,omitempty"`
+	// Credits, on an invoice billing built, are the account's credits it may
+	// use, in the order to use them, each with what was left of it when the
+	// invoice was sent. Only the invoicing provider knows the tax, so it
+	// works out what the invoice uses, with billing's pkg/credits, takes it
+	// off what's due, and reports it in status.credits and
+	// status.creditsApplied. Immutable once set.
+	Credits []InvoiceCreditApplyConfiguration `json:"credits,omitempty"`
 }
 
 // InvoiceSpecApplyConfiguration constructs a declarative configuration of the InvoiceSpec type for use with
@@ -49,6 +61,14 @@ func (b *InvoiceSpecApplyConfiguration) WithPeriod(value *InvoicePeriodApplyConf
 	return b
 }
 
+// WithDaysUntilDue sets the DaysUntilDue field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the DaysUntilDue field is set to the value of the last call.
+func (b *InvoiceSpecApplyConfiguration) WithDaysUntilDue(value int32) *InvoiceSpecApplyConfiguration {
+	b.DaysUntilDue = &value
+	return b
+}
+
 // WithLines adds the given value to the Lines field in the declarative configuration
 // and returns the receiver, so that objects can be build by chaining "With" function invocations.
 // If called multiple times, values provided by each call will be appended to the Lines field.
@@ -58,6 +78,19 @@ func (b *InvoiceSpecApplyConfiguration) WithLines(values ...*InvoiceLineApplyCon
 			panic("nil value passed to WithLines")
 		}
 		b.Lines = append(b.Lines, *values[i])
+	}
+	return b
+}
+
+// WithCredits adds the given value to the Credits field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Credits field.
+func (b *InvoiceSpecApplyConfiguration) WithCredits(values ...*InvoiceCreditApplyConfiguration) *InvoiceSpecApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithCredits")
+		}
+		b.Credits = append(b.Credits, *values[i])
 	}
 	return b
 }

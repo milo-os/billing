@@ -15,11 +15,13 @@ import (
 //
 // Invoice is the Schema for the invoices API.
 //
-// Invoice is the provider-written, vendor-agnostic record of a billing
-// account's invoice for a period. Names are deterministic
-// (`<billing-account>-<year>-<month>`) so creation is idempotent.
-// Vendor identifiers live as provider-prefixed annotations, not typed
-// fields.
+// Invoice is the vendor-agnostic record of a billing account's invoice
+// for a period. A provider writes the ones it made from its own system,
+// named `<billing-account>-<year>-<month>`. Billing writes the ones it
+// built, with their lines, when it sends an InvoiceDraft, under the
+// draft's name. Either way the name is deterministic, so creation is
+// idempotent. Vendor identifiers live as provider-prefixed annotations,
+// not typed fields, and the invoicing provider writes status.
 type InvoiceApplyConfiguration struct {
 	v1.TypeMetaApplyConfiguration    `json:",inline"`
 	*v1.ObjectMetaApplyConfiguration `json:"metadata,omitempty"`

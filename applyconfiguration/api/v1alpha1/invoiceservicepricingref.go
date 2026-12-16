@@ -4,27 +4,30 @@
 
 package v1alpha1
 
-// ChargeServicePricingRefApplyConfiguration represents a declarative configuration of the ChargeServicePricingRef type for use
+// InvoiceServicePricingRefApplyConfiguration represents a declarative configuration of the InvoiceServicePricingRef type for use
 // with apply.
 //
-// ChargeServicePricingRef names the ServicePricing a charge is for.
-type ChargeServicePricingRefApplyConfiguration struct {
+// InvoiceServicePricingRef names the ServicePricing an invoice line was
+// billed at.
+type InvoiceServicePricingRefApplyConfiguration struct {
 	// Name of the ServicePricing.
+	//
 	Name *string `json:"name,omitempty"`
 	// Namespace of the ServicePricing.
+	//
 	Namespace *string `json:"namespace,omitempty"`
 }
 
-// ChargeServicePricingRefApplyConfiguration constructs a declarative configuration of the ChargeServicePricingRef type for use with
+// InvoiceServicePricingRefApplyConfiguration constructs a declarative configuration of the InvoiceServicePricingRef type for use with
 // apply.
-func ChargeServicePricingRef() *ChargeServicePricingRefApplyConfiguration {
-	return &ChargeServicePricingRefApplyConfiguration{}
+func InvoiceServicePricingRef() *InvoiceServicePricingRefApplyConfiguration {
+	return &InvoiceServicePricingRefApplyConfiguration{}
 }
 
 // WithName sets the Name field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the Name field is set to the value of the last call.
-func (b *ChargeServicePricingRefApplyConfiguration) WithName(value string) *ChargeServicePricingRefApplyConfiguration {
+func (b *InvoiceServicePricingRefApplyConfiguration) WithName(value string) *InvoiceServicePricingRefApplyConfiguration {
 	b.Name = &value
 	return b
 }
@@ -32,7 +35,7 @@ func (b *ChargeServicePricingRefApplyConfiguration) WithName(value string) *Char
 // WithNamespace sets the Namespace field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the Namespace field is set to the value of the last call.
-func (b *ChargeServicePricingRefApplyConfiguration) WithNamespace(value string) *ChargeServicePricingRefApplyConfiguration {
+func (b *InvoiceServicePricingRefApplyConfiguration) WithNamespace(value string) *InvoiceServicePricingRefApplyConfiguration {
 	b.Namespace = &value
 	return b
 }

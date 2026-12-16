@@ -39,6 +39,8 @@ const InvoiceConditionReady = "Ready"
 // own system, or by billing, when it sends an InvoiceDraft. Never by a
 // consumer or the portal. Spec fields are immutable once set.
 //
+// +kubebuilder:validation:XValidation:rule="has(self.daysUntilDue) == has(oldSelf.daysUntilDue) && (!has(self.daysUntilDue) || self.daysUntilDue == oldSelf.daysUntilDue)",message="daysUntilDue is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.credits) == has(oldSelf.credits) && (!has(self.credits) || self.credits == oldSelf.credits)",message="credits are immutable"
 // +kubebuilder:validation:XValidation:rule="has(self.lines) == has(oldSelf.lines) && (!has(self.lines) || self.lines == oldSelf.lines)",message="lines are immutable"
 type InvoiceSpec struct {
 	// BillingAccountRef references the BillingAccount this invoice
@@ -55,8 +57,18 @@ type InvoiceSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="period is immutable"
 	Period InvoicePeriod `json:"period"`
 
+	// DaysUntilDue, on an invoice billing built, is how many days the
+	// customer has to pay it, in place of the net days of the account's
+	// payment terms. Immutable once set.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=365
+	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
+
 	// Lines, on an invoice billing built, are what it bills: the lines of
-	// the InvoiceDraft it was sent from, without their staff notes. The
+	// the InvoiceDraft it was sent from, without their staff notes or who
+	// added them. The
 	// invoicing provider writes them to its system and reports back in
 	// status. An invoice a provider made from its own system has none.
 	// Immutable once set. At most 250, the most a Stripe invoice takes.
@@ -64,8 +76,62 @@ type InvoiceSpec struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxItems=250
 	// +kubebuilder:validation:XValidation:rule="self.all(l, !has(l.note))",message="an invoice's lines have no staff notes"
+	// +kubebuilder:validation:XValidation:rule="self.all(l, !has(l.addedBy))",message="an invoice's lines don't say which staff added them"
 	// +listType=atomic
 	Lines []InvoiceLine `json:"lines,omitempty"`
+
+	// Credits, on an invoice billing built, are the account's credits it may
+	// use, in the order to use them, each with what was left of it when the
+	// invoice was sent. Only the invoicing provider knows the tax, so it
+	// works out what the invoice uses, with billing's pkg/credits, takes it
+	// off what's due, and reports it in status.credits and
+	// status.creditsApplied. Immutable once set.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=50
+	// +listType=atomic
+	Credits []InvoiceCredit `json:"credits,omitempty"`
+}
+
+// InvoiceCredit is a credit an invoice may use.
+type InvoiceCredit struct {
+	// Grant is the CreditGrant's name, in the invoice's namespace.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Grant string `json:"grant"`
+
+	// Amount is the most the invoice may use of it, as a decimal string.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]{1,2})?$`
+	// +kubebuilder:validation:MaxLength=32
+	Amount string `json:"amount"`
+
+	// Services limits it to the lines with these service keys. Unset, it
+	// pays for any line.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=50
+	// +listType=atomic
+	Services []string `json:"services,omitempty"`
+}
+
+// AppliedCredit is what an invoice used of a credit.
+type AppliedCredit struct {
+	// Grant is the CreditGrant's name.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Grant string `json:"grant"`
+
+	// Amount is how much of it paid for the invoice, as a decimal string.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]{1,2})?$`
+	Amount string `json:"amount"`
 }
 
 // InvoicePeriod is the closed billing window covered by an Invoice.
@@ -120,11 +186,27 @@ type InvoiceStatus struct {
 	AmountDue string `json:"amountDue,omitempty"`
 
 	// CreditsApplied is the total amount of credits applied to this invoice,
-	// expressed as a decimal string (e.g. "50.00").
+	// expressed as a decimal string (e.g. "50.00"). Credit comes off after
+	// tax: total is before it, and amountDue after.
+	//
+	// On an invoice with spec.credits, the provider sets it once it has
+	// settled what the invoice uses: "0.00" for one that uses none, that will
+	// never be issued, or that was voided, which gives its credit back.
+	// Until then billing sends the account no other invoice, since that one
+	// may use the same credit.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Pattern=`^[0-9]+(\.[0-9]+)?$`
 	CreditsApplied string `json:"creditsApplied,omitempty"`
+
+	// Credits are what the invoice used of each credit in spec.credits. They
+	// add up to creditsApplied.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=50
+	// +listType=map
+	// +listMapKey=grant
+	Credits []AppliedCredit `json:"credits,omitempty"`
 
 	// DueDate is when payment is due.
 	//
@@ -292,7 +374,7 @@ const (
 
 // InvoiceStatusLineSourceType is what an invoice line bills.
 //
-// +kubebuilder:validation:Enum=Usage;Fee;Charge
+// +kubebuilder:validation:Enum=Usage;Fee;Staff
 type InvoiceStatusLineSourceType string
 
 const (
@@ -301,8 +383,8 @@ const (
 	// InvoiceStatusLineSourceFee is a fixed fee from the account's Offer or
 	// contract: one-time or recurring.
 	InvoiceStatusLineSourceFee InvoiceStatusLineSourceType = "Fee"
-	// InvoiceStatusLineSourceCharge is a Charge that staff added.
-	InvoiceStatusLineSourceCharge InvoiceStatusLineSourceType = "Charge"
+	// InvoiceStatusLineSourceStaff is a line that staff added.
+	InvoiceStatusLineSourceStaff InvoiceStatusLineSourceType = "Staff"
 )
 
 // InvoiceStatusLine is one line of an issued invoice, as the provider
@@ -326,7 +408,7 @@ type InvoiceStatusLine struct {
 	Source *InvoiceStatusLineSource `json:"source,omitempty"`
 
 	// TaxCode is the tax engine's code the line was taxed under: its
-	// pricing's, the charge's own, or the billing profile's default.
+	// pricing's, the line's own, or the billing profile's default.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxLength=64
@@ -334,35 +416,34 @@ type InvoiceStatusLine struct {
 }
 
 // InvoiceStatusLineSource is what an invoice line bills.
-//
-// +kubebuilder:validation:XValidation:rule="!has(self.chargeRef) || self.type == 'Charge'",message="chargeRef can only be set on a Charge line"
 type InvoiceStatusLineSource struct {
-	// Type is Usage, Fee or Charge.
+	// Type is Usage, Fee or Staff.
 	//
 	// +kubebuilder:validation:Required
 	Type InvoiceStatusLineSourceType `json:"type"`
 
 	// ServicePricingRef names the pricing the line was billed at. Unset for
-	// a custom charge, which has no pricing of its own.
+	// a custom item staff added, which has no pricing of its own.
 	//
 	// +kubebuilder:validation:Optional
-	ServicePricingRef *ChargeServicePricingRef `json:"servicePricingRef,omitempty"`
-
-	// ChargeRef names the Charge behind a Charge line, in the invoice's
-	// namespace.
-	//
-	// +kubebuilder:validation:Optional
-	ChargeRef *InvoiceChargeRef `json:"chargeRef,omitempty"`
+	ServicePricingRef *InvoiceServicePricingRef `json:"servicePricingRef,omitempty"`
 }
 
-// InvoiceChargeRef names a Charge in the invoice's namespace.
-type InvoiceChargeRef struct {
-	// Name of the Charge.
+// InvoiceServicePricingRef names the ServicePricing an invoice line was
+// billed at.
+type InvoiceServicePricingRef struct {
+	// Name of the ServicePricing.
 	//
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
 	Name string `json:"name"`
+
+	// Namespace of the ServicePricing.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:default=milo-system
+	Namespace string `json:"namespace,omitempty"`
 }
 
 // InvoiceTaxReason is why an invoice's tax entry has the amount it has.

@@ -7,7 +7,7 @@ package v1alpha1
 // ServicePeriodApplyConfiguration represents a declarative configuration of the ServicePeriod type for use
 // with apply.
 //
-// ServicePeriod is the dates a charge is for, as UTC days. Both ends are
+// ServicePeriod is the dates something billed once is for, as UTC days. Both ends are
 // included, so a single day has start equal to end.
 type ServicePeriodApplyConfiguration struct {
 	// Start is the first day, as YYYY-MM-DD.

@@ -24,6 +24,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.ApplicantOrganizationApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ApplicationInvoiceDetails"):
 		return &apiv1alpha1.ApplicationInvoiceDetailsApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("AppliedCredit"):
+		return &apiv1alpha1.AppliedCreditApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BilledPeriod"):
 		return &apiv1alpha1.BilledPeriodApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccount"):
@@ -90,26 +92,6 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.CardBillingAddressApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("CatalogStatus"):
 		return &apiv1alpha1.CatalogStatusApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("Charge"):
-		return &apiv1alpha1.ChargeApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("ChargeDraft"):
-		return &apiv1alpha1.ChargeDraftApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("ChargeDraftLine"):
-		return &apiv1alpha1.ChargeDraftLineApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("ChargeDraftReference"):
-		return &apiv1alpha1.ChargeDraftReferenceApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("ChargeDraftSpec"):
-		return &apiv1alpha1.ChargeDraftSpecApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("ChargeInvoiceGroup"):
-		return &apiv1alpha1.ChargeInvoiceGroupApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("ChargeInvoiceRef"):
-		return &apiv1alpha1.ChargeInvoiceRefApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("ChargeServicePricingRef"):
-		return &apiv1alpha1.ChargeServicePricingRefApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("ChargeSpec"):
-		return &apiv1alpha1.ChargeSpecApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("ChargeStatus"):
-		return &apiv1alpha1.ChargeStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ContractTerm"):
 		return &apiv1alpha1.ContractTermApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("CreditGrant"):
@@ -128,8 +110,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.InvoiceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceArrangementTerms"):
 		return &apiv1alpha1.InvoiceArrangementTermsApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceChargeRef"):
-		return &apiv1alpha1.InvoiceChargeRefApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceCredit"):
+		return &apiv1alpha1.InvoiceCreditApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceCreditNote"):
 		return &apiv1alpha1.InvoiceCreditNoteApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDispute"):
@@ -138,6 +120,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.InvoiceDraftApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraftHold"):
 		return &apiv1alpha1.InvoiceDraftHoldApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraftPreview"):
+		return &apiv1alpha1.InvoiceDraftPreviewApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraftSpec"):
 		return &apiv1alpha1.InvoiceDraftSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraftStatus"):
@@ -168,6 +152,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.InvoiceRequestSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRequestStatus"):
 		return &apiv1alpha1.InvoiceRequestStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceServicePricingRef"):
+		return &apiv1alpha1.InvoiceServicePricingRefApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceSpec"):
 		return &apiv1alpha1.InvoiceSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceStatus"):

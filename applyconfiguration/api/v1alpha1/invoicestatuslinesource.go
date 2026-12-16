@@ -13,14 +13,13 @@ import (
 //
 // InvoiceStatusLineSource is what an invoice line bills.
 type InvoiceStatusLineSourceApplyConfiguration struct {
-	// Type is Usage, Fee or Charge.
+	// Type is Usage, Fee or Staff.
+	//
 	Type *apiv1alpha1.InvoiceStatusLineSourceType `json:"type,omitempty"`
 	// ServicePricingRef names the pricing the line was billed at. Unset for
-	// a custom charge, which has no pricing of its own.
-	ServicePricingRef *ChargeServicePricingRefApplyConfiguration `json:"servicePricingRef,omitempty"`
-	// ChargeRef names the Charge behind a Charge line, in the invoice's
-	// namespace.
-	ChargeRef *InvoiceChargeRefApplyConfiguration `json:"chargeRef,omitempty"`
+	// a custom item staff added, which has no pricing of its own.
+	//
+	ServicePricingRef *InvoiceServicePricingRefApplyConfiguration `json:"servicePricingRef,omitempty"`
 }
 
 // InvoiceStatusLineSourceApplyConfiguration constructs a declarative configuration of the InvoiceStatusLineSource type for use with
@@ -40,15 +39,7 @@ func (b *InvoiceStatusLineSourceApplyConfiguration) WithType(value apiv1alpha1.I
 // WithServicePricingRef sets the ServicePricingRef field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the ServicePricingRef field is set to the value of the last call.
-func (b *InvoiceStatusLineSourceApplyConfiguration) WithServicePricingRef(value *ChargeServicePricingRefApplyConfiguration) *InvoiceStatusLineSourceApplyConfiguration {
+func (b *InvoiceStatusLineSourceApplyConfiguration) WithServicePricingRef(value *InvoiceServicePricingRefApplyConfiguration) *InvoiceStatusLineSourceApplyConfiguration {
 	b.ServicePricingRef = value
-	return b
-}
-
-// WithChargeRef sets the ChargeRef field in the declarative configuration to the given value
-// and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the ChargeRef field is set to the value of the last call.
-func (b *InvoiceStatusLineSourceApplyConfiguration) WithChargeRef(value *InvoiceChargeRefApplyConfiguration) *InvoiceStatusLineSourceApplyConfiguration {
-	b.ChargeRef = value
 	return b
 }

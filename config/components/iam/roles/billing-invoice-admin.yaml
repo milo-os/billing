@@ -1,9 +1,6 @@
 # Bound to staff only. Customers are never granted invoice drafts, not even
 # read access: a draft is an invoice still being worked on, with notes and
 # hold reasons for staff. Customers see an invoice once it's sent.
-#
-# Charge Admin inherits this role until charges are removed, so staff who
-# manage charges can work on drafts without a new binding.
 apiVersion: iam.miloapis.com/v1alpha1
 kind: Role
 metadata:

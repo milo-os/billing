@@ -38,7 +38,9 @@ type Account struct {
 	// that aren't an invoice's amounts moving to or from it. A provider
 	// leaves out a balance applied to an invoice, an invoice too small to
 	// charge carried to the next one, and a credit note credited to the
-	// balance: the invoice and the credit note already count those.
+	// balance: the invoice and the credit note already count those. It also
+	// leaves out account credit it put on the balance for an invoice to use,
+	// or took back: the invoice's creditsApplied counts that.
 	BalanceChanges []BalanceChange
 }
 

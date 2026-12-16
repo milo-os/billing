@@ -187,17 +187,17 @@ func validateFeeServicePeriods(refs []billingv1alpha1.ServicePricingRef, fldPath
 
 // validateServicePeriodShape checks a period that may be unset: real
 // dates, the end on or after the start, and at most
-// chargePeriodMaxYearsLong years.
+// servicePeriodMaxYearsLong years.
 func validateServicePeriodShape(period *billingv1alpha1.ServicePeriod, fldPath *field.Path) field.ErrorList {
 	if period == nil {
 		return nil
 	}
 	var allErrs field.ErrorList
-	start, err := time.Parse(ChargeDateLayout, period.Start)
+	start, err := time.Parse(serviceDateLayout, period.Start)
 	if err != nil {
 		allErrs = append(allErrs, field.Invalid(fldPath.Child("start"), period.Start, "must be a date, YYYY-MM-DD"))
 	}
-	end, err2 := time.Parse(ChargeDateLayout, period.End)
+	end, err2 := time.Parse(serviceDateLayout, period.End)
 	if err2 != nil {
 		allErrs = append(allErrs, field.Invalid(fldPath.Child("end"), period.End, "must be a date, YYYY-MM-DD"))
 	}
@@ -207,9 +207,9 @@ func validateServicePeriodShape(period *billingv1alpha1.ServicePeriod, fldPath *
 	switch {
 	case end.Before(start):
 		allErrs = append(allErrs, field.Invalid(fldPath.Child("end"), period.End, "the supply date can't end before it starts"))
-	case end.After(start.AddDate(chargePeriodMaxYearsLong, 0, 0)):
+	case end.After(start.AddDate(servicePeriodMaxYearsLong, 0, 0)):
 		allErrs = append(allErrs, field.Invalid(fldPath.Child("end"), period.End,
-			fmt.Sprintf("the supply date can't span more than %d years", chargePeriodMaxYearsLong)))
+			fmt.Sprintf("the supply date can't span more than %d years", servicePeriodMaxYearsLong)))
 	}
 	return allErrs
 }

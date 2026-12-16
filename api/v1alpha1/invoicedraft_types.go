@@ -29,15 +29,20 @@ const (
 	InvoiceDraftPhaseSkipped InvoiceDraftPhase = "Skipped"
 )
 
-// InvoiceDraftSend is when an invoice draft is sent.
+// InvoiceDraftSend is when an invoice draft is sent. Billing's upcoming
+// invoice is OnDate; a separate invoice staff make is Manual while they
+// prepare it, and Now to send it.
 //
-// +kubebuilder:validation:Enum=OnDate;Now
+// +kubebuilder:validation:Enum=OnDate;Manual;Now
 type InvoiceDraftSend string
 
 const (
 	// InvoiceDraftSendOnDate sends it on spec.date, the account's invoice
-	// date.
+	// date: the upcoming invoice, which only billing makes.
 	InvoiceDraftSendOnDate InvoiceDraftSend = "OnDate"
+	// InvoiceDraftSendManual keeps a separate invoice as a draft until
+	// staff change it to Now.
+	InvoiceDraftSendManual InvoiceDraftSend = "Manual"
 	// InvoiceDraftSendNow sends it straight away: a separate invoice staff
 	// make for a credit concern or a very large order.
 	InvoiceDraftSendNow InvoiceDraftSend = "Now"
@@ -62,6 +67,10 @@ const (
 	InvoiceLineSourceStaff InvoiceLineSource = "Staff"
 )
 
+// NontaxableTaxCode is the tax code of a line that's never taxed, wherever
+// the customer is.
+const NontaxableTaxCode = "txcd_00000000"
+
 // InvoiceDraftSpec is an invoice before it's sent.
 //
 // +kubebuilder:validation:XValidation:rule="self.billingAccountRef == oldSelf.billingAccountRef",message="billingAccountRef is immutable"
@@ -74,17 +83,30 @@ type InvoiceDraftSpec struct {
 	BillingAccountRef BillingAccountRef `json:"billingAccountRef"`
 
 	// Date is the invoice's date, at midnight UTC: the account's invoice
-	// date for its upcoming invoice, or the day a separate invoice is made.
+	// date for its upcoming invoice, or the day a separate invoice is made,
+	// which is filled in when it's left out.
 	//
 	// +kubebuilder:validation:Required
 	Date metav1.Time `json:"date"`
 
 	// Send is when the draft is sent: OnDate, the default, on spec.date,
-	// or Now, as soon as it passes its checks.
+	// for the upcoming invoice billing builds; Manual, not until staff
+	// change it to Now, for a separate invoice they're preparing; or Now, as
+	// soon as it passes its checks. Once it's Now it can't be changed back.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default=OnDate
 	Send InvoiceDraftSend `json:"send,omitempty"`
+
+	// DaysUntilDue is how many days the customer has to pay a separate
+	// invoice, in place of the net days of the account's payment terms. Only
+	// for an account on payment terms, whose invoices are sent rather than
+	// charged to its payment method.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=365
+	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
 
 	// Release sends a held draft anyway, once staff have looked at why it
 	// was held. Only staff set it.
@@ -94,8 +116,8 @@ type InvoiceDraftSpec struct {
 
 	// Lines are the invoice's lines. Billing rebuilds the lines it writes
 	// (Service, Usage and Credit) whenever it updates the draft, and never
-	// changes or drops a Staff line. Nothing changes once the draft is
-	// frozen.
+	// changes or drops a Staff line. Staff add, change and remove Staff
+	// lines. Nothing changes once the draft is frozen.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxItems=1000
@@ -105,6 +127,12 @@ type InvoiceDraftSpec struct {
 
 // InvoiceLine is one line of an invoice. Amounts are decimal strings in
 // the account's currency, rounded to the cent; negative for a credit.
+//
+// On a Staff line, staff give a quantity, and either a servicePricing from
+// the price list or a description and unitAmount of their own. Billing
+// fills in what they leave out from the price list when the line is added
+// or changed, and always works out amount and discount, and sets sku and
+// addedBy, itself.
 type InvoiceLine struct {
 	// Source is where the line comes from.
 	//
@@ -134,7 +162,9 @@ type InvoiceLine struct {
 	Rate string `json:"rate,omitempty"`
 
 	// Period is what the line bills for: a service's period, or a usage
-	// period. Every billing line has one.
+	// period. Every billing line has one. On a Staff line it's the service
+	// period, in whole UTC days, and defaults to the account's current
+	// billing period.
 	//
 	// +kubebuilder:validation:Optional
 	Period *BilledPeriod `json:"period,omitempty"`
@@ -146,7 +176,8 @@ type InvoiceLine struct {
 	// +kubebuilder:validation:MaxLength=32
 	Quantity string `json:"quantity,omitempty"`
 
-	// UnitAmount is the price of one unit, when the line has one.
+	// UnitAmount is the price of one unit, when the line has one. On a
+	// Staff line it defaults to the servicePricing's amount.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
@@ -159,14 +190,24 @@ type InvoiceLine struct {
 	// +kubebuilder:validation:MaxLength=64
 	Unit string `json:"unit,omitempty"`
 
-	// Amount is the line's amount before its discount.
+	// Amount is the line's amount before its discount. On a Staff line it's
+	// quantity × unitAmount, which billing works out.
 	//
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]{1,2})?$`
 	// +kubebuilder:validation:MaxLength=32
 	Amount string `json:"amount"`
 
-	// Discount is what comes off Amount. Unset is none.
+	// DiscountPercent, on a Staff line, is a percentage off it, more than 0
+	// and up to 100, with up to two decimal places (e.g. "10"). Billing
+	// works out discount from it, which must come to whole cents.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^(100(\.0{1,2})?|[1-9]?[0-9](\.[0-9]{1,2})?)$`
+	DiscountPercent string `json:"discountPercent,omitempty"`
+
+	// Discount is what comes off Amount. Unset is none. On a Staff line
+	// it's worked out from discountPercent.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]{1,2})?$`
@@ -174,7 +215,8 @@ type InvoiceLine struct {
 	Discount string `json:"discount,omitempty"`
 
 	// ServicePricing is the name of the ServicePricing the line is priced
-	// from, when it is.
+	// from, when it is. On a Staff line, a OneTime or Recurring one from the
+	// price list; without it the line is a custom item.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxLength=253
@@ -187,7 +229,9 @@ type InvoiceLine struct {
 	// +kubebuilder:validation:MaxLength=64
 	SKU string `json:"sku,omitempty"`
 
-	// TaxCode is the line's tax code.
+	// TaxCode is the line's tax code. On a Staff line it defaults to the
+	// servicePricing's, and NontaxableTaxCode, for a line that's never
+	// taxed, needs a note saying why unless the servicePricing has it.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxLength=64
@@ -199,7 +243,27 @@ type InvoiceLine struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxLength=1000
 	Note string `json:"note,omitempty"`
+
+	// AddedBy is who added a Staff line, or last changed it. Billing sets
+	// it from the request. Like the note, it stays on the draft.
+	//
+	// +kubebuilder:validation:Optional
+	AddedBy string `json:"addedBy,omitempty"`
 }
+
+const (
+	// InvoiceDraftConditionSent is set on a draft that's ready to send. It's
+	// False while something has to happen first.
+	InvoiceDraftConditionSent = "Sent"
+
+	// InvoiceDraftReasonSent means the customer's Invoice was created.
+	InvoiceDraftReasonSent = "Sent"
+
+	// InvoiceDraftReasonWaitingForCredit means an earlier invoice of the
+	// account's may still use the credit this one would. It's sent as soon
+	// as the invoicing provider has settled that one.
+	InvoiceDraftReasonWaitingForCredit = "WaitingForCredit"
+)
 
 // InvoiceDraftHold is why a draft was held for staff.
 type InvoiceDraftHold struct {
@@ -212,6 +276,62 @@ type InvoiceDraftHold struct {
 	//
 	// +kubebuilder:validation:Required
 	Message string `json:"message"`
+}
+
+// InvoiceDraftPreview is what the invoicing provider says a separate
+// invoice comes to, with tax. Nothing is created or sent. Amounts are
+// decimal strings in the account's currency.
+type InvoiceDraftPreview struct {
+	// ObservedGeneration is the generation of the draft that was previewed.
+	// When it's older than the draft's, the draft has changed and a new
+	// preview is on its way.
+	//
+	// +kubebuilder:validation:Required
+	ObservedGeneration int64 `json:"observedGeneration"`
+
+	// Message says why the amounts couldn't be worked out. The rest is
+	// unset with it.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=1024
+	Message string `json:"message,omitempty"`
+
+	// Tax is the invoice's tax, from the customer's address, tax IDs and
+	// exemptions and each line's tax code.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	Tax string `json:"tax,omitempty"`
+
+	// LineTaxes is the tax on each of the draft's lines, in their order.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=250
+	// +kubebuilder:validation:items:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	// +listType=atomic
+	LineTaxes []string `json:"lineTaxes,omitempty"`
+
+	// TotalWithTax is the invoice's total: its lines after their
+	// discounts, plus tax.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	TotalWithTax string `json:"totalWithTax,omitempty"`
+
+	// StartingBalance is the account's balance the provider carries onto
+	// the invoice: positive for what the customer already owes, negative
+	// for credit.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	StartingBalance string `json:"startingBalance,omitempty"`
+
+	// AmountDue is what the customer would be asked to pay: TotalWithTax
+	// with StartingBalance applied.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^-?[0-9]+(\.[0-9]+)?$`
+	AmountDue string `json:"amountDue,omitempty"`
 }
 
 // LocalInvoiceReference names an Invoice in the same namespace.
@@ -250,6 +370,13 @@ type InvoiceDraftStatus struct {
 	// +kubebuilder:validation:Optional
 	// +listType=atomic
 	Holds []InvoiceDraftHold `json:"holds,omitempty"`
+
+	// Preview is what a separate invoice would come to with tax, while staff
+	// prepare it (spec.send Manual). The invoicing provider writes it, and
+	// works it out again when the draft changes.
+	//
+	// +kubebuilder:validation:Optional
+	Preview *InvoiceDraftPreview `json:"preview,omitempty"`
 
 	// InvoiceRef is the Invoice billing created when the draft was sent.
 	//

@@ -49,13 +49,14 @@ Tracking issue: [milo-os/billing#207](https://github.com/milo-os/billing/issues/
 
 | Resource | Reasons | Recorded by |
 | --- | --- | --- |
-| `Invoice` | `InvoiceIssued`, `InvoicePaymentSucceeded`, `InvoicePaymentFailed`, `InvoicePaymentActionRequired`, `InvoicePartiallyPaid`, `InvoicePastDue`, `InvoiceVoided`, `InvoiceMarkedUncollectible`, `InvoiceDueDateChanged`, `InvoiceCurrencyMismatch` | the invoicing provider (openmeter-provider) |
+| `Invoice` | `InvoiceIssued`, `InvoicePaymentSucceeded`, `InvoicePaymentFailed`, `InvoicePaymentActionRequired`, `InvoicePartiallyPaid`, `InvoicePastDue`, `InvoiceVoided`, `InvoiceMarkedUncollectible`, `InvoiceDueDateChanged`, `InvoiceCurrencyMismatch` | whichever provider writes the `Invoice`'s status: openmeter-provider for the invoices it projects, and stripe-provider for the ones [billing builds](billing-built-invoices.md), which are always in the account's currency and so never record `InvoiceCurrencyMismatch` |
 | `PaymentMethod` | `PaymentMethodAttached`, `PaymentMethodFailed` | the payment method provider (stripe-provider) |
 | `PaymentMethod` | `PaymentMethodExpiringSoon`, `PaymentMethodExpired` | billing, from the card expiry on status |
 | `BillingAccount` | `InvoicingPastDue`, `InvoicingCurrent` | billing, when `InvoicingReady` flips |
 | `BillingAccount` | `InvoiceSent` | the payment processor's provider (stripe-provider), from Stripe's `invoice.sent` webhook; see [Stripe Invoice Activity](stripe-invoice-activity.md) |
 | `BillingAccount` | `DefaultPaymentMethodChanged` | billing, when it makes an account's only card the default |
 | `BillingArrangement` | `PaymentTermsEnded` | billing, when terms reach `endsAt` on their own |
+| `BillingAccount` | `InvoiceLineAdded`, `InvoiceLineChanged`, `InvoiceLineRemoved` | billing, when someone changes the staff lines of an invoice that hasn't gone out (staff only); see [Billing Builds Its Own Invoices](billing-built-invoices.md#activity) |
 
 People changing the default payment method or ending payment terms are
 recorded from the audit log, as before. The events cover only what happens
@@ -90,6 +91,9 @@ annotations). Its detail goes in annotations with the
 | `card-brand`, `card-last4` | as on `PaymentMethodCardDetails` |
 | `card-expiry` | first instant of the card's expiry month, RFC 3339 UTC |
 | `ends-at` | when payment terms ended, RFC 3339 UTC |
+| `actor` | who made the change, when billing records it for them |
+| `line` | the invoice line's description |
+| `invoice-date` | when an upcoming invoice goes out, RFC 3339 UTC |
 
 The policies render summaries from these annotations, never from the event
 message. The wording, the date format and what a customer sees therefore

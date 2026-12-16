@@ -78,22 +78,46 @@ spec:
               date:
                 description: |-
                   Date is the invoice's date, at midnight UTC: the account's invoice
-                  date for its upcoming invoice, or the day a separate invoice is made.
+                  date for its upcoming invoice, or the day a separate invoice is made,
+                  which is filled in when it's left out.
                 format: date-time
                 type: string
+              daysUntilDue:
+                description: |-
+                  DaysUntilDue is how many days the customer has to pay a separate
+                  invoice, in place of the net days of the account's payment terms. Only
+                  for an account on payment terms, whose invoices are sent rather than
+                  charged to its payment method.
+                format: int32
+                maximum: 365
+                minimum: 1
+                type: integer
               lines:
                 description: |-
                   Lines are the invoice's lines. Billing rebuilds the lines it writes
                   (Service, Usage and Credit) whenever it updates the draft, and never
-                  changes or drops a Staff line. Nothing changes once the draft is
-                  frozen.
+                  changes or drops a Staff line. Staff add, change and remove Staff
+                  lines. Nothing changes once the draft is frozen.
                 items:
                   description: |-
                     InvoiceLine is one line of an invoice. Amounts are decimal strings in
                     the account's currency, rounded to the cent; negative for a credit.
+
+                    On a Staff line, staff give a quantity, and either a servicePricing from
+                    the price list or a description and unitAmount of their own. Billing
+                    fills in what they leave out from the price list when the line is added
+                    or changed, and always works out amount and discount, and sets sku and
+                    addedBy, itself.
                   properties:
+                    addedBy:
+                      description: |-
+                        AddedBy is who added a Staff line, or last changed it. Billing sets
+                        it from the request. Like the note, it stays on the draft.
+                      type: string
                     amount:
-                      description: Amount is the line's amount before its discount.
+                      description: |-
+                        Amount is the line's amount before its discount. On a Staff line it's
+                        quantity × unitAmount, which billing works out.
                       maxLength: 32
                       pattern: ^-?[0-9]+(\.[0-9]{1,2})?$
                       type: string
@@ -103,9 +127,18 @@ spec:
                       minLength: 1
                       type: string
                     discount:
-                      description: Discount is what comes off Amount. Unset is none.
+                      description: |-
+                        Discount is what comes off Amount. Unset is none. On a Staff line
+                        it's worked out from discountPercent.
                       maxLength: 32
                       pattern: ^-?[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    discountPercent:
+                      description: |-
+                        DiscountPercent, on a Staff line, is a percentage off it, more than 0
+                        and up to 100, with up to two decimal places (e.g. "10"). Billing
+                        works out discount from it, which must come to whole cents.
+                      pattern: ^(100(\.0{1,2})?|[1-9]?[0-9](\.[0-9]{1,2})?)$
                       type: string
                     note:
                       description: |-
@@ -116,7 +149,9 @@ spec:
                     period:
                       description: |-
                         Period is what the line bills for: a service's period, or a usage
-                        period. Every billing line has one.
+                        period. Every billing line has one. On a Staff line it's the service
+                        period, in whole UTC days, and defaults to the account's current
+                        billing period.
                       properties:
                         end:
                           description: End is when the next period starts.
@@ -155,7 +190,8 @@ spec:
                     servicePricing:
                       description: |-
                         ServicePricing is the name of the ServicePricing the line is priced
-                        from, when it is.
+                        from, when it is. On a Staff line, a OneTime or Recurring one from the
+                        price list; without it the line is a custom item.
                       maxLength: 253
                       type: string
                     sku:
@@ -173,7 +209,10 @@ spec:
                       - Staff
                       type: string
                     taxCode:
-                      description: TaxCode is the line's tax code.
+                      description: |-
+                        TaxCode is the line's tax code. On a Staff line it defaults to the
+                        servicePricing's, and NontaxableTaxCode, for a line that's never
+                        taxed, needs a note saying why unless the servicePricing has it.
                       maxLength: 64
                       type: string
                     unit:
@@ -181,8 +220,9 @@ spec:
                       maxLength: 64
                       type: string
                     unitAmount:
-                      description: UnitAmount is the price of one unit, when the line
-                        has one.
+                      description: |-
+                        UnitAmount is the price of one unit, when the line has one. On a
+                        Staff line it defaults to the servicePricing's amount.
                       maxLength: 32
                       pattern: ^-?[0-9]+(\.[0-9]+)?$
                       type: string
@@ -203,9 +243,12 @@ spec:
                 default: OnDate
                 description: |-
                   Send is when the draft is sent: OnDate, the default, on spec.date,
-                  or Now, as soon as it passes its checks.
+                  for the upcoming invoice billing builds; Manual, not until staff
+                  change it to Now, for a separate invoice they're preparing; or Now, as
+                  soon as it passes its checks. Once it's Now it can't be changed back.
                 enum:
                 - OnDate
+                - Manual
                 - Now
                 type: string
             required:
@@ -325,6 +368,62 @@ spec:
                 - Sent
                 - Skipped
                 type: string
+              preview:
+                description: |-
+                  Preview is what a separate invoice would come to with tax, while staff
+                  prepare it (spec.send Manual). The invoicing provider writes it, and
+                  works it out again when the draft changes.
+                properties:
+                  amountDue:
+                    description: |-
+                      AmountDue is what the customer would be asked to pay: TotalWithTax
+                      with StartingBalance applied.
+                    pattern: ^-?[0-9]+(\.[0-9]+)?$
+                    type: string
+                  lineTaxes:
+                    description: LineTaxes is the tax on each of the draft's lines,
+                      in their order.
+                    items:
+                      pattern: ^-?[0-9]+(\.[0-9]+)?$
+                      type: string
+                    maxItems: 250
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  message:
+                    description: |-
+                      Message says why the amounts couldn't be worked out. The rest is
+                      unset with it.
+                    maxLength: 1024
+                    type: string
+                  observedGeneration:
+                    description: |-
+                      ObservedGeneration is the generation of the draft that was previewed.
+                      When it's older than the draft's, the draft has changed and a new
+                      preview is on its way.
+                    format: int64
+                    type: integer
+                  startingBalance:
+                    description: |-
+                      StartingBalance is the account's balance the provider carries onto
+                      the invoice: positive for what the customer already owes, negative
+                      for credit.
+                    pattern: ^-?[0-9]+(\.[0-9]+)?$
+                    type: string
+                  tax:
+                    description: |-
+                      Tax is the invoice's tax, from the customer's address, tax IDs and
+                      exemptions and each line's tax code.
+                    pattern: ^-?[0-9]+(\.[0-9]+)?$
+                    type: string
+                  totalWithTax:
+                    description: |-
+                      TotalWithTax is the invoice's total: its lines after their
+                      discounts, plus tax.
+                    pattern: ^-?[0-9]+(\.[0-9]+)?$
+                    type: string
+                required:
+                - observedGeneration
+                type: object
               total:
                 description: Total is the sum of the lines after their discounts,
                   before tax.

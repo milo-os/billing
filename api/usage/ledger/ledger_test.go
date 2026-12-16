@@ -570,6 +570,39 @@ Dec 1 Invoice 1-0002 200.00 -> 135.00
 	}
 }
 
+// Account credit an invoice used is its Credit entry, and nothing else: a
+// provider that moves it through the customer's balance leaves that out of
+// BalanceChanges. Reporting it as well counts the credit twice, which the
+// balance check catches. Voiding the invoice gives its credit back.
+func TestBuild_AccountCredit(t *testing.T) {
+	used := invoice("ba-a", "1-0001", billingv1alpha1.InvoicePhaseOpen, day(time.November, 1), "125.00", "0", "25.00",
+		credited("100.00"))
+	void := invoice("ba-b", "1-0002", billingv1alpha1.InvoicePhaseVoid, day(time.November, 5), "60.00", "0", "0",
+		credited("0.00"), voided(day(time.November, 6), billingv1alpha1.InvoiceVoidReasonVoided))
+	account := Account{Invoices: []billingv1alpha1.Invoice{used, void}, CustomerBalance: "0"}
+
+	got := Build(account, now)
+
+	want := `Nov 1 Invoice 1-0001 125.00 -> 125.00
+Nov 1 Credit 1-0001 -100.00 -> 25.00
+Nov 5 Invoice 1-0002 60.00 -> 85.00
+Nov 6 Void 1-0002 -60.00 -> 25.00
+`
+	if diff := lines(got); diff != want {
+		t.Errorf("entries:\n%s\nwant:\n%s", diff, want)
+	}
+	if got.BalanceMismatch != "" || got.Totals.Credited != "100.00" {
+		t.Errorf("mismatch %q, credited %s; want none and 100.00", got.BalanceMismatch, got.Totals.Credited)
+	}
+
+	account.BalanceChanges = []BalanceChange{
+		{ID: "cbtxn_1", Kind: BalanceChangeAdjustment, Time: day(time.November, 1).Time, Amount: "-100.00"},
+	}
+	if got := Build(account, now); got.BalanceMismatch != "-100.00" {
+		t.Errorf("mismatch %q with the credit reported twice, want -100.00", got.BalanceMismatch)
+	}
+}
+
 // An invoice too small to charge is marked paid and carried onto the
 // customer's balance. The ledger still owes it, and the customer balance
 // accounts for it.
