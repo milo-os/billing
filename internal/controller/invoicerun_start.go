@@ -58,7 +58,7 @@ func (r *InvoiceRunReconciler) startAccount(ctx context.Context, be *billingv1al
 	if err := r.client.Get(ctx, types.NamespacedName{Namespace: be.Namespace, Name: be.Spec.BillingAccountRef.Name}, &account); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	offers, _, err := r.offerHistory(ctx, be)
+	offers, _, err := r.offerHistory(ctx, be, now)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
