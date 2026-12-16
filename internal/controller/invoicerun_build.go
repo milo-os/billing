@@ -138,11 +138,17 @@ func (r *InvoiceRunReconciler) holds(inv *builtInvoice) []billingv1alpha1.Invoic
 // and it passes the checks. Any other waits for staff, even when there's
 // nothing wrong with it any more: they may be part way through it. One
 // waiting for OpenMeter to stop isn't built again, since staff first credit
-// what OpenMeter billed as well.
+// what OpenMeter billed as well: only its total follows their lines.
 func (r *InvoiceRunReconciler) rebuildHeld(ctx context.Context, run *accountRun, drafts []billingv1alpha1.InvoiceDraft) error {
 	for i := range drafts {
 		held := &drafts[i]
-		if held.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || held.Spec.Release || hasHold(held, InvoiceDraftHoldOpenMeterNotStopped) {
+		if held.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || held.Spec.Release {
+			continue
+		}
+		if hasHold(held, InvoiceDraftHoldOpenMeterNotStopped) {
+			if err := r.addUp(ctx, held); err != nil {
+				return err
+			}
 			continue
 		}
 		inv, err := r.build(ctx, run, drafts, held.Spec.Date.UTC())
@@ -152,6 +158,9 @@ func (r *InvoiceRunReconciler) rebuildHeld(ctx context.Context, run *accountRun,
 		if inv.usageErr != nil {
 			// Leave what's on it, rather than take its usage off.
 			log.FromContext(ctx).Info("couldn't bring a held invoice up to date", "invoiceDraft", held.Name, "error", inv.usageErr.Error())
+			if err := r.addUp(ctx, held); err != nil {
+				return err
+			}
 			continue
 		}
 		draft, err := r.writeDraft(ctx, run.be, held, inv.date, inv.draftLines)
@@ -184,6 +193,20 @@ func (r *InvoiceRunReconciler) rebuildHeld(ctx context.Context, run *accountRun,
 			return fmt.Errorf("updating invoice draft %s: %w", draft.Name, err)
 		}
 		drafts[i] = *draft
+	}
+	return nil
+}
+
+// addUp brings the total of a held draft that isn't built again up to date
+// with its lines, after staff changed theirs.
+func (r *InvoiceRunReconciler) addUp(ctx context.Context, d *billingv1alpha1.InvoiceDraft) error {
+	total := draftTotal(d.Spec.Lines)
+	if d.Status.Total == total && d.Status.ObservedGeneration == d.Generation {
+		return nil
+	}
+	d.Status.Total, d.Status.ObservedGeneration = total, d.Generation
+	if err := r.client.Status().Update(ctx, d); err != nil {
+		return fmt.Errorf("updating invoice draft %s: %w", d.Name, err)
 	}
 	return nil
 }

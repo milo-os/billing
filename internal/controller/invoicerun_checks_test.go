@@ -225,4 +225,17 @@ func TestInvoiceRunLeavesAnInvoiceHeldForOpenMeter(t *testing.T) {
 	if got := holdsOf(getDraft(t, cl, "acme-2027-01-15")); got != "Held OpenMeterNotStopped" {
 		t.Errorf("the invoice is %s, want it still Held OpenMeterNotStopped", got)
 	}
+
+	// Its total follows the credit staff add.
+	held := getDraft(t, cl, "acme-2027-01-15")
+	held.Spec.Lines = append(held.Spec.Lines, billingv1alpha1.InvoiceLine{
+		Source: billingv1alpha1.InvoiceLineSourceStaff, Description: "Already billed", Quantity: "1", Amount: "-500.00",
+	})
+	if err := cl.Update(context.Background(), held); err != nil {
+		t.Fatal(err)
+	}
+	checkedRun(t, cl, usage, "2027-01-17T04:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-01-15"); got.Status.Total != "1500.00" || holdsOf(got) != "Held OpenMeterNotStopped" {
+		t.Errorf("the invoice is %s for %s, want Held OpenMeterNotStopped for 1500.00", holdsOf(got), got.Status.Total)
+	}
 }
