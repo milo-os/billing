@@ -370,6 +370,36 @@ spec:
                 maxItems: 500
                 type: array
                 x-kubernetes-list-type: atomic
+              invoiceSchedule:
+                description: |-
+                  InvoiceSchedule is when billing invoices the account next. Unset until
+                  billing builds the account's invoices.
+                properties:
+                  day:
+                    description: Day of the month the account is invoiced on, 1 to
+                      28.
+                    format: int32
+                    maximum: 28
+                    minimum: 1
+                    type: integer
+                  nextInvoiceDate:
+                    description: |-
+                      NextInvoiceDate is the date of the next invoice, when the current
+                      billing period ends. It isn't always on day: one moved too late for
+                      the next invoice applies from the one after.
+                    format: date-time
+                    type: string
+                  periodStart:
+                    description: |-
+                      PeriodStart is when the current billing period started: the date of
+                      the last invoice.
+                    format: date-time
+                    type: string
+                required:
+                - day
+                - nextInvoiceDate
+                - periodStart
+                type: object
               observedGeneration:
                 description: |-
                   ObservedGeneration is the most recent generation observed by the

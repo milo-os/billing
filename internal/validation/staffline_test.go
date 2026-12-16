@@ -281,6 +281,11 @@ func TestStaffLineDefaultPeriod(t *testing.T) {
 		}
 		return be
 	}
+	// Moved to the 1st after the invoice on 15 January, so the period since
+	// then is a short one.
+	moved := entitlement(1, true)
+	days := staffDays("2027-01-15", "2027-02-01")
+	moved.Status.InvoiceSchedule = &billingv1alpha1.InvoiceSchedule{Day: 1, PeriodStart: days.Start, NextInvoiceDate: days.End}
 	tests := []struct {
 		name string
 		objs []client.Object
@@ -289,6 +294,7 @@ func TestStaffLineDefaultPeriod(t *testing.T) {
 		{name: "no entitlement", want: staffDays("2027-01-15", "2027-02-15")},
 		{name: "OpenMeter bills it", objs: []client.Object{entitlement(1, false)}, want: staffDays("2027-01-15", "2027-02-15")},
 		{name: "billing does, on another day", objs: []client.Object{entitlement(1, true)}, want: staffDays("2027-01-01", "2027-02-01")},
+		{name: "its invoice day has just moved", objs: []client.Object{moved}, want: days},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -297,6 +297,36 @@ type BillingEntitlementStatus struct {
 	// +kubebuilder:validation:MaxItems=500
 	// +listType=atomic
 	InvoiceDays []InvoiceDayChange `json:"invoiceDays,omitempty"`
+
+	// InvoiceSchedule is when billing invoices the account next. Unset until
+	// billing builds the account's invoices.
+	//
+	// +kubebuilder:validation:Optional
+	InvoiceSchedule *InvoiceSchedule `json:"invoiceSchedule,omitempty"`
+}
+
+// InvoiceSchedule is when an account is invoiced: monthly on one day, for
+// what it used since the invoice before.
+type InvoiceSchedule struct {
+	// Day of the month the account is invoiced on, 1 to 28.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=28
+	Day int32 `json:"day"`
+
+	// PeriodStart is when the current billing period started: the date of
+	// the last invoice.
+	//
+	// +kubebuilder:validation:Required
+	PeriodStart metav1.Time `json:"periodStart"`
+
+	// NextInvoiceDate is the date of the next invoice, when the current
+	// billing period ends. It isn't always on day: one moved too late for
+	// the next invoice applies from the one after.
+	//
+	// +kubebuilder:validation:Required
+	NextInvoiceDate metav1.Time `json:"nextInvoiceDate"`
 }
 
 // InvoiceDayChange is an invoice day an account was moved to.

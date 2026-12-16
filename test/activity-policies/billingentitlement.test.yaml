@@ -246,3 +246,143 @@ tests:
       spec: {}
       status: {}
   exp_no_match: true
+- name: move the invoice day to the 15th
+  audit:
+    verb: patch
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: billingentitlements
+      name: acme
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/billingentitlements/acme
+    responseStatus:
+      code: 200
+    requestObject:
+      spec:
+        invoiceDay: 15
+    responseObject:
+      metadata:
+        name: acme
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        offerRef:
+          name: payg-v6
+        invoiceDay: 15
+  exp_rule: move-invoice-day
+  exp_summary: alice@example.com moved the invoice day for billing account acme to the 15th
+- name: move the invoice day to the 1st
+  audit:
+    verb: patch
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: billingentitlements
+      name: acme
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/billingentitlements/acme
+    responseStatus:
+      code: 200
+    requestObject:
+      spec:
+        invoiceDay: 1
+    responseObject:
+      metadata:
+        name: acme
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        offerRef:
+          name: payg-v6
+        invoiceDay: 1
+  exp_rule: move-invoice-day
+  exp_summary: alice@example.com moved the invoice day for billing account acme to the 1st
+- name: move the invoice day to the 22nd
+  audit:
+    verb: patch
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: billingentitlements
+      name: acme
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/billingentitlements/acme
+    responseStatus:
+      code: 200
+    requestObject:
+      spec:
+        invoiceDay: 22
+    responseObject:
+      metadata:
+        name: acme
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        offerRef:
+          name: payg-v6
+        invoiceDay: 22
+  exp_rule: move-invoice-day
+  exp_summary: alice@example.com moved the invoice day for billing account acme to the 22nd
+- name: move the invoice day to the 3rd
+  audit:
+    verb: patch
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: billingentitlements
+      name: acme
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/billingentitlements/acme
+    responseStatus:
+      code: 200
+    requestObject:
+      spec:
+        invoiceDay: 3
+    responseObject:
+      metadata:
+        name: acme
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        offerRef:
+          name: payg-v6
+        invoiceDay: 3
+  exp_rule: move-invoice-day
+  exp_summary: alice@example.com moved the invoice day for billing account acme to the 3rd
+- name: move the invoice day to the 11th
+  audit:
+    verb: patch
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: billingentitlements
+      name: acme
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/billingentitlements/acme
+    responseStatus:
+      code: 200
+    requestObject:
+      spec:
+        invoiceDay: 11
+    responseObject:
+      metadata:
+        name: acme
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        offerRef:
+          name: payg-v6
+        invoiceDay: 11
+  exp_rule: move-invoice-day
+  exp_summary: alice@example.com moved the invoice day for billing account acme to the 11th

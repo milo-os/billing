@@ -102,7 +102,7 @@ func resolveCommon(cmd *cobra.Command) (usagereport.Scope, string, error) {
 func runSummary(ctx context.Context, out io.Writer, client api, s usagereport.Scope, format string, opts summaryOptions, now time.Time) error {
 	w, err := usagereport.ResolveWindow(
 		usagereport.WindowOptions{Cycle: opts.cycle, From: opts.from, To: opts.to},
-		func() *billingv1alpha1.PaymentTerms { return client.paymentTerms(ctx, s) },
+		func() *billingv1alpha1.BillingAccount { return client.cycleAccount(ctx, s) },
 		now,
 	)
 	var inputErr *usagereport.InputError

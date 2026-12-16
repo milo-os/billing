@@ -157,15 +157,15 @@ func (t *tools) report(ctx context.Context, period Period, opts usagereport.Repo
 	scope := usagereport.Scope{Project: c.project}
 
 	var notes []string
-	w, err := usagereport.ResolveWindow(usagereport.WindowOptions(period), func() *billingv1alpha1.PaymentTerms {
+	w, err := usagereport.ResolveWindow(usagereport.WindowOptions(period), func() *billingv1alpha1.BillingAccount {
 		// The cycle comes from the project's billing account, which lives in
 		// its organization; a project-only member may not be able to read it.
 		if org, err := c.client.ProjectOrganization(ctx, c.project); err == nil {
-			if terms := c.client.PaymentTerms(ctx, usagereport.Scope{Org: org, Project: c.project}); terms != nil {
-				return terms
+			if account := c.client.CycleAccount(ctx, usagereport.Scope{Org: org, Project: c.project}); account != nil {
+				return account
 			}
 		}
-		notes = append(notes, "The billing account's payment terms couldn't be read, so billing cycles are assumed to be calendar months.")
+		notes = append(notes, "The billing account couldn't be read, so billing cycles are assumed to be calendar months.")
 		return nil
 	}, t.now())
 	var inputErr *usagereport.InputError

@@ -33,6 +33,9 @@ type BillingEntitlementStatusApplyConfiguration struct {
 	// the invoice date keeps the day it was made under, so moving the day
 	// doesn't change periods already billed.
 	InvoiceDays []InvoiceDayChangeApplyConfiguration `json:"invoiceDays,omitempty"`
+	// InvoiceSchedule is when billing invoices the account next. Unset until
+	// billing builds the account's invoices.
+	InvoiceSchedule *InvoiceScheduleApplyConfiguration `json:"invoiceSchedule,omitempty"`
 }
 
 // BillingEntitlementStatusApplyConfiguration constructs a declarative configuration of the BillingEntitlementStatus type for use with
@@ -98,5 +101,13 @@ func (b *BillingEntitlementStatusApplyConfiguration) WithInvoiceDays(values ...*
 		}
 		b.InvoiceDays = append(b.InvoiceDays, *values[i])
 	}
+	return b
+}
+
+// WithInvoiceSchedule sets the InvoiceSchedule field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the InvoiceSchedule field is set to the value of the last call.
+func (b *BillingEntitlementStatusApplyConfiguration) WithInvoiceSchedule(value *InvoiceScheduleApplyConfiguration) *BillingEntitlementStatusApplyConfiguration {
+	b.InvoiceSchedule = value
 	return b
 }

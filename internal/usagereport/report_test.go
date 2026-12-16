@@ -155,21 +155,21 @@ func TestBuildNoBillingAccount(t *testing.T) {
 
 func TestResolveWindow(t *testing.T) {
 	now := time.Date(2026, time.October, 21, 12, 0, 0, 0, time.UTC)
-	noTerms := func() *billingv1alpha1.PaymentTerms { return nil }
+	noAccount := func() *billingv1alpha1.BillingAccount { return nil }
 
-	w, err := ResolveWindow(WindowOptions{}, noTerms, now)
+	w, err := ResolveWindow(WindowOptions{}, noAccount, now)
 	if err != nil || !w.Start.Equal(time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC)) || !w.End.Equal(now) {
 		t.Errorf("current = %+v, %v", w, err)
 	}
-	w, err = ResolveWindow(WindowOptions{From: "2026-10-01", To: "2026-10-15"}, func() *billingv1alpha1.PaymentTerms {
-		t.Fatal("a custom range shouldn't read payment terms")
+	w, err = ResolveWindow(WindowOptions{From: "2026-10-01", To: "2026-10-15"}, func() *billingv1alpha1.BillingAccount {
+		t.Fatal("a custom range shouldn't read the billing account")
 		return nil
 	}, now)
 	if err != nil || w.Name != "custom range" {
 		t.Errorf("custom = %+v, %v", w, err)
 	}
 	for _, bad := range []WindowOptions{{Cycle: "next"}, {From: "soon"}, {From: "2026-10-15", To: "2026-10-01"}, {To: "2026-10-01"}} {
-		if _, err := ResolveWindow(bad, noTerms, now); err == nil {
+		if _, err := ResolveWindow(bad, noAccount, now); err == nil {
 			t.Errorf("%+v: want an error", bad)
 		} else if _, ok := err.(*InputError); !ok {
 			t.Errorf("%+v: got %T, want *InputError", bad, err)

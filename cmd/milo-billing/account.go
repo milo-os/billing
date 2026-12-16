@@ -248,6 +248,9 @@ func paymentTerms(t usagereport.TermsSummary) string {
 	if t.NetDays > 0 {
 		parts = append(parts, fmt.Sprintf("due in %d days", t.NetDays))
 	}
+	if t.NextInvoice != "" {
+		parts = append(parts, "next invoice "+t.NextInvoice)
+	}
 	return strings.Join(parts, ", ")
 }
 

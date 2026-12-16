@@ -137,3 +137,35 @@ func TestRangeLabel(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// Once billing builds its invoices, an account's cycles run from its last
+// invoice to its next, whatever its payment terms or contract say.
+func TestAccountCyclesFollowTheInvoiceSchedule(t *testing.T) {
+	account := &billingv1alpha1.BillingAccount{
+		Spec: billingv1alpha1.BillingAccountSpec{PaymentTerms: &billingv1alpha1.PaymentTerms{InvoiceFrequency: "Monthly", InvoiceDayOfMonth: 1}},
+		Status: billingv1alpha1.BillingAccountStatus{InvoiceSchedule: &billingv1alpha1.InvoiceSchedule{
+			// Moved from the 1st to the 15th after the 1 January invoice.
+			Day: 15, PeriodStart: metav1.NewTime(date(2027, time.January, 1)), NextInvoiceDate: metav1.NewTime(date(2027, time.January, 15)),
+		}},
+	}
+	for _, tt := range []struct {
+		now                      time.Time
+		previous, start, periods time.Time
+	}{
+		{date(2027, time.January, 10), date(2026, time.December, 1), date(2027, time.January, 1), date(2027, time.January, 15)},
+		// The invoice waits for its usage, and the next cycle has started.
+		{date(2027, time.January, 15), date(2027, time.January, 1), date(2027, time.January, 15), date(2027, time.February, 15)},
+	} {
+		current, previous := AccountCycles(account, tt.now)
+		if !current.Start.Equal(tt.start) || !current.PeriodEnd.Equal(tt.periods) || current.End.After(tt.now) {
+			t.Errorf("%s: current = %s to %s (read to %s), want %s to %s", tt.now, current.Start, current.PeriodEnd, current.End, tt.start, tt.periods)
+		}
+		if !previous.Start.Equal(tt.previous) || !previous.PeriodEnd.Equal(tt.start) {
+			t.Errorf("%s: previous = %s to %s, want %s to %s", tt.now, previous.Start, previous.PeriodEnd, tt.previous, tt.start)
+		}
+	}
+	s := SummarizeAccount(account, nil, date(2027, time.January, 10))
+	if s.PaymentTerms.InvoiceDayOfMonth != 15 || s.PaymentTerms.NextInvoice != "2027-01-15" {
+		t.Errorf("terms = %+v, want the 15th, next on 15 January", s.PaymentTerms)
+	}
+}
