@@ -231,6 +231,8 @@ spec:
               kind: BillingAccount
               name: e2e-bac-account
               namespace: default
+        - script:
+            content: kubectl wait --for=delete billingentitlement/e2e-bac-entitlement -n default --timeout=60s
         - delete:
             ref:
               apiVersion: billing.miloapis.com/v1alpha1

@@ -358,3 +358,33 @@ func windowEmpty(start time.Time, end *metav1.Time) bool {
 func startsBeforeEnd(start time.Time, end *metav1.Time) bool {
 	return end == nil || start.Before(end.Time)
 }
+
+func ValidateBillingArrangementDelete(
+	ctx context.Context,
+	c client.Reader,
+	arr *billingv1alpha1.BillingArrangement,
+	now time.Time,
+) field.ErrorList {
+	var contractStop time.Time
+	if arr.Spec.EndsWithContract {
+		account, _ := getReferencedBillingAccount(ctx, c, arr.Namespace, arr.Spec.BillingAccountRef.Name)
+		stop, err := AccountContractStop(ctx, c, arr.Namespace, arr.Spec.BillingAccountRef.Name, account)
+		if err != nil {
+			return field.ErrorList{field.InternalError(field.NewPath("spec", "endsWithContract"), err)}
+		}
+		contractStop = stop
+	}
+	if ArrangementPhaseAt(arr, contractStop, now) != billingv1alpha1.BillingArrangementPhaseActive {
+		return nil
+	}
+	torn, err := DeletedWithParent(ctx, c, arr, arr.Spec.BillingAccountRef.Name)
+	if err != nil {
+		return field.ErrorList{field.InternalError(field.NewPath("metadata"), err)}
+	}
+	if torn {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(field.NewPath("spec", "endsAt"),
+		"the payment terms are in force, so they can't be deleted: they're the record of how the account is billed. "+
+			"End them by setting endsAt to now instead")}
+}

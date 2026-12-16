@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -197,35 +196,4 @@ func accountContractHasPricing(ctx context.Context, c client.Reader, account *bi
 		}
 	}
 	return false, nil
-}
-
-// accountGoing reports whether obj's billing account or namespace is being
-// deleted or already gone. Records kept for an account's history are let go
-// with it.
-func accountGoing(ctx context.Context, c client.Reader, obj client.Object, accountName string) (bool, error) {
-	if c == nil {
-		return false, nil
-	}
-	if obj.GetNamespace() != "" {
-		var ns corev1.Namespace
-		if err := c.Get(ctx, client.ObjectKey{Name: obj.GetNamespace()}, &ns); err == nil && !ns.DeletionTimestamp.IsZero() {
-			return true, nil
-		}
-	}
-	if accountName == "" {
-		return false, nil
-	}
-	var account billingv1alpha1.BillingAccount
-	if err := c.Get(ctx, client.ObjectKey{Namespace: obj.GetNamespace(), Name: accountName}, &account); err != nil {
-		if apierrors.IsNotFound(err) {
-			return true, nil
-		}
-		return false, fmt.Errorf("reading billing account: %w", err)
-	}
-	for _, ref := range obj.GetOwnerReferences() {
-		if ref.Kind == "BillingAccount" && ref.UID != "" && ref.UID != account.UID {
-			return true, nil
-		}
-	}
-	return !account.DeletionTimestamp.IsZero(), nil
 }

@@ -256,3 +256,19 @@ spec:
                 check:
                   ($error != null): true
                   (contains($error, 'add billing contact details')): true
+
+    - name: delete-terms-with-account
+      description: The approved terms are in force, so they go with their billing account.
+      try:
+        - delete:
+            ref:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: BillingAccount
+              name: application-lifecycle-acct
+              namespace: default
+        - delete:
+            ref:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: BillingArrangement
+              name: application-lifecycle-terms
+              namespace: default

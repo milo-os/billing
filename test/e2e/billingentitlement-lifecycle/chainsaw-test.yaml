@@ -13,6 +13,8 @@ spec:
     - A contract can bill on a day of the month of its own, which can't
       be changed
     - A contract can be added to an existing entitlement
+    - A contract in force can't be deleted, nor can a published Offer in
+      use, but the contract goes once its billing account is deleted
 
   steps:
     - name: ensure-milo-system
@@ -279,20 +281,40 @@ spec:
               ($error != null): true
               (contains($stderr, 'a contract can\'t be removed')): true
 
-    - name: cleanup
-      description: Delete entitlements, offer, accounts, and ServicePricing.
+    - name: reject-deletes-in-force
+      description: |
+        A contract in force is amended or ended, not deleted, and a published
+        Offer an entitlement bills on can't be deleted.
       try:
-        - delete:
-            ref:
-              apiVersion: billing.miloapis.com/v1alpha1
-              kind: BillingEntitlement
-              name: e2e-be-contract
-              namespace: default
+        - script:
+            content: |
+              kubectl delete billingentitlement e2e-be-contract -n default
+            check:
+              ($error != null): true
+              (contains($stderr, 'is in force')): true
+        - script:
+            content: |
+              kubectl delete offer e2e-be-standard-compute
+            check:
+              ($error != null): true
+              (contains($stderr, 'is published and billing entitlement')): true
+
+    - name: cleanup
+      description: |
+        Delete the contract's account first, which lets its contract go, then
+        the other entitlement, offer, account, and ServicePricing.
+      try:
         - delete:
             ref:
               apiVersion: billing.miloapis.com/v1alpha1
               kind: BillingAccount
               name: e2e-be-contract-account
+              namespace: default
+        - delete:
+            ref:
+              apiVersion: billing.miloapis.com/v1alpha1
+              kind: BillingEntitlement
+              name: e2e-be-contract
               namespace: default
         - delete:
             ref:

@@ -27,7 +27,7 @@ var offerLog = logf.Log.WithName("offer-webhook")
 // SetupOfferWebhookWithManager registers the Offer webhook with the manager.
 // locationClasses are the LocationClasses billing sells from.
 func SetupOfferWebhookWithManager(mgr ctrl.Manager, locationClasses []string) error {
-	webhook := &offerWebhook{Client: mgr.GetClient(), locationClasses: locationClasses}
+	webhook := &offerWebhook{Client: mgr.GetClient(), reader: mgr.GetAPIReader(), locationClasses: locationClasses}
 
 	return ctrl.NewWebhookManagedBy(mgr, &billingv1alpha1.Offer{}).
 		WithValidator(webhook).
@@ -37,10 +37,11 @@ func SetupOfferWebhookWithManager(mgr ctrl.Manager, locationClasses []string) er
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=servicepricings,verbs=get;list;watch
 // +kubebuilder:rbac:groups=locations.miloapis.com,resources=locations,verbs=get
 
-// +kubebuilder:webhook:path=/validate-billing-miloapis-com-v1alpha1-offer,mutating=false,failurePolicy=fail,sideEffects=None,groups=billing.miloapis.com,resources=offers,verbs=create;update,versions=v1alpha1,name=voffer.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-billing-miloapis-com-v1alpha1-offer,mutating=false,failurePolicy=fail,sideEffects=None,groups=billing.miloapis.com,resources=offers,verbs=create;update;delete,versions=v1alpha1,name=voffer.kb.io,admissionReviewVersions=v1
 
 type offerWebhook struct {
 	client.Client
+	reader          client.Reader
 	locationClasses []string
 }
 
@@ -165,7 +166,12 @@ func refsNeedCheck(oldObj, newObj *billingv1alpha1.Offer) bool {
 }
 
 // ValidateDelete implements admission.Validator.
-func (r *offerWebhook) ValidateDelete(_ context.Context, _ *billingv1alpha1.Offer) (admission.Warnings, error) {
+func (r *offerWebhook) ValidateDelete(ctx context.Context, obj *billingv1alpha1.Offer) (admission.Warnings, error) {
+	offerLog.Info("validating delete", "name", obj.GetName())
+
+	if errs := validation.ValidateOfferDelete(ctx, r.reader, obj); len(errs) > 0 {
+		return nil, errors.NewInvalid(billingv1alpha1.GroupVersion.WithKind("Offer").GroupKind(), obj.Name, errs)
+	}
 	return nil, nil
 }
 

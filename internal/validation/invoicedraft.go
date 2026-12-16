@@ -273,7 +273,7 @@ func ValidateInvoiceDraftDelete(ctx context.Context, c client.Reader, d *billing
 	case "", billingv1alpha1.InvoiceDraftPhaseDraft:
 		return nil
 	}
-	going, err := accountGoing(ctx, c, d, d.Spec.BillingAccountRef.Name)
+	going, err := DeletedWithParent(ctx, c, d, d.Spec.BillingAccountRef.Name)
 	switch {
 	case err != nil:
 		return field.ErrorList{field.InternalError(field.NewPath("spec", "billingAccountRef", "name"), err)}
