@@ -389,8 +389,8 @@ spec:
                             serviceRef, metric, pricingUnit, unitConversion, each rate's match and
                             whether it's flat or tiered, and tier bounds. A OneTime or Recurring
                             pricing must match it in everything but its amount and displayName:
-                            serviceRef, pricingUnit, trigger and interval. Either kind has its
-                            list pricing's sku and tax.
+                            serviceRef, pricingUnit, trigger, interval and locations. Either kind
+                            has its list pricing's sku and tax.
 
                             Billing doesn't change with basedOn: it records which list price the
                             customer's price replaces, so portals can show them side by side.
@@ -434,6 +434,37 @@ spec:
                           - quarterly
                           - annual
                           type: string
+                        locations:
+                          description: |-
+                            Locations are the places a OneTime or Recurring fee is sold at, such
+                            as the data centers with racks. An Offer adds the fee once for each
+                            Location the customer takes it at. Unset, it can be added without a
+                            Location, or at any billing sells from.
+
+                            Each is a Milo Location on the platform control plane, of a class
+                            billing sells from. The amount is the same at all of them. A new place
+                            means a new pricing, with the same sku, as any change to a price does.
+                          items:
+                            description: |-
+                              PricingLocation is a place a fee is sold at. It's an object so a place can
+                              have its own amount later.
+                            properties:
+                              name:
+                                description: Name is the metadata.name of the Milo
+                                  Location (e.g. "us-central-1").
+                                maxLength: 63
+                                minLength: 1
+                                pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+                                type: string
+                            required:
+                            - name
+                            type: object
+                          maxItems: 200
+                          minItems: 1
+                          type: array
+                          x-kubernetes-list-map-keys:
+                          - name
+                          x-kubernetes-list-type: map
                         metric:
                           description: |-
                             Metric is the meterName of the MeterDefinition a Usage pricing
@@ -632,6 +663,9 @@ spec:
                           && has(self.interval))
                       - message: Usage ServicePricing requires serviceRef
                         rule: self.chargeType != 'Usage' || has(self.serviceRef)
+                      - message: locations is only allowed for OneTime and Recurring
+                          ServicePricing
+                        rule: self.chargeType != 'Usage' || !has(self.locations)
                     startsAt:
                       description: |-
                         StartsAt is when the customer gets the service, captured from the

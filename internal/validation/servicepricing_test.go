@@ -7,12 +7,14 @@ import (
 	"strings"
 	"testing"
 
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 )
@@ -250,6 +252,7 @@ func newPricingClient(objs ...client.Object) client.Client {
 	gv := serviceListGVK.GroupVersion()
 	scheme.AddKnownTypeWithName(gv.WithKind("Service"), &unstructured.Unstructured{})
 	scheme.AddKnownTypeWithName(gv.WithKind("ServiceList"), &unstructured.UnstructuredList{})
+	scheme.AddKnownTypeWithName(locationGVK, &unstructured.Unstructured{})
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 }
 
@@ -333,7 +336,7 @@ func TestValidateServicePricingCreate_Meter(t *testing.T) {
 			if tc.meter != nil {
 				objs = append(objs, tc.meter)
 			}
-			errs := ValidateServicePricingCreate(context.Background(), newPricingClient(objs...), tc.pricing)
+			errs := ValidateServicePricingCreate(context.Background(), newPricingClient(objs...), tc.pricing, sellFrom)
 			if len(errs) != tc.wantErrs {
 				t.Errorf("got %d errors, want %d: %v", len(errs), tc.wantErrs, errs)
 			}
@@ -355,14 +358,14 @@ func TestValidateServicePricingCreate_Service(t *testing.T) {
 
 	t.Run("service exists", func(t *testing.T) {
 		cl := newPricingClient(testService("assistant.miloapis.com"))
-		if errs := ValidateServicePricingCreate(context.Background(), cl, fee); len(errs) != 0 {
+		if errs := ValidateServicePricingCreate(context.Background(), cl, fee, sellFrom); len(errs) != 0 {
 			t.Errorf("unexpected errors: %v", errs)
 		}
 	})
 
 	t.Run("service missing", func(t *testing.T) {
 		cl := newPricingClient(testService("compute.datumapis.com"))
-		if errs := ValidateServicePricingCreate(context.Background(), cl, fee); len(errs) != 1 {
+		if errs := ValidateServicePricingCreate(context.Background(), cl, fee, sellFrom); len(errs) != 1 {
 			t.Errorf("got %d errors, want 1: %v", len(errs), errs)
 		}
 	})
@@ -380,7 +383,7 @@ func TestValidateServicePricingCreate_FeeWithoutService(t *testing.T) {
 			PricingUnit: "port",
 		},
 	}
-	if errs := ValidateServicePricingCreate(context.Background(), newPricingClient(), fee); len(errs) != 0 {
+	if errs := ValidateServicePricingCreate(context.Background(), newPricingClient(), fee, sellFrom); len(errs) != 0 {
 		t.Errorf("unexpected errors: %v", errs)
 	}
 
@@ -388,14 +391,14 @@ func TestValidateServicePricingCreate_FeeWithoutService(t *testing.T) {
 		periodic := fee.DeepCopy()
 		periodic.Name = "support-" + string(interval)
 		periodic.Spec.Interval = interval
-		if errs := ValidateServicePricingCreate(context.Background(), newPricingClient(), periodic); len(errs) != 0 {
+		if errs := ValidateServicePricingCreate(context.Background(), newPricingClient(), periodic, sellFrom); len(errs) != 0 {
 			t.Errorf("%s fee: unexpected errors: %v", interval, errs)
 		}
 	}
 
 	usage := usagePricing("", billingv1alpha1.PricingRate{Flat: "0.03"})
 	cl := newPricingClient(testMeter(billingv1alpha1.PhasePublished, "compute.datumapis.com"))
-	errs := ValidateServicePricingCreate(context.Background(), cl, usage)
+	errs := ValidateServicePricingCreate(context.Background(), cl, usage, sellFrom)
 	if len(errs) != 1 || errs[0].Field != "spec.serviceRef" || errs[0].Type != field.ErrorTypeRequired {
 		t.Errorf("want serviceRef required for a Usage pricing, got %v", errs)
 	}
@@ -508,7 +511,7 @@ func TestValidateServicePricingCreate_BasedOn(t *testing.T) {
 				tc.pricing.Spec.BasedOn = stored.Name
 			}
 			cl := newPricingClient(testMeter(billingv1alpha1.PhasePublished, compute), list, fee, stored)
-			errs := ValidateServicePricingCreate(context.Background(), cl, tc.pricing)
+			errs := ValidateServicePricingCreate(context.Background(), cl, tc.pricing, sellFrom)
 			if tc.wantField == "" {
 				if len(errs) != 0 {
 					t.Errorf("unexpected errors: %v", errs)
@@ -524,7 +527,7 @@ func TestValidateServicePricingCreate_BasedOn(t *testing.T) {
 	t.Run("fee based on a Usage pricing", func(t *testing.T) {
 		withBasedOn := fee.DeepCopy()
 		withBasedOn.Spec.BasedOn = list.Name
-		errs := ValidateServicePricingCreate(context.Background(), newPricingClient(list), withBasedOn)
+		errs := ValidateServicePricingCreate(context.Background(), newPricingClient(list), withBasedOn, sellFrom)
 		if len(errs) != 1 || errs[0].Field != "spec.basedOn" {
 			t.Errorf("want basedOn refused across charge types, got %v", errs)
 		}
@@ -645,7 +648,7 @@ func TestValidateServicePricingCreate_FeeBasedOn(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			cl := newPricingClient(testService(bareMetal), listFee, setupFee, storedCustomer)
-			errs := ValidateServicePricingCreate(context.Background(), cl, tc.pricing)
+			errs := ValidateServicePricingCreate(context.Background(), cl, tc.pricing, sellFrom)
 			if tc.wantField == "" {
 				if len(errs) != 0 {
 					t.Errorf("unexpected errors: %v", errs)
@@ -694,4 +697,105 @@ func TestValidateServicePricingUpdate(t *testing.T) {
 			t.Errorf("got %d errors, want 1: %v", len(errs), errs)
 		}
 	})
+}
+
+// sellFrom is the LocationClasses tests sell from.
+var sellFrom = []string{"datum-managed", "datum-colocation"}
+
+func testLocation(name, class, project string) *unstructured.Unstructured {
+	loc := &unstructured.Unstructured{}
+	loc.SetGroupVersionKind(locationGVK)
+	loc.SetName(name)
+	_ = unstructured.SetNestedField(loc.Object, class, "spec", "locationClassRef", "name")
+	if project != "" {
+		_ = unstructured.SetNestedField(loc.Object, project, "spec", "locationClassRef", "project")
+	}
+	return loc
+}
+
+func soldAt(names ...string) []billingv1alpha1.PricingLocation {
+	var out []billingv1alpha1.PricingLocation
+	for _, n := range names {
+		out = append(out, billingv1alpha1.PricingLocation{Name: n})
+	}
+	return out
+}
+
+// A fee lists only places billing sells from.
+func TestValidateServicePricingCreate_Locations(t *testing.T) {
+	ctx := context.Background()
+	c := newPricingClient(
+		testLocation("us-central-1", "datum-managed", ""),
+		testLocation("chi-1", "datum-colocation", ""),
+		testLocation("customer-dc", "acme-own", ""),
+		testLocation("elsewhere", "datum-managed", "another-project"),
+	)
+	rack := func(locations ...string) *billingv1alpha1.ServicePricing {
+		return &billingv1alpha1.ServicePricing{
+			ObjectMeta: metav1.ObjectMeta{Name: "colo-rack-v2", Namespace: "milo-system"},
+			Spec: billingv1alpha1.ServicePricingSpec{
+				ChargeType: billingv1alpha1.ChargeTypeRecurring, Interval: billingv1alpha1.ChargeIntervalMonthly,
+				Currency: "USD", Amount: "1000", Locations: soldAt(locations...),
+			},
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		pricing *billingv1alpha1.ServicePricing
+		wantErr string
+	}{
+		{"nowhere in particular", rack(), ""},
+		{"two places, one where nothing runs", rack("us-central-1", "chi-1"), ""},
+		{"a place that doesn't exist", rack("us-central-1", "mars-1"), `spec.locations[1].name: Invalid value: "mars-1": no Location has this name`},
+		{"a customer's own", rack("customer-dc"), `doesn't sell from Locations of class "acme-own"`},
+		{"a class in another project", rack("elsewhere"), "doesn't sell from Locations of class"},
+		{"usage", func() *billingv1alpha1.ServicePricing {
+			p := usagePricing("compute.datumapis.com", billingv1alpha1.PricingRate{Flat: "1"})
+			p.Spec.Locations = soldAt("us-central-1")
+			return p
+		}(), "only a OneTime or Recurring fee"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ValidateServicePricingCreate(ctx, c, tc.pricing, sellFrom).ToAggregate()
+			switch {
+			case tc.wantErr == "" && got != nil:
+				t.Errorf("unexpected error: %v", got)
+			case tc.wantErr != "" && (got == nil || !strings.Contains(got.Error(), tc.wantErr)):
+				t.Errorf("error = %v, want it to contain %q", got, tc.wantErr)
+			}
+		})
+	}
+
+	// A control plane without Milo's Locations refuses them, and nothing else.
+	bare := interceptor.NewClient(newPricingClient().(client.WithWatch), interceptor.Funcs{
+		Get: func(_ context.Context, _ client.WithWatch, _ client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
+			return &apimeta.NoKindMatchError{GroupKind: obj.GetObjectKind().GroupVersionKind().GroupKind()}
+		},
+	})
+	if err := ValidateServicePricingCreate(ctx, bare, rack("us-central-1"), sellFrom).ToAggregate(); err == nil ||
+		!strings.Contains(err.Error(), "this control plane has no Locations") {
+		t.Errorf("error = %v, want it to say there are no Locations", err)
+	}
+	if err := ValidateServicePricingCreate(ctx, bare, rack(), sellFrom).ToAggregate(); err != nil {
+		t.Errorf("a price without locations: %v", err)
+	}
+}
+
+// A customer's own price is sold where its list price is, in any order.
+func TestValidateBasedOnLocations(t *testing.T) {
+	spec := func(locations ...string) *billingv1alpha1.ServicePricingSpec {
+		return &billingv1alpha1.ServicePricingSpec{
+			ChargeType: billingv1alpha1.ChargeTypeRecurring, Interval: billingv1alpha1.ChargeIntervalMonthly,
+			Currency: "USD", Amount: "900", Locations: soldAt(locations...),
+		}
+	}
+	path := field.NewPath("spec")
+	if errs := validateBasedOnSpec(spec("chi-1", "us-central-1"), spec("us-central-1", "chi-1"), path); len(errs) > 0 {
+		t.Errorf("the same places in another order: %v", errs)
+	}
+	for name, got := range map[string]*billingv1alpha1.ServicePricingSpec{"fewer": spec("chi-1"), "none": spec()} {
+		if errs := validateBasedOnSpec(got, spec("us-central-1", "chi-1"), path); len(errs) != 1 || errs[0].Field != "spec.locations" {
+			t.Errorf("%s places: errors = %v, want one on spec.locations", name, errs)
+		}
+	}
 }

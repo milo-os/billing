@@ -246,6 +246,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.PriceListUnlistedPriceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PriceListUnshownRate"):
 		return &apiv1alpha1.PriceListUnshownRateApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PricingLocation"):
+		return &apiv1alpha1.PricingLocationApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PricingRate"):
 		return &apiv1alpha1.PricingRateApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PricingTax"):

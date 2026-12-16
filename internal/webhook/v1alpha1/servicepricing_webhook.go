@@ -18,10 +18,12 @@ import (
 var servicePricingLog = logf.Log.WithName("servicepricing-webhook")
 
 // SetupServicePricingWebhookWithManager registers the ServicePricing webhook
-// with the manager.
-func SetupServicePricingWebhookWithManager(mgr ctrl.Manager) error {
+// with the manager. locationClasses are the LocationClasses billing sells
+// from.
+func SetupServicePricingWebhookWithManager(mgr ctrl.Manager, locationClasses []string) error {
 	webhook := &servicePricingWebhook{
-		client: mgr.GetClient(),
+		client:          mgr.GetClient(),
+		locationClasses: locationClasses,
 	}
 
 	return ctrl.NewWebhookManagedBy(mgr, &billingv1alpha1.ServicePricing{}).
@@ -33,9 +35,11 @@ func SetupServicePricingWebhookWithManager(mgr ctrl.Manager) error {
 
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=meterdefinitions,verbs=get;list;watch
 // +kubebuilder:rbac:groups=services.miloapis.com,resources=services,verbs=get;list
+// +kubebuilder:rbac:groups=locations.miloapis.com,resources=locations,verbs=get
 
 type servicePricingWebhook struct {
-	client client.Client
+	client          client.Client
+	locationClasses []string
 }
 
 var _ admission.Validator[*billingv1alpha1.ServicePricing] = &servicePricingWebhook{}
@@ -44,7 +48,7 @@ var _ admission.Validator[*billingv1alpha1.ServicePricing] = &servicePricingWebh
 func (r *servicePricingWebhook) ValidateCreate(ctx context.Context, obj *billingv1alpha1.ServicePricing) (admission.Warnings, error) {
 	servicePricingLog.Info("validating create", "name", obj.GetName(), "namespace", obj.GetNamespace())
 
-	if errs := validation.ValidateServicePricingCreate(ctx, r.client, obj); len(errs) > 0 {
+	if errs := validation.ValidateServicePricingCreate(ctx, r.client, obj, r.locationClasses); len(errs) > 0 {
 		return nil, errors.NewInvalid(
 			obj.GetObjectKind().GroupVersionKind().GroupKind(),
 			obj.Name,

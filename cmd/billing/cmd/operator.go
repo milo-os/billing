@@ -395,7 +395,7 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				if err = billingwebhooks.SetupInvoiceWebhookWithManager(mgr); err != nil {
 					return fmt.Errorf("creating Invoice webhook: %w", err)
 				}
-				if err = billingwebhooks.SetupServicePricingWebhookWithManager(mgr); err != nil {
+				if err = billingwebhooks.SetupServicePricingWebhookWithManager(mgr, serverConfig.SellFromLocationClasses); err != nil {
 					return fmt.Errorf("creating ServicePricing webhook: %w", err)
 				}
 				if err = billingwebhooks.SetupPriceListWebhookWithManager(mgr); err != nil {
