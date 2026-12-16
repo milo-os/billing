@@ -35,6 +35,27 @@ const fleet = (input: Partial<FleetInput>): FleetInput => ({
 });
 
 describe('summarizeFleet money', () => {
+  test('counts an invoice sent before its period ends, and shows its number', () => {
+    const sent = invoice(
+      'a',
+      'visit',
+      { phase: 'PastDue', total: '100', amountDue: '100', dueDate: ago(1), number: '1042-0007' },
+      ahead(15)
+    );
+    sent.metadata = { ...sent.metadata, annotations: {}, creationTimestamp: ago(3) };
+    const s = summarizeFleet(fleet({ accounts: [account('a')], invoices: [sent] }), NOW);
+    expect(s.money.invoiced30d).toBe(100);
+    expect(s.collections[0].stripeNumber).toBe('1042-0007');
+  });
+
+  test('dates an invoice read in late by its period', () => {
+    const old = invoice('a', 'old', { phase: 'Paid', total: '100', amountPaid: '100' }, ago(45));
+    old.metadata = { ...old.metadata, creationTimestamp: ago(2) };
+    const s = summarizeFleet(fleet({ accounts: [account('a')], invoices: [old] }), NOW);
+    expect(s.money.invoiced30d).toBe(0);
+    expect(s.money.invoicedPrev30d).toBe(100);
+  });
+
   test('splits outstanding into not-yet-due and past due, and ranks collections by exposure', () => {
     const s = summarizeFleet(
       fleet({
