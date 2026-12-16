@@ -49,7 +49,7 @@ Tracking issue: [milo-os/billing#207](https://github.com/milo-os/billing/issues/
 
 | Resource | Reasons | Recorded by |
 | --- | --- | --- |
-| `Invoice` | `InvoiceIssued`, `InvoicePaymentSucceeded`, `InvoicePaymentFailed`, `InvoicePaymentActionRequired`, `InvoicePartiallyPaid`, `InvoicePastDue`, `InvoiceVoided`, `InvoiceMarkedUncollectible`, `InvoiceDueDateChanged`, `InvoiceCurrencyMismatch` | the invoicing provider (openmeter-provider) |
+| `Invoice` | `InvoiceIssued`, `InvoicePaymentSucceeded`, `InvoicePaymentFailed`, `InvoicePaymentActionRequired`, `InvoicePartiallyPaid`, `InvoicePastDue`, `InvoiceVoided`, `InvoiceMarkedUncollectible`, `InvoiceDueDateChanged`, `InvoiceCurrencyMismatch` | whichever provider writes the `Invoice`'s status: openmeter-provider for the invoices it projects, and stripe-provider for the ones [billing builds](billing-built-invoices.md), which are always in the account's currency and so never record `InvoiceCurrencyMismatch` |
 | `PaymentMethod` | `PaymentMethodAttached`, `PaymentMethodFailed` | the payment method provider (stripe-provider) |
 | `PaymentMethod` | `PaymentMethodExpiringSoon`, `PaymentMethodExpired` | billing, from the card expiry on status |
 | `BillingAccount` | `InvoicingPastDue`, `InvoicingCurrent` | billing, when `InvoicingReady` flips |
