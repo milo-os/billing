@@ -142,3 +142,15 @@ func TestAlignedServiceKeepsItsDay(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// An account's first invoice has all its usage, however long ago.
+func TestUsagePeriodsOnAFirstInvoice(t *testing.T) {
+	var got []string
+	for _, p := range UsagePeriods(d("2026-12-10"), d("2026-08-20"), nil) {
+		got = append(got, p.String())
+	}
+	want := "2026-08-20/2026-09-10 2026-09-10/2026-10-10 2026-10-10/2026-11-10 2026-11-10/2026-12-10"
+	if strings.Join(got, " ") != want {
+		t.Errorf("periods = %v, want %s", got, want)
+	}
+}

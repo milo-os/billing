@@ -14,14 +14,15 @@ import (
 // been billed, whatever the account's invoice day is now; before the first
 // of them, periods are a month. A period is open while late events for it
 // could have arrived since the last invoice date: until LateUsageWindow
-// after it ends. Nothing before usageStartsAt, where billing's usage
+// after it ends. An account that has never been invoiced has every period
+// since its usage starts. Nothing before usageStartsAt, where billing's usage
 // starts, is priced.
 func UsagePeriods(date, usageStartsAt time.Time, invoiced []time.Time) []Period {
 	date = date.UTC()
 	previous := PreviousInvoiceDate(date, invoiced)
 	var out []Period
 	for end := date; end.After(usageStartsAt); end = PreviousInvoiceDate(end, invoiced) {
-		if end.Before(date) && !end.Add(LateUsageWindow).After(previous) {
+		if len(invoiced) > 0 && end.Before(date) && !end.Add(LateUsageWindow).After(previous) {
 			break
 		}
 		start := PreviousInvoiceDate(end, invoiced)

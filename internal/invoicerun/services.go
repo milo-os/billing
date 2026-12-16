@@ -37,7 +37,7 @@ func periods(svc Service, invoiceDay int, until time.Time) []servicePeriod {
 
 	first := svc.BillingStartsAt.UTC()
 	if svc.AlignToInvoiceDate {
-		first = invoiceDateOnOrAfter(first, invoiceDay)
+		first = InvoiceDateOnOrAfter(first, invoiceDay)
 	}
 	ended := func(t time.Time) bool { return svc.EndsAt != nil && !t.Before(*svc.EndsAt) }
 
@@ -68,8 +68,9 @@ func NoPeriodAcross(svc Service, invoiceDay int, date time.Time) bool {
 	return true
 }
 
-// invoiceDateOnOrAfter is the first date with day invoiceDay on or after t.
-func invoiceDateOnOrAfter(t time.Time, invoiceDay int) time.Time {
+// InvoiceDateOnOrAfter is the first invoice date on or after t, for an
+// account invoiced on invoiceDay.
+func InvoiceDateOnOrAfter(t time.Time, invoiceDay int) time.Time {
 	d := time.Date(t.Year(), t.Month(), invoiceDay, 0, 0, 0, 0, time.UTC)
 	if d.Before(t) {
 		d = d.AddDate(0, 1, 0)

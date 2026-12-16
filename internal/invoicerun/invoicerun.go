@@ -204,7 +204,7 @@ type EarlierDay struct {
 // on invoiceDay: never more than a month later, so moving the day brings
 // the next invoice forward and nothing is billed late.
 func NextInvoiceDate(date time.Time, invoiceDay int) time.Time {
-	return invoiceDateOnOrAfter(date.AddDate(0, 0, 1), invoiceDay)
+	return InvoiceDateOnOrAfter(date.AddDate(0, 0, 1), invoiceDay)
 }
 
 // Lines returns what the invoice for in.Date bills, in order: services,

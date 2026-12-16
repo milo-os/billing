@@ -56,7 +56,9 @@ type UsagePricer interface {
 // For each BillingEntitlement it:
 //  1. switches the account, once: its invoice day has to be the day
 //     OpenMeter bills it on, and its switch date, the first invoice date
-//     from then, and when it switched are recorded on the entitlement;
+//     from then, and when it switched are recorded on the entitlement.
+//     One OpenMeter never had a subscription for is billing's from the
+//     start, and gets its invoice day from its first service or usage;
 //  2. works out the next invoice date: its invoice day after the last
 //     frozen draft's date, or the switch date before any;
 //  3. builds the lines due on it with internal/invoicerun, from the
@@ -103,7 +105,16 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 
 	switchDate, switched := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]
 	if !switched {
+		if neverSubscribed(&be) {
+			return r.startAccount(ctx, &be, now)
+		}
 		return r.switchAccount(ctx, &be, now)
+	}
+	// An account billing has invoiced from the start has nothing before its
+	// first invoice date that OpenMeter billed.
+	since, own, err := invoicedSince(&be)
+	if err != nil {
+		return ctrl.Result{}, err
 	}
 	first, err := time.Parse(time.DateOnly, switchDate)
 	if err != nil {
@@ -133,7 +144,11 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 	date := nextInvoiceDate(drafts, first, invoiceDay, now)
 	invoiced := invoiceDates(drafts)
-	if err := r.setInvoiceSchedule(ctx, &be, date, invoiced); err != nil {
+	periodStart := invoicerun.PreviousInvoiceDate(date, invoiced)
+	if own && len(invoiced) == 0 && since.Before(date) {
+		periodStart = since
+	}
+	if err := r.setInvoiceSchedule(ctx, &be, date, periodStart); err != nil {
 		if apierrors.IsConflict(err) {
 			return ctrl.Result{RequeueAfter: time.Second}, nil
 		}
@@ -148,7 +163,11 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if err != nil || retry > 0 {
 		return ctrl.Result{RequeueAfter: retry}, err
 	}
-	services, err := invoicerun.ServicesFromOffers(offers, invoicerun.OpenMeterPeriods{Anchor: anchor, SwitchDate: first})
+	counted, billedBefore := invoicerun.OpenMeterPeriods{Anchor: anchor, SwitchDate: first}, first
+	if own {
+		counted.SwitchDate, billedBefore = time.Time{}, time.Time{}
+	}
+	services, err := invoicerun.ServicesFromOffers(offers, counted)
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("building the account's services: %w", err)
 	}
@@ -156,7 +175,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	// OpenMeter's last invoice, on the switch date, bills the usage
 	// before it.
 	usageStart := be.Status.Offers[0].From.Time
-	if first.After(usageStart) {
+	if !own && first.After(usageStart) {
 		usageStart = first
 	}
 	periods := invoicerun.UsagePeriods(date, usageStart, invoiced)
@@ -169,7 +188,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		Services:     services,
 		Usage:        usage,
 		Billed:       billedLines(drafts, date),
-		BilledBefore: first,
+		BilledBefore: billedBefore,
 	})
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("working out the invoice for %s: %w", date.Format(time.DateOnly), err)
@@ -183,7 +202,11 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	status := draft.Status.DeepCopy()
 	status.Phase = billingv1alpha1.InvoiceDraftPhaseDraft
 	status.Total = draftTotal(draft.Spec.Lines)
-	from := metav1.NewTime(invoicerun.PreviousInvoiceDate(date, invoiced))
+	from := metav1.NewTime(periodStart)
+	if len(periods) == 0 {
+		// It bills no usage, only what's charged in advance from its date.
+		from = metav1.NewTime(date)
+	}
 	status.PeriodStart = &from
 	built := metav1.NewTime(now)
 	status.BuiltAt = &built
@@ -372,10 +395,10 @@ func (r *InvoiceRunReconciler) recordInvoiceDay(ctx context.Context, be *billing
 
 // setInvoiceSchedule puts the account's next invoice date on its
 // entitlement, for the account and the portals to show.
-func (r *InvoiceRunReconciler) setInvoiceSchedule(ctx context.Context, be *billingv1alpha1.BillingEntitlement, date time.Time, invoiced []time.Time) error {
+func (r *InvoiceRunReconciler) setInvoiceSchedule(ctx context.Context, be *billingv1alpha1.BillingEntitlement, date, periodStart time.Time) error {
 	schedule := &billingv1alpha1.InvoiceSchedule{
 		Day:             be.Spec.InvoiceDay,
-		PeriodStart:     metav1.NewTime(invoicerun.PreviousInvoiceDate(date, invoiced)),
+		PeriodStart:     metav1.NewTime(periodStart),
 		NextInvoiceDate: metav1.NewTime(date),
 	}
 	if apiequality.Semantic.DeepEqual(be.Status.InvoiceSchedule, schedule) {
@@ -560,6 +583,10 @@ func (r *InvoiceRunReconciler) periodAnchor(ctx context.Context, be *billingv1al
 			return time.Time{}, 0, fmt.Errorf("reading the date the account's fees are counted from %q: %w", v, err)
 		}
 		return anchor, 0, nil
+	}
+	if _, own := be.Annotations[billingv1alpha1.BillingEntitlementInvoicedSinceAnnotation]; own {
+		// Every service counts from its own start.
+		return time.Time{}, 0, nil
 	}
 	var account billingv1alpha1.BillingAccount
 	if err := r.client.Get(ctx, types.NamespacedName{Namespace: be.Namespace, Name: be.Spec.BillingAccountRef.Name}, &account); err != nil {
