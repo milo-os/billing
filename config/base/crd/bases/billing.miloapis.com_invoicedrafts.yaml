@@ -79,7 +79,9 @@ spec:
                 description: |-
                   Date is the invoice's date, at midnight UTC: the account's invoice
                   date for its upcoming invoice, or the day a separate invoice is made,
-                  which is filled in when it's left out.
+                  which is filled in when it's left out. Only billing changes it, for
+                  an upcoming invoice it's still building, when the account's invoice
+                  day moves.
                 format: date-time
                 type: string
               daysUntilDue:
@@ -258,8 +260,6 @@ spec:
             x-kubernetes-validations:
             - message: billingAccountRef is immutable
               rule: self.billingAccountRef == oldSelf.billingAccountRef
-            - message: date is immutable
-              rule: self.date == oldSelf.date
           status:
             description: InvoiceDraftStatus is where a draft is.
             properties:
@@ -359,6 +359,13 @@ spec:
                 description: ObservedGeneration is the generation billing last built.
                 format: int64
                 type: integer
+              periodStart:
+                description: |-
+                  PeriodStart is when the period an upcoming invoice covers starts: the
+                  date of the invoice before it, a month earlier unless the account's
+                  invoice day moved. The period ends on spec.date.
+                format: date-time
+                type: string
               phase:
                 description: Phase is Draft, Frozen, Held, Sent or Skipped.
                 enum:

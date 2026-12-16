@@ -249,7 +249,8 @@ spec:
                   on once billing builds its invoices. Billing sets it from the first
                   day the account uses anything, committed or usage, moving the 29th
                   to the 31st to the 1st. It stays fixed after that: staff can move it
-                  as an exception, and the next invoice covers the gap. Once set, it
+                  as an exception. The next invoice is then the first time the new day
+                  comes round, and covers the days since the last one. Once set, it
                   can't be removed. It replaces contract.billingDay and
                   billingDayOfMonth, which billing providers read until then.
                 format: int32
@@ -342,6 +343,33 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              invoiceDays:
+                description: |-
+                  InvoiceDays is every invoice day the account has had since billing
+                  started building its invoices, oldest first. A service lined up with
+                  the invoice date keeps the day it was made under, so moving the day
+                  doesn't change periods already billed.
+                items:
+                  description: InvoiceDayChange is an invoice day an account was moved
+                    to.
+                  properties:
+                    day:
+                      description: Day of the month, 1 to 28.
+                      format: int32
+                      maximum: 28
+                      minimum: 1
+                      type: integer
+                    from:
+                      description: From is when the account was moved to it.
+                      format: date-time
+                      type: string
+                  required:
+                  - day
+                  - from
+                  type: object
+                maxItems: 500
+                type: array
+                x-kubernetes-list-type: atomic
               observedGeneration:
                 description: |-
                   ObservedGeneration is the most recent generation observed by the

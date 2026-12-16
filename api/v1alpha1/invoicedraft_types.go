@@ -74,7 +74,6 @@ const NontaxableTaxCode = "txcd_00000000"
 // InvoiceDraftSpec is an invoice before it's sent.
 //
 // +kubebuilder:validation:XValidation:rule="self.billingAccountRef == oldSelf.billingAccountRef",message="billingAccountRef is immutable"
-// +kubebuilder:validation:XValidation:rule="self.date == oldSelf.date",message="date is immutable"
 type InvoiceDraftSpec struct {
 	// BillingAccountRef is the billing account the invoice is for, in the
 	// same namespace.
@@ -84,7 +83,9 @@ type InvoiceDraftSpec struct {
 
 	// Date is the invoice's date, at midnight UTC: the account's invoice
 	// date for its upcoming invoice, or the day a separate invoice is made,
-	// which is filled in when it's left out.
+	// which is filled in when it's left out. Only billing changes it, for
+	// an upcoming invoice it's still building, when the account's invoice
+	// day moves.
 	//
 	// +kubebuilder:validation:Required
 	Date metav1.Time `json:"date"`
@@ -348,6 +349,13 @@ type InvoiceDraftStatus struct {
 	//
 	// +kubebuilder:validation:Optional
 	Phase InvoiceDraftPhase `json:"phase,omitempty"`
+
+	// PeriodStart is when the period an upcoming invoice covers starts: the
+	// date of the invoice before it, a month earlier unless the account's
+	// invoice day moved. The period ends on spec.date.
+	//
+	// +kubebuilder:validation:Optional
+	PeriodStart *metav1.Time `json:"periodStart,omitempty"`
 
 	// Total is the sum of the lines after their discounts, before tax.
 	//

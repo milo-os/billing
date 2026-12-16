@@ -85,6 +85,21 @@ func TestInvoiceDraftWebhook_BillingLines(t *testing.T) {
 		t.Error("asked IAM about an update that doesn't touch billing's lines")
 	}
 
+	// Only billing moves an upcoming invoice, and only while it's building it.
+	moved := draft(service)
+	moved.Spec.Date = metav1.NewTime(day.AddDate(0, 0, 5))
+	if _, err := w.ValidateUpdate(as(controller), draft(service), moved); err != nil {
+		t.Errorf("billing moving the upcoming invoice: %v", err)
+	}
+	if _, err := w.ValidateUpdate(as("staff@example.com"), draft(service), moved); !apierrors.IsInvalid(err) {
+		t.Errorf("staff moving the upcoming invoice: err = %v, want Invalid", err)
+	}
+	frozen := draft(service)
+	frozen.Status.Phase = billingv1alpha1.InvoiceDraftPhaseFrozen
+	if _, err := w.ValidateUpdate(as(controller), frozen, moved); !apierrors.IsInvalid(err) {
+		t.Errorf("billing moving a frozen invoice: err = %v, want Invalid", err)
+	}
+
 	// Whoever asks is who added the line, whatever they say.
 	claimed := draft(staff)
 	claimed.Spec.Lines[0].Quantity, claimed.Spec.Lines[0].UnitAmount, claimed.Spec.Lines[0].AddedBy = "1", "150.00", "sam@example.com"

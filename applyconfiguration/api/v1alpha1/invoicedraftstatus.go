@@ -12,11 +12,14 @@ import (
 
 // InvoiceDraftStatusApplyConfiguration represents a declarative configuration of the InvoiceDraftStatus type for use
 // with apply.
-//
 // InvoiceDraftStatus is where a draft is.
 type InvoiceDraftStatusApplyConfiguration struct {
 	// Phase is Draft, Frozen, Held, Sent or Skipped.
 	Phase *apiv1alpha1.InvoiceDraftPhase `json:"phase,omitempty"`
+	// PeriodStart is when the period an upcoming invoice covers starts: the
+	// date of the invoice before it, a month earlier unless the account's
+	// invoice day moved. The period ends on spec.date.
+	PeriodStart *v1.Time `json:"periodStart,omitempty"`
 	// Total is the sum of the lines after their discounts, before tax.
 	Total *string `json:"total,omitempty"`
 	// BuiltAt is when billing last built its lines.
@@ -49,6 +52,14 @@ func InvoiceDraftStatus() *InvoiceDraftStatusApplyConfiguration {
 // If called multiple times, the Phase field is set to the value of the last call.
 func (b *InvoiceDraftStatusApplyConfiguration) WithPhase(value apiv1alpha1.InvoiceDraftPhase) *InvoiceDraftStatusApplyConfiguration {
 	b.Phase = &value
+	return b
+}
+
+// WithPeriodStart sets the PeriodStart field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the PeriodStart field is set to the value of the last call.
+func (b *InvoiceDraftStatusApplyConfiguration) WithPeriodStart(value v1.Time) *InvoiceDraftStatusApplyConfiguration {
+	b.PeriodStart = &value
 	return b
 }
 
