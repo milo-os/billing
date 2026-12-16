@@ -27,4 +27,5 @@ func SetObjectDefaults_BillingOperator(in *BillingOperator) {
 	}
 	SetDefaults_PaymentTermsApplicationEmailsConfig(&in.PaymentTermsApplicationEmails)
 	SetDefaults_InvoiceChecksConfig(&in.InvoiceChecks)
+	SetDefaults_InvoiceHeldEmailsConfig(&in.InvoiceHeldEmails)
 }

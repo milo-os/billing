@@ -266,6 +266,16 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				if err = (&controller.InvoiceSendReconciler{}).SetupWithManager(mgr); err != nil {
 					return fmt.Errorf("creating invoice send controller: %w", err)
 				}
+				if emails := serverConfig.PaymentTermsApplicationEmails; serverConfig.InvoiceHeldEmails.Disabled {
+					setupLog.Info("held invoice emails disabled")
+				} else if err = (&controller.InvoiceHeldEmailReconciler{
+					EmailNamespace:      emails.EmailNamespace,
+					EmailTemplate:       serverConfig.InvoiceHeldEmails.Template,
+					SupportEmailAddress: *emails.SupportEmailAddress,
+					StaffPortalURL:      emails.StaffPortalURL,
+				}).SetupWithManager(mgr); err != nil {
+					return fmt.Errorf("creating held invoice email controller: %w", err)
+				}
 				if err = (&controller.InvoiceLineActivityReconciler{}).SetupWithManager(mgr); err != nil {
 					return fmt.Errorf("creating invoice line activity controller: %w", err)
 				}

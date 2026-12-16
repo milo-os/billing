@@ -508,6 +508,10 @@ the invoice passes the checks.
 | Physical maximum | Usage is above what the account's servers could use in the hours they ran |
 | Zero on an active server | A server is active and its usage is zero |
 
+Support gets one email for each held invoice, with the account, the amount,
+why it's held and a link to it in the staff portal. It can be turned off
+(`invoiceHeldEmails`).
+
 The limits are configuration (`invoiceChecks`), and each of the first three
 can be turned off. Amounts are after discounts and before tax. Separate
 invoices staff make aren't checked: someone has just looked at them. A

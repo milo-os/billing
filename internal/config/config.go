@@ -100,6 +100,33 @@ type BillingOperator struct {
 	// InvoiceChecks sets when an invoice looks wrong enough to be held for
 	// staff instead of sent.
 	InvoiceChecks InvoiceChecksConfig `json:"invoiceChecks"`
+
+	// InvoiceHeldEmails configures the email support gets when an invoice is
+	// held.
+	InvoiceHeldEmails InvoiceHeldEmailsConfig `json:"invoiceHeldEmails"`
+}
+
+// +k8s:deepcopy-gen=true
+
+// InvoiceHeldEmailsConfig configures the email support gets when billing
+// holds an invoice. It's sent the same way as the notice of a payment terms
+// application: to paymentTermsApplicationEmails' supportEmailAddress, from
+// its emailNamespace, with links to its staffPortalURL.
+type InvoiceHeldEmailsConfig struct {
+	// Disabled turns the emails off.
+	Disabled bool `json:"disabled,omitempty"`
+
+	// Template is the EmailTemplate. Defaults to the template's published
+	// name.
+	Template string `json:"template,omitempty"`
+}
+
+// SetDefaults_InvoiceHeldEmailsConfig sets defaults for
+// InvoiceHeldEmailsConfig.
+func SetDefaults_InvoiceHeldEmailsConfig(obj *InvoiceHeldEmailsConfig) {
+	if obj.Template == "" {
+		obj.Template = "emailtemplates.notification.miloapis.com-invoiceheldemailtemplate"
+	}
 }
 
 // +k8s:deepcopy-gen=true

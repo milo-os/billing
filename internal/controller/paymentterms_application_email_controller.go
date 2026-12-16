@@ -137,10 +137,13 @@ func (r *PaymentTermsApplicationEmailReconciler) Reconcile(ctx context.Context, 
 		if !ok {
 			continue
 		}
-		if err := r.ensureEmail(ctx, email); err != nil {
+		created, err := createEmailOnce(ctx, r.client, r.reader, email)
+		if err != nil {
 			return ctrl.Result{}, fmt.Errorf("sending %s email: %w", event, err)
 		}
-		logger.Info("Sent payment terms application email", "event", event, "email", email.Name)
+		if created {
+			logger.Info("Sent payment terms application email", "event", event, "email", email.Name)
+		}
 	}
 
 	return ctrl.Result{}, nil
@@ -353,19 +356,36 @@ func (r *PaymentTermsApplicationEmailReconciler) buildEmail(
 	return email, true, nil
 }
 
-// ensureEmail creates the Email unless an earlier reconcile already did.
-func (r *PaymentTermsApplicationEmailReconciler) ensureEmail(ctx context.Context, email *notificationv1alpha1.Email) error {
+// createEmailOnce creates an Email unless an earlier reconcile already did,
+// and reports whether it did.
+func createEmailOnce(ctx context.Context, c client.Client, reader client.Reader, email *notificationv1alpha1.Email) (bool, error) {
 	existing := &notificationv1alpha1.Email{}
-	switch err := r.reader.Get(ctx, client.ObjectKeyFromObject(email), existing); {
+	switch err := reader.Get(ctx, client.ObjectKeyFromObject(email), existing); {
 	case err == nil:
-		return nil
+		return false, nil
 	case !apierrors.IsNotFound(err):
-		return err
+		return false, err
 	}
-	if err := r.client.Create(ctx, email); err != nil && !apierrors.IsAlreadyExists(err) {
-		return err
+	if err := c.Create(ctx, email); err != nil {
+		if apierrors.IsAlreadyExists(err) {
+			return false, nil
+		}
+		return false, err
 	}
-	return nil
+	return true, nil
+}
+
+// emailsServed reports whether the control plane serves Milo's notification
+// Emails. Billing's own e2e cluster doesn't.
+func emailsServed(mgr ctrl.Manager) (bool, error) {
+	gvk := notificationv1alpha1.SchemeGroupVersion.WithKind("Email")
+	if _, err := mgr.GetRESTMapper().RESTMapping(gvk.GroupKind(), gvk.Version); err != nil {
+		if apimeta.IsNoMatchError(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("looking up %s: %w", gvk, err)
+	}
+	return true, nil
 }
 
 func paymentOptionLabel(option billingv1alpha1.ApplicationPaymentOption) string {
@@ -416,13 +436,13 @@ func (r *PaymentTermsApplicationEmailReconciler) SetupWithManager(mgr ctrl.Manag
 	if r.MaxEventAge <= 0 {
 		return fmt.Errorf("max event age must be positive, got %s", r.MaxEventAge)
 	}
-	gvk := notificationv1alpha1.SchemeGroupVersion.WithKind("Email")
-	if _, err := mgr.GetRESTMapper().RESTMapping(gvk.GroupKind(), gvk.Version); err != nil {
-		if apimeta.IsNoMatchError(err) {
-			mgr.GetLogger().Info("Milo's notification Email API isn't served, so payment terms application emails are off", "kind", gvk.String())
-			return nil
-		}
-		return fmt.Errorf("looking up %s: %w", gvk, err)
+	served, err := emailsServed(mgr)
+	if err != nil {
+		return err
+	}
+	if !served {
+		mgr.GetLogger().Info("Milo's notification Email API isn't served, so payment terms application emails are off")
+		return nil
 	}
 	r.client = mgr.GetClient()
 	r.reader = mgr.GetAPIReader()
