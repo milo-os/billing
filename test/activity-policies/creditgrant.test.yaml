@@ -1,0 +1,325 @@
+# CreditGrant: credit given to a billing account, and cancelled.
+policy_files:
+- ../../config/components/activity-policies
+tests:
+- name: gives credit
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: create
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: credit-x7k2p
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/creditgrants/credit-x7k2p
+    responseStatus:
+      code: 201
+    requestObject:
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+    responseObject:
+      metadata:
+        name: credit-x7k2p
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+  exp_rule: create
+  exp_summary: 'alice@example.com gave billing account acme USD 40.00 of credit: For the outage'
+- name: gives credit that expires
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: create
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: credit-x7k2p
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/creditgrants/credit-x7k2p
+    responseStatus:
+      code: 201
+    requestObject:
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+    responseObject:
+      metadata:
+        name: credit-x7k2p
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+        expiresAfter: 2160h0m0s
+  exp_rule: create
+  exp_summary: 'alice@example.com gave billing account acme USD 40.00 of credit, which expires after 90 days: For the outage'
+- name: gives credit that expires within hours
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: create
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: credit-x7k2p
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/creditgrants/credit-x7k2p
+    responseStatus:
+      code: 201
+    requestObject:
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+    responseObject:
+      metadata:
+        name: credit-x7k2p
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+        expiresAfter: 36h0m0s
+  exp_rule: create
+  exp_summary: 'alice@example.com gave billing account acme USD 40.00 of credit, which expires after 36 hours: For the outage'
+- name: gives credit, without the stored object
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: create
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: credit-x7k2p
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/creditgrants/credit-x7k2p
+    responseStatus:
+      code: 201
+  exp_rule: create-fallback
+  exp_summary: 'alice@example.com gave credit credit-x7k2p'
+- name: billing's own writes are not someone's doing
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: create
+    user:
+      username: system:serviceaccount:billing-system:billing
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: credit-x7k2p
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/creditgrants/credit-x7k2p
+    responseStatus:
+      code: 201
+    requestObject:
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+    responseObject:
+      metadata:
+        name: credit-x7k2p
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+  exp_no_match: true
+- name: cancels whats left
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: patch
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: credit-x7k2p
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/creditgrants/credit-x7k2p
+    responseStatus:
+      code: 200
+    requestObject:
+      spec:
+        voided: true
+    responseObject:
+      metadata:
+        name: credit-x7k2p
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+        voided: true
+      status:
+        phase: Active
+        used: '15.00'
+        remaining: '25.00'
+  exp_rule: cancel
+  exp_summary: "alice@example.com cancelled the USD 25.00 left of billing account acme's USD 40.00 credit: For the outage"
+- name: cancels with the whole object
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: update
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: credit-x7k2p
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/creditgrants/credit-x7k2p
+    responseStatus:
+      code: 200
+    requestObject:
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+        voided: true
+    responseObject:
+      metadata:
+        name: credit-x7k2p
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+        voided: true
+      status:
+        phase: Active
+        used: '15.00'
+        remaining: '25.00'
+  exp_rule: cancel
+  exp_summary: "alice@example.com cancelled the USD 25.00 left of billing account acme's USD 40.00 credit: For the outage"
+- name: cancels before billing has looked at it
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: patch
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: credit-x7k2p
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/creditgrants/credit-x7k2p
+    responseStatus:
+      code: 200
+    requestObject:
+      spec:
+        voided: true
+    responseObject:
+      metadata:
+        name: credit-x7k2p
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+        voided: true
+  exp_rule: cancel-unused
+  exp_summary: "alice@example.com cancelled billing account acme's USD 40.00 credit: For the outage"
+- name: labels a cancelled credit
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: update
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: credit-x7k2p
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/creditgrants/credit-x7k2p
+    responseStatus:
+      code: 200
+    requestObject:
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+        voided: true
+    responseObject:
+      metadata:
+        name: credit-x7k2p
+        namespace: organization-acme
+      spec:
+        billingAccountRef:
+          name: acme
+        amount: '40.00'
+        currency: USD
+        reason: Goodwill
+        description: For the outage
+        voided: true
+      status:
+        phase: Voided
+        used: '15.00'
+        remaining: '0.00'
+  exp_rule: update-fallback
+  exp_summary: 'alice@example.com updated credit credit-x7k2p'
+- name: deletes credit
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: delete
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: credit-x7k2p
+      namespace: organization-acme
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/organization-acme/creditgrants/credit-x7k2p
+    responseStatus:
+      code: 200
+  exp_rule: delete
+  exp_summary: 'alice@example.com deleted credit credit-x7k2p'

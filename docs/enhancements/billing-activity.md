@@ -85,6 +85,7 @@ annotations). Its detail goes in annotations with the
 | `currency` | ISO 4217 code |
 | `amount` | total for issued, paid and voided invoices; the amount attempted for payments |
 | `amount-paid`, `amount-due` | decimal strings, as on Invoice status |
+| `credit` | how much of the account's credit the invoice used, or gave back when it was voided; unset for none. On a paid invoice, set only when credit paid all of it, with the same `amount` |
 | `due-date`, `previous-due-date`, `next-attempt` | RFC 3339 UTC |
 | `decline-reason` | a `DeclineReason` |
 | `payment-method` | PaymentMethod name |
@@ -111,16 +112,16 @@ the attempt never reached a decision.
 
 | Reason | When | Summary |
 | --- | --- | --- |
-| `InvoiceIssued` | Invoice first issued as `Open` | The October 2026 invoice for billing account acme was issued: USD 482.19, due 30 November 2026 |
-| `InvoicePaymentSucceeded` | moves to `Paid` | The October 2026 invoice for billing account acme was paid: USD 482.19 |
+| `InvoiceIssued` | Invoice first issued as `Open` | The October 2026 invoice for billing account acme was issued: USD 482.19, due 30 November 2026. With credit: USD 482.19 less USD 40.00 credit. USD 442.19 is due on 30 November 2026 |
+| `InvoicePaymentSucceeded` | moves to `Paid` | The October 2026 invoice for billing account acme was paid: USD 482.19 ("of credit" when credit paid all of it) |
 | `InvoicePaymentFailed` | each declined or failed charge attempt | Payment of USD 482.19 for the October 2026 invoice for billing account acme was declined (insufficient funds). Next attempt on 5 November 2026 |
 | `InvoicePaymentActionRequired` | the charge needs 3-D Secure / SCA | Payment of USD 482.19 for the October 2026 invoice for billing account acme needs the card holder to confirm it |
 | `InvoicePartiallyPaid` | `amountPaid` > 0 and `amountDue` > 0 | USD 200.00 was received for the October 2026 invoice for billing account acme; USD 282.19 is still due |
 | `InvoicePastDue` | moves to `PastDue` | The October 2026 invoice for billing account acme is past due: USD 482.19 outstanding |
-| `InvoiceVoided` | moves to `Void` from a voided invoice | The October 2026 invoice for billing account acme was voided |
+| `InvoiceVoided` | moves to `Void` from a voided invoice | The October 2026 invoice for billing account acme was voided, which gave back USD 40.00 of credit |
 | `InvoiceMarkedUncollectible` | moves to `Void` from an uncollectible invoice | The October 2026 invoice (ACME-0042) for billing account acme was marked uncollectible: USD 482.19 unpaid |
 | `InvoiceDueDateChanged` | the due date changes while `Open` or `PastDue` | The due date of the October 2026 invoice (ACME-0042) for billing account acme moved from 30 November 2026 to 15 December 2026 |
-| `InvoiceSent` | each time an invoice is emailed, re-sends included | Invoice ACME-0042 for billing account acme was emailed: USD 482.19, due 30 November 2026 |
+| `InvoiceSent` | each time an invoice is emailed, re-sends included | Invoice ACME-0042 for billing account acme was emailed: USD 482.19, due 30 November 2026. With credit, as for `InvoiceIssued` |
 | `InvoiceCurrencyMismatch` | `Ready=False`, reason `CurrencyMismatch` | (staff only) The October 2026 invoice for billing account acme is in EUR, which does not match the billing account's currency |
 | `PaymentMethodAttached` | the card is confirmed and chargeable | Visa ending 4242 was added to billing account acme and is ready to use |
 | `PaymentMethodFailed` | card setup declined or failed | Payment method card-1 could not be added to billing account acme: the card was declined (insufficient funds) |
@@ -182,6 +183,19 @@ the reason, so an event missing its detail still reaches the timeline.
 The `BillingAccount` policy also gets an audit rule for a person setting
 `spec.defaultPaymentMethodRef` with a merge patch, so the timeline says "made
 payment method card-1 the default" instead of "updated billing account".
+
+### Credits
+
+The `CreditGrant` policy records staff giving and cancelling credit, from
+audit events, on the organization's timeline. The description is on it
+because customers can read that on the grant.
+
+| Action | Summary |
+| --- | --- |
+| Give credit | Jo gave billing account acme USD 40.00 of credit, which expires after 90 days: For the outage |
+| Cancel it | Jo cancelled the USD 25.00 left of billing account acme's USD 40.00 credit: For the outage |
+
+What an invoice used of it is on the invoice's own entries.
 
 ### Contracts
 
