@@ -4,6 +4,7 @@ package validation
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -143,7 +144,7 @@ func TestCompleteStaffLine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := tt.line
-			errs := CompleteStaffLine(&got, tt.pricing, staffLineAccount(), staffLineNow, field.NewPath("spec", "lines").Index(0))
+			errs := CompleteStaffLine(&got, tt.pricing, staffDays("2027-01-15", "2027-02-15"), field.NewPath("spec", "lines").Index(0))
 			assertErr(t, errs, tt.wantErr)
 			if tt.wantErr == "" && !sameStaffLine(got, tt.want) {
 				t.Errorf("line = %+v\nwant   %+v", got, tt.want)
@@ -255,12 +256,80 @@ func TestValidateInvoiceDraftDelete(t *testing.T) {
 	assertErr(t, ValidateInvoiceDraftDelete(context.Background(), account, draft(billingv1alpha1.InvoiceDraftPhaseHeld)), "record of what was billed")
 	// Its account is gone, so it goes too.
 	assertErr(t, ValidateInvoiceDraftDelete(context.Background(), staffLineReader(t), draft(billingv1alpha1.InvoiceDraftPhaseSent)), "")
+}
 
-	ownedBy := func(apiVersion string) *billingv1alpha1.InvoiceDraft {
-		d := draft(billingv1alpha1.InvoiceDraftPhaseSent)
-		d.OwnerReferences = []metav1.OwnerReference{{APIVersion: apiVersion, Kind: "BillingAccount", Name: "acme", UID: "replaced"}}
-		return d
+func TestValidateInvoiceDraftDueDate(t *testing.T) {
+	card, terms := staffLineAccount(), staffLineAccount()
+	terms.Status.PaymentArrangement = &billingv1alpha1.BillingAccountPaymentArrangement{Type: billingv1alpha1.BillingArrangementTypeInvoice}
+	draft := draftDueIn(45, separate(billingv1alpha1.InvoiceDraftSendManual))
+	assertErr(t, ValidateInvoiceDraftDueDate(draft, terms), "")
+	assertErr(t, ValidateInvoiceDraftDueDate(draft, card), "isn't on payment terms")
+	draft.Spec.DaysUntilDue = nil
+	assertErr(t, ValidateInvoiceDraftDueDate(draft, card), "")
+}
+
+func TestStaffLineDefaultPeriod(t *testing.T) {
+	entitlement := func(day int32, switched bool) *billingv1alpha1.BillingEntitlement {
+		be := &billingv1alpha1.BillingEntitlement{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "org-acme", Name: "acme"},
+			Spec: billingv1alpha1.BillingEntitlementSpec{
+				BillingAccountRef: billingv1alpha1.BillingAccountRef{Name: "acme"}, InvoiceDay: day,
+			},
+		}
+		if switched {
+			be.Annotations = map[string]string{billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation: "2027-02-01"}
+		}
+		return be
 	}
-	assertErr(t, ValidateInvoiceDraftDelete(context.Background(), account, ownedBy(billingv1alpha1.GroupVersion.String())), "")
-	assertErr(t, ValidateInvoiceDraftDelete(context.Background(), account, ownedBy("other.example.com/v1")), "record of what was billed")
+	tests := []struct {
+		name string
+		objs []client.Object
+		want *billingv1alpha1.BilledPeriod
+	}{
+		{name: "no entitlement", want: staffDays("2027-01-15", "2027-02-15")},
+		{name: "OpenMeter bills it", objs: []client.Object{entitlement(1, false)}, want: staffDays("2027-01-15", "2027-02-15")},
+		{name: "billing does, on another day", objs: []client.Object{entitlement(1, true)}, want: staffDays("2027-01-01", "2027-02-01")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := StaffLineDefaultPeriod(context.Background(), staffLineReader(t, tt.objs...), staffLineAccount(), staffLineNow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !got.Start.Equal(&tt.want.Start) || !got.End.Equal(&tt.want.End) {
+				t.Errorf("period = %s to %s, want %s to %s", got.Start, got.End, tt.want.Start, tt.want.End)
+			}
+		})
+	}
+}
+
+func TestRecordStaffLineChanges(t *testing.T) {
+	hands := remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Discount = "30.00" })
+	cable := remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Description, l.Amount = "Cable", "12.00" })
+	more := remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Quantity, l.Amount = "3", "450.00" })
+	service := draftLine(billingv1alpha1.InvoiceLineSourceService, "1000.00")
+	added, changed, removed := billingv1alpha1.EventReasonInvoiceLineAdded, billingv1alpha1.EventReasonInvoiceLineChanged, billingv1alpha1.EventReasonInvoiceLineRemoved
+	tests := []struct {
+		name     string
+		old, new *billingv1alpha1.InvoiceDraft
+		want     []StaffLineChange
+	}{
+		{name: "a new invoice", new: invoiceDraft("", hands), want: []StaffLineChange{{added, "sam", "Remote hands", "270.00"}}},
+		{name: "a line added", old: invoiceDraft("", service, hands), new: invoiceDraft("", service, hands, cable), want: []StaffLineChange{{added, "sam", "Cable", "12.00"}}},
+		{name: "one of two the same removed", old: invoiceDraft("", hands, hands), new: invoiceDraft("", hands), want: []StaffLineChange{{removed, "sam", "Remote hands", "270.00"}}},
+		{name: "a line changed", old: invoiceDraft("", hands, cable), new: invoiceDraft("", more, cable), want: []StaffLineChange{{changed, "sam", "Remote hands", "450.00"}}},
+		{name: "one changed and one removed", old: invoiceDraft("", hands, cable), new: invoiceDraft("", more), want: []StaffLineChange{{changed, "sam", "Remote hands", "450.00"}, {removed, "sam", "Cable", "12.00"}}},
+		{name: "billing's own lines", old: invoiceDraft("", service, hands), new: invoiceDraft("", hands)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := RecordStaffLineChanges(tt.old, tt.new, ChangedStaffLines(tt.old, tt.new), "sam"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := StaffLineChanges(tt.new)
+			if err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("changes = %+v (%v), want %+v", got, err, tt.want)
+			}
+		})
+	}
 }

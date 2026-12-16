@@ -42,6 +42,11 @@ func separate(send billingv1alpha1.InvoiceDraftSend, lines ...billingv1alpha1.In
 	return d
 }
 
+func draftDueIn(days int32, d *billingv1alpha1.InvoiceDraft) *billingv1alpha1.InvoiceDraft {
+	d.Spec.DaysUntilDue = &days
+	return d
+}
+
 func TestValidateInvoiceDraftCreate(t *testing.T) {
 	service := draftLine(billingv1alpha1.InvoiceLineSourceService, "1000.00")
 	staff := draftLine(billingv1alpha1.InvoiceLineSourceStaff, "250.00")
@@ -71,6 +76,8 @@ func TestValidateInvoiceDraftCreate(t *testing.T) {
 			}(),
 			wantErr: "use another name",
 		},
+		{name: "a separate invoice with its own due date", draft: draftDueIn(45, separate(manual, staff))},
+		{name: "the upcoming invoice with one", draft: draftDueIn(45, invoiceDraft("", service)), opts: billing, wantErr: "only a separate invoice has its own due date"},
 		{name: "staff making the upcoming invoice", draft: invoiceDraft("", staff), wantErr: "only billing makes an account's upcoming invoice"},
 		{name: "staff adding a billing line", draft: separate(manual, service), wantErr: "only billing writes"},
 		{
@@ -186,6 +193,8 @@ func TestValidateInvoiceDraftUpdate(t *testing.T) {
 		{name: "changing one being sent", old: separate(now, staff), new: separate(now, staff, staff), wantErr: "being sent"},
 		{name: "making one the upcoming invoice", old: separate(manual, staff), new: separate(onDate, staff), wantErr: "can't change from Manual to OnDate"},
 		{name: "sending the upcoming invoice early", old: separate("", staff), new: separate(now, staff), wantErr: "can't change from OnDate to Now"},
+		{name: "changing when one is due", old: separate(manual, staff), new: draftDueIn(45, separate(now, staff))},
+		{name: "changing when one being sent is due", old: separate(now, staff), new: draftDueIn(45, separate(now, staff)), wantErr: "can have its due date changed"},
 		{name: "spelling out the default", old: separate("", staff), new: separate(onDate, staff)},
 		{
 			name: "releasing a held draft",

@@ -26,6 +26,10 @@ type InvoiceDraftStatusApplyConfiguration struct {
 	UsageCompleteThrough *v1.Time `json:"usageCompleteThrough,omitempty"`
 	// Holds says why a held draft was held.
 	Holds []InvoiceDraftHoldApplyConfiguration `json:"holds,omitempty"`
+	// Preview is what a separate invoice would come to with tax, while staff
+	// prepare it (spec.send Manual). The invoicing provider writes it, and
+	// works it out again when the draft changes.
+	Preview *InvoiceDraftPreviewApplyConfiguration `json:"preview,omitempty"`
 	// InvoiceRef is the Invoice billing created when the draft was sent.
 	InvoiceRef *LocalInvoiceReferenceApplyConfiguration `json:"invoiceRef,omitempty"`
 	// Conditions are the latest observations of the draft's state.
@@ -82,6 +86,14 @@ func (b *InvoiceDraftStatusApplyConfiguration) WithHolds(values ...*InvoiceDraft
 		}
 		b.Holds = append(b.Holds, *values[i])
 	}
+	return b
+}
+
+// WithPreview sets the Preview field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Preview field is set to the value of the last call.
+func (b *InvoiceDraftStatusApplyConfiguration) WithPreview(value *InvoiceDraftPreviewApplyConfiguration) *InvoiceDraftStatusApplyConfiguration {
+	b.Preview = value
 	return b
 }
 

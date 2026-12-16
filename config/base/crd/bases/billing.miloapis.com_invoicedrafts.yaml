@@ -82,6 +82,16 @@ spec:
                   which is filled in when it's left out.
                 format: date-time
                 type: string
+              daysUntilDue:
+                description: |-
+                  DaysUntilDue is how many days the customer has to pay a separate
+                  invoice, in place of the net days of the account's payment terms. Only
+                  for an account on payment terms, whose invoices are sent rather than
+                  charged to its payment method.
+                format: int32
+                maximum: 365
+                minimum: 1
+                type: integer
               lines:
                 description: |-
                   Lines are the invoice's lines. Billing rebuilds the lines it writes
@@ -358,6 +368,62 @@ spec:
                 - Sent
                 - Skipped
                 type: string
+              preview:
+                description: |-
+                  Preview is what a separate invoice would come to with tax, while staff
+                  prepare it (spec.send Manual). The invoicing provider writes it, and
+                  works it out again when the draft changes.
+                properties:
+                  amountDue:
+                    description: |-
+                      AmountDue is what the customer would be asked to pay: TotalWithTax
+                      with StartingBalance applied.
+                    pattern: ^-?[0-9]+(\.[0-9]+)?$
+                    type: string
+                  lineTaxes:
+                    description: LineTaxes is the tax on each of the draft's lines,
+                      in their order.
+                    items:
+                      pattern: ^-?[0-9]+(\.[0-9]+)?$
+                      type: string
+                    maxItems: 250
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  message:
+                    description: |-
+                      Message says why the amounts couldn't be worked out. The rest is
+                      unset with it.
+                    maxLength: 1024
+                    type: string
+                  observedGeneration:
+                    description: |-
+                      ObservedGeneration is the generation of the draft that was previewed.
+                      When it's older than the draft's, the draft has changed and a new
+                      preview is on its way.
+                    format: int64
+                    type: integer
+                  startingBalance:
+                    description: |-
+                      StartingBalance is the account's balance the provider carries onto
+                      the invoice: positive for what the customer already owes, negative
+                      for credit.
+                    pattern: ^-?[0-9]+(\.[0-9]+)?$
+                    type: string
+                  tax:
+                    description: |-
+                      Tax is the invoice's tax, from the customer's address, tax IDs and
+                      exemptions and each line's tax code.
+                    pattern: ^-?[0-9]+(\.[0-9]+)?$
+                    type: string
+                  totalWithTax:
+                    description: |-
+                      TotalWithTax is the invoice's total: its lines after their
+                      discounts, plus tax.
+                    pattern: ^-?[0-9]+(\.[0-9]+)?$
+                    type: string
+                required:
+                - observedGeneration
+                type: object
               total:
                 description: Total is the sum of the lines after their discounts,
                   before tax.

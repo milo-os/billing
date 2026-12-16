@@ -4,7 +4,9 @@ package validation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math/big"
 	"regexp"
 	"strings"
 	"time"
@@ -19,9 +21,8 @@ import (
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 )
 
-// Limits on what staff type on a line: the quantity and unit price a
-// charge takes, which are tighter than what billing writes on its own
-// lines.
+// Limits on what staff type on a line, which are tighter than what billing
+// writes on its own lines.
 const (
 	staffLineDescriptionMaxLength = 256
 	staffLineUnitMaxLength        = 64
@@ -79,16 +80,24 @@ func StaffLinePricing(ctx context.Context, c client.Reader, line *billingv1alpha
 	if line.ServicePricing == "" {
 		return nil
 	}
-	return chargePricing(ctx, c, &billingv1alpha1.ChargeServicePricingRef{Name: line.ServicePricing})
+	if c == nil {
+		return nil
+	}
+	var pricing billingv1alpha1.ServicePricing
+	if c.Get(ctx, types.NamespacedName{Namespace: defaultPricingNamespace, Name: line.ServicePricing}, &pricing) != nil {
+		return nil
+	}
+	return &pricing
 }
 
 // CompleteStaffLine fills in what staff left out of a line they add or
 // change, from its catalog item: description, unit price, unit, SKU and tax
-// code. The service period defaults to the account's current billing
-// period. Its amount and discount are always worked out here; an error says
-// why they couldn't be. pricing and account may be nil.
+// code. The service period defaults to defaultPeriod, the account's current
+// billing period (see StaffLineDefaultPeriod). Its amount and discount are
+// always worked out here; an error says why they couldn't be. pricing and
+// defaultPeriod may be nil.
 func CompleteStaffLine(line *billingv1alpha1.InvoiceLine, pricing *billingv1alpha1.ServicePricing,
-	account *billingv1alpha1.BillingAccount, now time.Time, fldPath *field.Path) field.ErrorList {
+	defaultPeriod *billingv1alpha1.BilledPeriod, fldPath *field.Path) field.ErrorList {
 	// Never staff's to set: it's the catalog item's, and internal.
 	line.SKU = ""
 	if pricing != nil {
@@ -114,16 +123,8 @@ func CompleteStaffLine(line *billingv1alpha1.InvoiceLine, pricing *billingv1alph
 			}
 		}
 	}
-	if line.Period == nil && account != nil {
-		days := ChargeDefaultServicePeriod(account, now)
-		start, err1 := time.Parse(ChargeDateLayout, days.Start)
-		last, err2 := time.Parse(ChargeDateLayout, days.End)
-		if err1 == nil && err2 == nil {
-			line.Period = &billingv1alpha1.BilledPeriod{
-				Start: metav1.NewTime(start),
-				End:   metav1.NewTime(last.AddDate(0, 0, 1)),
-			}
-		}
+	if line.Period == nil {
+		line.Period = defaultPeriod.DeepCopy()
 	}
 
 	var errs field.ErrorList
@@ -160,6 +161,40 @@ func CompleteStaffLine(line *billingv1alpha1.InvoiceLine, pricing *billingv1alph
 		line.Discount = discount.FloatString(2)
 	}
 	return nil
+}
+
+// StaffLineDefaultPeriod is the account's current billing period, for a line
+// that doesn't say what it's for, or nil without an account. Once billing
+// builds the account's invoices, its billing day is its entitlement's
+// invoice day, which staff can move; until then it's the day OpenMeter
+// bills it on.
+func StaffLineDefaultPeriod(ctx context.Context, c client.Reader, account *billingv1alpha1.BillingAccount, now time.Time) (*billingv1alpha1.BilledPeriod, error) {
+	if account == nil {
+		return nil, nil
+	}
+	day := accountBillingDay(account, now)
+	var entitlements billingv1alpha1.BillingEntitlementList
+	if err := c.List(ctx, &entitlements, client.InNamespace(account.Namespace)); err != nil {
+		return nil, fmt.Errorf("listing billing entitlements: %w", err)
+	}
+	for i := range entitlements.Items {
+		be := &entitlements.Items[i]
+		_, switched := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]
+		if be.Spec.BillingAccountRef.Name == account.Name && switched && be.Spec.InvoiceDay > 0 {
+			day = be.Spec.InvoiceDay
+			break
+		}
+	}
+	days := billingPeriodContaining(day, now)
+	start, err := time.Parse(serviceDateLayout, days.Start)
+	if err != nil {
+		return nil, err
+	}
+	last, err := time.Parse(serviceDateLayout, days.End)
+	if err != nil {
+		return nil, err
+	}
+	return &billingv1alpha1.BilledPeriod{Start: metav1.NewTime(start), End: metav1.NewTime(last.AddDate(0, 0, 1))}, nil
 }
 
 // ValidateStaffLines checks the Staff lines newDraft adds or changes, once
@@ -204,9 +239,9 @@ func validateStaffLine(ctx context.Context, c client.Reader, line *billingv1alph
 	return append(errs, validateStaffLinePeriod(line.Period, now, fldPath.Child("period"))...)
 }
 
-// validateStaffLinePricing checks a line's catalog item, as a charge's: a
-// OneTime or Recurring pricing in USD, and a customer's own price only for
-// the account whose contract has it.
+// validateStaffLinePricing checks a line's catalog item: a OneTime or
+// Recurring pricing in USD, and a customer's own price only for the account
+// whose contract has it.
 func validateStaffLinePricing(ctx context.Context, c client.Reader, name string,
 	account *billingv1alpha1.BillingAccount, fldPath *field.Path) (*billingv1alpha1.ServicePricing, field.ErrorList) {
 	var pricing billingv1alpha1.ServicePricing
@@ -240,7 +275,7 @@ func validateStaffLinePricing(ctx context.Context, c client.Reader, name string,
 }
 
 // validateStaffLinePeriod checks a line's service period: whole UTC days,
-// within the bounds a charge's has, which catch typos in the year.
+// within bounds that catch typos in the year.
 func validateStaffLinePeriod(period *billingv1alpha1.BilledPeriod, now time.Time, fldPath *field.Path) field.ErrorList {
 	if period == nil {
 		return field.ErrorList{field.Required(fldPath, "a service period is required")}
@@ -259,17 +294,119 @@ func validateStaffLinePeriod(period *billingv1alpha1.BilledPeriod, now time.Time
 	switch {
 	case !end.After(start):
 		errs = append(errs, field.Invalid(fldPath.Child("end"), end.Format(time.RFC3339), "the service period must end after it starts"))
-	case end.After(start.AddDate(chargePeriodMaxYearsLong, 0, 1)):
+	case end.After(start.AddDate(servicePeriodMaxYearsLong, 0, 1)):
 		errs = append(errs, field.Invalid(fldPath.Child("end"), end.Format(time.RFC3339),
-			fmt.Sprintf("the service period can't be longer than %d years", chargePeriodMaxYearsLong)))
+			fmt.Sprintf("the service period can't be longer than %d years", servicePeriodMaxYearsLong)))
 	}
-	if start.Before(today.AddDate(-chargePeriodMaxYearsBack, 0, 0)) {
+	if start.Before(today.AddDate(-servicePeriodMaxYearsBack, 0, 0)) {
 		errs = append(errs, field.Invalid(fldPath.Child("start"), start.Format(time.RFC3339),
-			fmt.Sprintf("the service period can't start more than %d years ago", chargePeriodMaxYearsBack)))
+			fmt.Sprintf("the service period can't start more than %d years ago", servicePeriodMaxYearsBack)))
 	}
-	if end.After(today.AddDate(chargePeriodMaxYearsAhead, 0, 1)) {
+	if end.After(today.AddDate(servicePeriodMaxYearsAhead, 0, 1)) {
 		errs = append(errs, field.Invalid(fldPath.Child("end"), end.Format(time.RFC3339),
-			fmt.Sprintf("the service period can't end more than %d years from now", chargePeriodMaxYearsAhead)))
+			fmt.Sprintf("the service period can't end more than %d years from now", servicePeriodMaxYearsAhead)))
 	}
 	return errs
+}
+
+// StaffLineChangesAnnotation holds, on an InvoiceDraft, the changes to its
+// Staff lines that billing hasn't put on the activity timeline yet, as a
+// JSON list of StaffLineChange. The webhook adds to it, since only it sees
+// who made a request and what was there before; billing's controller takes
+// them off as it records them. Nobody else can change it.
+const StaffLineChangesAnnotation = "billing.miloapis.com/staff-line-changes"
+
+// maxStaffLineChanges bounds the changes waiting to be recorded. Billing
+// records them within seconds, so there are only more when it's down, and
+// then the oldest go.
+const maxStaffLineChanges = 100
+
+// StaffLineChange is one line someone added, changed or removed.
+type StaffLineChange struct {
+	// Reason is the timeline event's reason, such as InvoiceLineAdded.
+	Reason string `json:"reason"`
+	// By is who did it.
+	By string `json:"by,omitempty"`
+	// Description and Amount are the line's, as it is now, or as it was
+	// when it was removed. Amount is after its discount.
+	Description string `json:"description"`
+	Amount      string `json:"amount,omitempty"`
+}
+
+// RecordStaffLineChanges notes on newDraft what by changed in its Staff
+// lines since oldDraft, for the timeline. changed is ChangedStaffLines'
+// answer. Lines that went and lines that came in one request are taken as
+// the same ones changed, in order. Call it once the lines have their
+// amounts.
+func RecordStaffLineChanges(oldDraft, newDraft *billingv1alpha1.InvoiceDraft, changed []int, by string) error {
+	var changes []StaffLineChange
+	removed := removedStaffLines(oldDraft, newDraft)
+	for n, i := range changed {
+		reason := billingv1alpha1.EventReasonInvoiceLineAdded
+		if n < len(removed) {
+			reason = billingv1alpha1.EventReasonInvoiceLineChanged
+		}
+		changes = append(changes, staffLineChange(reason, by, newDraft.Spec.Lines[i]))
+	}
+	for n := len(changed); n < len(removed); n++ {
+		changes = append(changes, staffLineChange(billingv1alpha1.EventReasonInvoiceLineRemoved, by, removed[n]))
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	waiting, err := StaffLineChanges(newDraft)
+	if err != nil {
+		return err
+	}
+	waiting = append(waiting, changes...)
+	if extra := len(waiting) - maxStaffLineChanges; extra > 0 {
+		waiting = waiting[extra:]
+	}
+	raw, err := json.Marshal(waiting)
+	if err != nil {
+		return err
+	}
+	if newDraft.Annotations == nil {
+		newDraft.Annotations = map[string]string{}
+	}
+	newDraft.Annotations[StaffLineChangesAnnotation] = string(raw)
+	return nil
+}
+
+// StaffLineChanges reads the changes waiting to be recorded on a draft.
+func StaffLineChanges(d *billingv1alpha1.InvoiceDraft) ([]StaffLineChange, error) {
+	raw := d.Annotations[StaffLineChangesAnnotation]
+	if raw == "" {
+		return nil, nil
+	}
+	var changes []StaffLineChange
+	if err := json.Unmarshal([]byte(raw), &changes); err != nil {
+		return nil, fmt.Errorf("reading annotation %s: %w", StaffLineChangesAnnotation, err)
+	}
+	return changes, nil
+}
+
+func staffLineChange(reason, by string, l billingv1alpha1.InvoiceLine) StaffLineChange {
+	c := StaffLineChange{Reason: reason, By: by, Description: l.Description, Amount: l.Amount}
+	amount, ok1 := new(big.Rat).SetString(l.Amount)
+	discount, ok2 := new(big.Rat).SetString(l.Discount)
+	if ok1 && ok2 {
+		c.Amount = amount.Sub(amount, discount).FloatString(2)
+	}
+	return c
+}
+
+// removedStaffLines is oldDraft's Staff lines that newDraft doesn't have.
+func removedStaffLines(oldDraft, newDraft *billingv1alpha1.InvoiceDraft) []billingv1alpha1.InvoiceLine {
+	if oldDraft == nil {
+		return nil
+	}
+	// The same comparison the other way round, on copies: it fills in who
+	// added the lines it matches.
+	before, after := oldDraft.DeepCopy(), newDraft.DeepCopy()
+	var out []billingv1alpha1.InvoiceLine
+	for _, i := range ChangedStaffLines(after, before) {
+		out = append(out, oldDraft.Spec.Lines[i])
+	}
+	return out
 }

@@ -9,14 +9,28 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 )
 
 var deleteNow = time.Date(2026, 11, 22, 15, 0, 0, 0, time.UTC)
+
+func deleteTestClient(t *testing.T, objs ...client.Object) client.Client {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := billingv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+}
 
 func deleteTestNamespace(terminating bool) *corev1.Namespace {
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "org-acme"}}
@@ -28,7 +42,7 @@ func deleteTestNamespace(terminating bool) *corev1.Namespace {
 }
 
 func deletingAccount() *billingv1alpha1.BillingAccount {
-	a := chargeTestAccount(true)
+	a := staffLineAccount()
 	a.DeletionTimestamp = &metav1.Time{Time: deleteNow}
 	a.Finalizers = []string{"test"}
 	return a
@@ -66,7 +80,7 @@ func TestValidateBillingEntitlementDelete(t *testing.T) {
 		return be
 	}
 	running := func() *billingv1alpha1.BillingEntitlement { return deleteTestEntitlement(june, nil) }
-	ns, account := deleteTestNamespace(false), chargeTestAccount(true)
+	ns, account := deleteTestNamespace(false), staffLineAccount()
 
 	tests := []struct {
 		name        string
@@ -127,7 +141,7 @@ func TestValidateBillingEntitlementDelete(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			errs := ValidateBillingEntitlementDelete(context.Background(), chargeTestClient(t, tt.objs...), tt.entitlement, deleteNow)
+			errs := ValidateBillingEntitlementDelete(context.Background(), deleteTestClient(t, tt.objs...), tt.entitlement, deleteNow)
 			if tt.allowed != (len(errs) == 0) {
 				t.Fatalf("allowed = %v, want %v (%v)", len(errs) == 0, tt.allowed, errs)
 			}
@@ -191,7 +205,7 @@ func TestValidateOfferDelete(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			errs := ValidateOfferDelete(context.Background(), chargeTestClient(t, tt.objs...), tt.offer)
+			errs := ValidateOfferDelete(context.Background(), deleteTestClient(t, tt.objs...), tt.offer)
 			if tt.allowed != (len(errs) == 0) {
 				t.Fatalf("allowed = %v, want %v (%v)", len(errs) == 0, tt.allowed, errs)
 			}
@@ -217,7 +231,7 @@ func TestValidateBillingArrangementDelete(t *testing.T) {
 		arr.Spec.EndsWithContract = true
 		return arr
 	}
-	ns, account := deleteTestNamespace(false), chargeTestAccount(true)
+	ns, account := deleteTestNamespace(false), staffLineAccount()
 	stopped := deleteTestEntitlement(time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC), stopTerm(12))
 	stopping := deleteTestEntitlement(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), stopTerm(12))
 
@@ -261,7 +275,49 @@ func TestValidateBillingArrangementDelete(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			errs := ValidateBillingArrangementDelete(context.Background(), chargeTestClient(t, tt.objs...), tt.arrangement, deleteNow)
+			errs := ValidateBillingArrangementDelete(context.Background(), deleteTestClient(t, tt.objs...), tt.arrangement, deleteNow)
+			if tt.allowed != (len(errs) == 0) {
+				t.Fatalf("allowed = %v, want %v (%v)", len(errs) == 0, tt.allowed, errs)
+			}
+			if !tt.allowed && errs[0].Type != field.ErrorTypeForbidden {
+				t.Fatalf("refused with %v, want Forbidden", errs)
+			}
+		})
+	}
+}
+
+func TestValidateInvoiceDraftDeleteWithAccount(t *testing.T) {
+	sent := func(owners ...metav1.OwnerReference) *billingv1alpha1.InvoiceDraft {
+		d := invoiceDraft(billingv1alpha1.InvoiceDraftPhaseSent)
+		d.Namespace, d.Spec.BillingAccountRef.Name = "org-acme", "acme"
+		d.OwnerReferences = owners
+		return d
+	}
+	current := accountOwner("acme-uid")[0]
+	foreign := metav1.OwnerReference{APIVersion: "other.example.com/v1", Kind: "BillingAccount", Name: "acme", UID: "foreign-uid"}
+	missing := metav1.OwnerReference{APIVersion: "v1", Kind: "Namespace", Name: "org-gone", UID: "org-gone-uid"}
+	otherAccount := accountOwner("other-uid")[0]
+	otherAccount.Name = "other"
+	ns, account := deleteTestNamespace(false), staffLineAccount()
+
+	tests := []struct {
+		name    string
+		draft   *billingv1alpha1.InvoiceDraft
+		objs    []client.Object
+		allowed bool
+	}{
+		{name: "its account is live", draft: sent(current), objs: []client.Object{ns, account}},
+		{name: "its account is deleting", draft: sent(current), objs: []client.Object{ns, deletingAccount()}, allowed: true},
+		{name: "its account is gone", draft: sent(current), objs: []client.Object{ns}, allowed: true},
+		{name: "its account was replaced", draft: sent(accountOwner("old-acme-uid")...), objs: []client.Object{ns, account}, allowed: true},
+		{name: "its namespace is terminating", draft: sent(current), objs: []client.Object{deleteTestNamespace(true), account}, allowed: true},
+		{name: "a same-named account from another group owns it too", draft: sent(current, foreign), objs: []client.Object{ns, account}},
+		{name: "another account that's gone owns it too", draft: sent(current, otherAccount), objs: []client.Object{ns, account}},
+		{name: "a second owner is gone", draft: sent(current, missing), objs: []client.Object{ns, account}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			errs := ValidateInvoiceDraftDelete(context.Background(), deleteTestClient(t, tt.objs...), tt.draft)
 			if tt.allowed != (len(errs) == 0) {
 				t.Fatalf("allowed = %v, want %v (%v)", len(errs) == 0, tt.allowed, errs)
 			}

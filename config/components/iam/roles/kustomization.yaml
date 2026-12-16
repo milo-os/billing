@@ -9,7 +9,6 @@ resources:
   - billing-viewer.yaml
   - billing-arrangement-admin.yaml
   - billing-arrangement-viewer.yaml
-  - billing-charge-admin.yaml
   - billing-invoice-admin.yaml
   - billing-entitlement-admin.yaml
   - billing-entitlement-viewer.yaml

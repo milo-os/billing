@@ -84,6 +84,16 @@ func TestInvoiceDraftWebhook_BillingLines(t *testing.T) {
 	if sars != before {
 		t.Error("asked IAM about an update that doesn't touch billing's lines")
 	}
+
+	// Whoever asks is who added the line, whatever they say.
+	claimed := draft(staff)
+	claimed.Spec.Lines[0].Quantity, claimed.Spec.Lines[0].UnitAmount, claimed.Spec.Lines[0].AddedBy = "1", "150.00", "sam@example.com"
+	if err := w.Default(as("staff@example.com"), claimed); err != nil {
+		t.Fatal(err)
+	}
+	if got := claimed.Spec.Lines[0].AddedBy; got != "staff@example.com" {
+		t.Errorf("a line staff say sam added was added by %s", got)
+	}
 	if _, err := w.ValidateCreate(as(controller), draft()); err != nil {
 		t.Errorf("billing making an upcoming invoice with nothing on it yet: %v", err)
 	}
@@ -110,7 +120,18 @@ func TestInvoiceDraftWebhook_StaffLines(t *testing.T) {
 			ChargeType: billingv1alpha1.ChargeTypeOneTime, DisplayName: "Cross connect install", Amount: "300", SKU: "XC-INSTALL",
 		},
 	}
-	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(account, install).Build()
+	if err := authorizationv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	// No one here is billing's controller.
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(account, install).WithInterceptorFuncs(interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if _, ok := obj.(*authorizationv1.SubjectAccessReview); ok {
+				return nil
+			}
+			return c.Create(ctx, obj, opts...)
+		},
+	}).Build()
 	now := time.Date(2027, time.January, 20, 15, 0, 0, 0, time.UTC)
 	w := &invoiceDraftWebhook{Client: cl, reader: cl, sends: true, now: func() time.Time { return now }}
 	request := func(op admissionv1.Operation, user string, old *billingv1alpha1.InvoiceDraft) context.Context {
@@ -170,6 +191,31 @@ func TestInvoiceDraftWebhook_StaffLines(t *testing.T) {
 	first, second := changed.Spec.Lines[0], changed.Spec.Lines[1]
 	if first.Amount != "600.00" || first.AddedBy != "sam@example.com" || second.Amount != "150.00" || second.AddedBy != "alex@example.com" {
 		t.Errorf("lines = %+v\n%+v", first, second)
+	}
+
+	// Both changes are noted for the timeline, and nobody but billing's
+	// controller can take them off or make one up.
+	waiting := changed.Annotations[validation.StaffLineChangesAnnotation]
+	if got, err := validation.StaffLineChanges(changed); err != nil || len(got) != 2 || got[0].By != "sam@example.com" || got[1].By != "alex@example.com" || got[1].Description != "Remote hands" {
+		t.Errorf("changes = %+v (%v)", got, err)
+	}
+	for _, value := range []string{"", `[{"reason":"InvoiceLineRemoved","by":"sam@example.com","description":"Made up"}]`} {
+		tampered := changed.DeepCopy()
+		tampered.Annotations[validation.StaffLineChangesAnnotation] = value
+		if err := w.Default(request(admissionv1.Update, "alex@example.com", changed), tampered); err != nil {
+			t.Fatal(err)
+		}
+		if got := tampered.Annotations[validation.StaffLineChangesAnnotation]; got != waiting {
+			t.Errorf("changes = %s, want them as they were: %s", got, waiting)
+		}
+	}
+	removed := changed.DeepCopy()
+	removed.Spec.Lines = removed.Spec.Lines[1:]
+	if err := w.Default(request(admissionv1.Update, "alex@example.com", changed), removed); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := validation.StaffLineChanges(removed); err != nil || len(got) != 3 || got[2].Reason != billingv1alpha1.EventReasonInvoiceLineRemoved || got[2].Description != "Cross connect install" {
+		t.Errorf("changes after a removal = %+v (%v)", got, err)
 	}
 
 	// Refused for why, not for the amount it's left without.

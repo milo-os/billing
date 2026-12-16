@@ -151,6 +151,15 @@ const (
 	// renewal's length, for a contract that renews).
 	EventReasonContractRenewalDue = "ContractRenewalDue"
 
+	// EventReasonInvoiceLineAdded, EventReasonInvoiceLineChanged and
+	// EventReasonInvoiceLineRemoved are recorded on the BillingAccount when
+	// someone changes the staff lines of one of its invoices that hasn't
+	// gone out. They carry no organization scope: customers can't see an
+	// invoice until it's sent, so only staff see these.
+	EventReasonInvoiceLineAdded   = "InvoiceLineAdded"
+	EventReasonInvoiceLineChanged = "InvoiceLineChanged"
+	EventReasonInvoiceLineRemoved = "InvoiceLineRemoved"
+
 	// EventReasonContractTermEnded is recorded on a BillingAccount when its
 	// contract's term ends and the contract carries on month to month.
 	// Annotations: ends at.
@@ -255,6 +264,18 @@ const (
 
 	// EventAnnotationOffer is the name of the Offer the event concerns.
 	EventAnnotationOffer = EventAnnotationPrefix + "offer"
+
+	// EventAnnotationActor is who made the change the event is about, when
+	// billing records it for them.
+	EventAnnotationActor = EventAnnotationPrefix + "actor"
+
+	// EventAnnotationLine is the description of the invoice line the event
+	// is about, as the customer will read it.
+	EventAnnotationLine = EventAnnotationPrefix + "line"
+
+	// EventAnnotationInvoiceDate is when the invoice goes out. Unset for a
+	// separate invoice, which goes out when staff send it.
+	EventAnnotationInvoiceDate = EventAnnotationPrefix + "invoice-date"
 )
 
 // DeclineReason is the normalized reason a payment or payment method setup
