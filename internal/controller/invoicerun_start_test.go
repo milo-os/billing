@@ -224,6 +224,25 @@ func TestInvoiceRunDoesNotStartAnAccountOpenMeterInvoiced(t *testing.T) {
 	}
 }
 
+// A new account is looked at before openmeter-provider has said whether it
+// will have a subscription. Nothing is decided for it until then.
+func TestInvoiceRunWaitsToKnowWhoInvoicesAnAccount(t *testing.T) {
+	cl := newAccount(t, "2026-12-03T14:33:00Z", nil)
+	be := getEntitlement(t, cl)
+	be.Status.Conditions = nil
+	if err := cl.Status().Update(context.Background(), be); err != nil {
+		t.Fatal(err)
+	}
+	usage := &usageAt{at: []time.Time{runDay("2026-12-20T10:00:00Z")}}
+	reconcileRun(t, cl, usage, "2026-12-03T14:33:01Z")
+	if be := getEntitlement(t, cl); be.Spec.InvoiceDay != 0 {
+		t.Fatalf("invoice day %d before anyone has said who invoices it", be.Spec.InvoiceDay)
+	}
+	openMeterReports(t, cl, openMeterReasonNeverSubscribed)
+	reconcileRun(t, cl, usage, "2026-12-20T12:00:00Z")
+	started(t, cl, 20, "2026-12-20", "2027-01-20")
+}
+
 // Not being able to look isn't the account being unused.
 func TestInvoiceRunStartWithoutUsage(t *testing.T) {
 	cl := newAccount(t, "2026-12-03T14:33:00Z", nil)

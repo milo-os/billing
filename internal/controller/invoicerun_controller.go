@@ -264,6 +264,9 @@ const (
 	// again.
 	switchRetry = 10 * time.Minute
 
+	// waitingForOpenMeter is why an account isn't switched yet.
+	waitingForOpenMeter = "waiting for openmeter-provider to report the account's OpenMeter subscription in step with its Offer"
+
 	// InvoiceDraftHoldOpenMeterNotStopped holds the first draft after the
 	// switch when openmeter-provider hasn't reported that OpenMeter's
 	// subscription ends on the switch date.
@@ -448,6 +451,11 @@ func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1a
 	case day > validation.MaxServiceBillingDay:
 		return r.notSwitched(ctx, be, "BillingDayNotSupported",
 			fmt.Sprintf("OpenMeter bills the account on the %d, and invoice days are the 1st to the 28th", day), 0)
+	case be.Spec.InvoiceDay == 0 && !openMeterInSync(be):
+		// Until openmeter-provider has said, the account may be one
+		// OpenMeter never subscribes, whose invoice day is its own (see
+		// startAccount), and once set the day can't be taken back.
+		return r.notSwitched(ctx, be, "OpenMeterNotSynced", waitingForOpenMeter, switchRetry)
 	case be.Spec.InvoiceDay == 0:
 		base := be.DeepCopy()
 		be.Spec.InvoiceDay = day
@@ -463,8 +471,7 @@ func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1a
 	// OpenMeter's subscription has to be the account's current Offer, so
 	// what it bills before the switch date is what billing expects.
 	if !openMeterInSync(be) {
-		return r.notSwitched(ctx, be, "OpenMeterNotSynced",
-			"waiting for openmeter-provider to report the account's OpenMeter subscription in step with its Offer", switchRetry)
+		return r.notSwitched(ctx, be, "OpenMeterNotSynced", waitingForOpenMeter, switchRetry)
 	}
 
 	// The first billing day after today (on the billing day itself,
