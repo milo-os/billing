@@ -85,7 +85,7 @@ annotations). Its detail goes in annotations with the
 | `currency` | ISO 4217 code |
 | `amount` | total for issued, paid and voided invoices; the amount attempted for payments |
 | `amount-paid`, `amount-due` | decimal strings, as on Invoice status |
-| `credit` | how much of the account's credit the invoice used, or gave back when it was voided; unset for none |
+| `credit` | how much of the account's credit the invoice used, or gave back when it was voided; unset for none. On a paid invoice, set only when credit paid all of it, with the same `amount` |
 | `due-date`, `previous-due-date`, `next-attempt` | RFC 3339 UTC |
 | `decline-reason` | a `DeclineReason` |
 | `payment-method` | PaymentMethod name |

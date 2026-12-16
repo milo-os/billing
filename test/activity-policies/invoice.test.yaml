@@ -965,6 +965,38 @@ tests:
       component: billing-controller
   exp_rule: payment-succeeded
   exp_summary: 'The October 2026 invoice for billing account acme was paid: USD 482.19 of credit'
+- name: paid by card, after some credit
+  event:
+    metadata:
+      name: acme-2026-10.18a1
+      namespace: organization-acme
+      annotations:
+        platform.miloapis.com/scope.type: Organization
+        platform.miloapis.com/scope.name: acme
+        event.billing.miloapis.com/billing-account: acme
+        event.billing.miloapis.com/credit: '40.00'
+        event.billing.miloapis.com/period-start: '2026-10-01T00:00:00Z'
+        event.billing.miloapis.com/currency: USD
+        event.billing.miloapis.com/amount: '482.19'
+    involvedObject:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: Invoice
+      name: acme-2026-10
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    regarding:
+      apiVersion: billing.miloapis.com/v1alpha1
+      kind: Invoice
+      name: acme-2026-10
+      namespace: organization-acme
+      uid: 3f0c6a1e-0000-4000-8000-000000000001
+    reason: InvoicePaymentSucceeded
+    type: Normal
+    message: fallback message
+    source:
+      component: billing-controller
+  exp_rule: payment-succeeded
+  exp_summary: 'The October 2026 invoice for billing account acme was paid: USD 482.19'
 - name: voided, giving credit back
   event:
     metadata:
