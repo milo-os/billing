@@ -210,6 +210,7 @@ Contracts are recorded from audit events, by the `BillingEntitlement` and
   | Set up a contract, with a new entitlement or by adding `spec.contract` to one | Jo set up a contract for billing account acme on offer contract-acme-1, starting 24 November 2026 |
   | Change a contract's fees (a new `offerRef`) | Jo changed the contract fees for billing account acme: now on offer contract-acme-2 |
   | Move an account without a contract to another Offer | Jo switched billing account acme to offer payg-v6 |
+  | Move the invoice day (`spec.invoiceDay`) | Jo moved the invoice day for billing account acme to the 15th |
   | Remove the entitlement | Jo removed the contract and offer contract-acme-1 from billing account acme |
 
 - The **`Offer`** policy writes to the platform timeline, since Offers are

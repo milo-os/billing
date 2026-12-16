@@ -128,6 +128,8 @@ type TermsSummary struct {
 	InvoiceFrequency  string `json:"invoiceFrequency,omitempty"`
 	InvoiceDayOfMonth int32  `json:"invoiceDayOfMonth,omitempty"`
 	NetDays           int32  `json:"netDays,omitempty"`
+	// NextInvoice is the date of the next invoice, when billing says.
+	NextInvoice string `json:"nextInvoice,omitempty"`
 }
 
 // ArrangementTerms is a negotiated arrangement to pay by invoice.
@@ -225,7 +227,14 @@ func SummarizeAccount(a *billingv1alpha1.BillingAccount, defaultPM *billingv1alp
 	if t := a.Spec.PaymentTerms; t != nil {
 		s.PaymentTerms = &TermsSummary{InvoiceFrequency: t.InvoiceFrequency, InvoiceDayOfMonth: t.InvoiceDayOfMonth, NetDays: t.NetDays}
 	}
-	current, _ := BillingCycles(CycleTerms(a, now), now)
+	if schedule := a.Status.InvoiceSchedule; schedule != nil {
+		if s.PaymentTerms == nil {
+			s.PaymentTerms = &TermsSummary{}
+		}
+		s.PaymentTerms.InvoiceFrequency, s.PaymentTerms.InvoiceDayOfMonth = "Monthly", schedule.Day
+		s.PaymentTerms.NextInvoice = dateOf(&schedule.NextInvoiceDate)
+	}
+	current, _ := AccountCycles(a, now)
 	s.CurrentCycle = &Period{Name: current.Name, Start: current.Start, End: current.End, Label: RangeLabel(current.Start, current.PeriodEnd)}
 	if arr := a.Status.PaymentArrangement; arr != nil {
 		terms := &ArrangementTerms{

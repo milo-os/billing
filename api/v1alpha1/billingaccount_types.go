@@ -371,6 +371,14 @@ type BillingAccountStatus struct {
 	// +kubebuilder:validation:Optional
 	PaymentArrangement *BillingAccountPaymentArrangement `json:"paymentArrangement,omitempty"`
 
+	// InvoiceSchedule is when the account is invoiced, and next will be,
+	// copied from its BillingEntitlement so customers can see it. It comes
+	// before spec.paymentTerms.invoiceDayOfMonth and a contract's billing
+	// day. Unset until billing builds the account's invoices, when those say.
+	//
+	// +kubebuilder:validation:Optional
+	InvoiceSchedule *InvoiceSchedule `json:"invoiceSchedule,omitempty"`
+
 	// Discounts lists the discount on each service pricing in the account's
 	// Offer, copied from the Offer's published snapshot so customers can see
 	// their discounts without reading the Offer. Set only while at least one

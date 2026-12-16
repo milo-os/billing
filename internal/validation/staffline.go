@@ -181,6 +181,12 @@ func StaffLineDefaultPeriod(ctx context.Context, c client.Reader, account *billi
 		be := &entitlements.Items[i]
 		_, switched := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]
 		if be.Spec.BillingAccountRef.Name == account.Name && switched && be.Spec.InvoiceDay > 0 {
+			// The period after a move starts on the last invoice, not the
+			// new day.
+			if s := be.Status.InvoiceSchedule; s != nil && s.Day == be.Spec.InvoiceDay &&
+				!now.Before(s.PeriodStart.Time) && now.Before(s.NextInvoiceDate.Time) {
+				return &billingv1alpha1.BilledPeriod{Start: s.PeriodStart, End: s.NextInvoiceDate}, nil
+			}
 			day = be.Spec.InvoiceDay
 			break
 		}

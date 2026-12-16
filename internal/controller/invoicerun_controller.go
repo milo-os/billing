@@ -133,6 +133,12 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 	date := nextInvoiceDate(drafts, first, invoiceDay, now)
 	invoiced := invoiceDates(drafts)
+	if err := r.setInvoiceSchedule(ctx, &be, date, invoiced); err != nil {
+		if apierrors.IsConflict(err) {
+			return ctrl.Result{RequeueAfter: time.Second}, nil
+		}
+		return ctrl.Result{}, err
+	}
 
 	offers, pricings, err := r.offerHistory(ctx, &be)
 	if err != nil {
@@ -360,6 +366,24 @@ func (r *InvoiceRunReconciler) recordInvoiceDay(ctx context.Context, be *billing
 	be.Status.InvoiceDays = days
 	if err := r.client.Status().Update(ctx, be); err != nil {
 		return fmt.Errorf("recording the account's invoice day: %w", err)
+	}
+	return nil
+}
+
+// setInvoiceSchedule puts the account's next invoice date on its
+// entitlement, for the account and the portals to show.
+func (r *InvoiceRunReconciler) setInvoiceSchedule(ctx context.Context, be *billingv1alpha1.BillingEntitlement, date time.Time, invoiced []time.Time) error {
+	schedule := &billingv1alpha1.InvoiceSchedule{
+		Day:             be.Spec.InvoiceDay,
+		PeriodStart:     metav1.NewTime(invoicerun.PreviousInvoiceDate(date, invoiced)),
+		NextInvoiceDate: metav1.NewTime(date),
+	}
+	if apiequality.Semantic.DeepEqual(be.Status.InvoiceSchedule, schedule) {
+		return nil
+	}
+	be.Status.InvoiceSchedule = schedule
+	if err := r.client.Status().Update(ctx, be); err != nil {
+		return fmt.Errorf("updating the account's invoice schedule: %w", err)
 	}
 	return nil
 }

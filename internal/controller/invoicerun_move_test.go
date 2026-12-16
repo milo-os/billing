@@ -88,6 +88,11 @@ func TestInvoiceRunMovesTheInvoiceDay(t *testing.T) {
 	if l := moved.Spec.Lines[2]; moved.Name != draft.Name || l.AddedBy != "jo@example.com" || l.Note != "ticket 123" {
 		t.Errorf("draft %s with staff line %+v, want the same draft with the line as it was", moved.Name, l)
 	}
+	// The account's schedule says so too, for customers to see.
+	schedule := getEntitlement(t, cl).Status.InvoiceSchedule
+	if schedule == nil || schedule.Day != 1 || !schedule.PeriodStart.Time.Equal(runDay("2027-01-15")) || !schedule.NextInvoiceDate.Time.Equal(runDay("2027-02-01")) {
+		t.Errorf("status.invoiceSchedule = %+v, want the 1st, from 15 January to 1 February", schedule)
+	}
 	if from := moved.Status.PeriodStart; from == nil || !from.Time.Equal(runDay("2027-01-15")) {
 		t.Errorf("periodStart = %v, want 15 January, the invoice before it", from)
 	}

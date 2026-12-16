@@ -28,9 +28,10 @@ func inputErrorf(format string, args ...any) error {
 	return &InputError{Msg: fmt.Sprintf(format, args...)}
 }
 
-// ResolveWindow turns WindowOptions into a time range. terms is only called
-// for a billing cycle, so a custom range costs no billing-account reads.
-func ResolveWindow(opts WindowOptions, terms func() *billingv1alpha1.PaymentTerms, now time.Time) (Window, error) {
+// ResolveWindow turns WindowOptions into a time range. account is only
+// called for a billing cycle, so a custom range costs no billing-account
+// reads.
+func ResolveWindow(opts WindowOptions, account func() *billingv1alpha1.BillingAccount, now time.Time) (Window, error) {
 	if opts.From != "" {
 		start, err := ParseTime(opts.From)
 		if err != nil {
@@ -53,10 +54,10 @@ func ResolveWindow(opts WindowOptions, terms func() *billingv1alpha1.PaymentTerm
 
 	switch opts.Cycle {
 	case "", "current":
-		current, _ := BillingCycles(terms(), now)
+		current, _ := AccountCycles(account(), now)
 		return current, nil
 	case "previous":
-		_, previous := BillingCycles(terms(), now)
+		_, previous := AccountCycles(account(), now)
 		return previous, nil
 	}
 	return Window{}, inputErrorf("unknown cycle %q; use current or previous", opts.Cycle)

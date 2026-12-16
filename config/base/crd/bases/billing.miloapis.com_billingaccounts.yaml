@@ -619,6 +619,38 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              invoiceSchedule:
+                description: |-
+                  InvoiceSchedule is when the account is invoiced, and next will be,
+                  copied from its BillingEntitlement so customers can see it. It comes
+                  before spec.paymentTerms.invoiceDayOfMonth and a contract's billing
+                  day. Unset until billing builds the account's invoices, when those say.
+                properties:
+                  day:
+                    description: Day of the month the account is invoiced on, 1 to
+                      28.
+                    format: int32
+                    maximum: 28
+                    minimum: 1
+                    type: integer
+                  nextInvoiceDate:
+                    description: |-
+                      NextInvoiceDate is the date of the next invoice, when the current
+                      billing period ends. It isn't always on day: one moved too late for
+                      the next invoice applies from the one after.
+                    format: date-time
+                    type: string
+                  periodStart:
+                    description: |-
+                      PeriodStart is when the current billing period started: the date of
+                      the last invoice.
+                    format: date-time
+                    type: string
+                required:
+                - day
+                - nextInvoiceDate
+                - periodStart
+                type: object
               latestInvoiceRef:
                 description: |-
                   LatestInvoiceRef references the most recently created Invoice for
