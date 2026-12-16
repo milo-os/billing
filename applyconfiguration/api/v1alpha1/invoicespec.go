@@ -30,6 +30,13 @@ type InvoiceSpecApplyConfiguration struct {
 	// status. An invoice a provider made from its own system has none.
 	// Immutable once set. At most 250, the most a Stripe invoice takes.
 	Lines []InvoiceLineApplyConfiguration `json:"lines,omitempty"`
+	// Credits, on an invoice billing built, are the account's credits it may
+	// use, in the order to use them, each with what was left of it when the
+	// invoice was sent. Only the invoicing provider knows the tax, so it
+	// works out what the invoice uses, with billing's pkg/credits, takes it
+	// off what's due, and reports it in status.credits and
+	// status.creditsApplied. Immutable once set.
+	Credits []InvoiceCreditApplyConfiguration `json:"credits,omitempty"`
 }
 
 // InvoiceSpecApplyConfiguration constructs a declarative configuration of the InvoiceSpec type for use with
@@ -71,6 +78,19 @@ func (b *InvoiceSpecApplyConfiguration) WithLines(values ...*InvoiceLineApplyCon
 			panic("nil value passed to WithLines")
 		}
 		b.Lines = append(b.Lines, *values[i])
+	}
+	return b
+}
+
+// WithCredits adds the given value to the Credits field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Credits field.
+func (b *InvoiceSpecApplyConfiguration) WithCredits(values ...*InvoiceCreditApplyConfiguration) *InvoiceSpecApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithCredits")
+		}
+		b.Credits = append(b.Credits, *values[i])
 	}
 	return b
 }

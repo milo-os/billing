@@ -22,9 +22,7 @@ latest-milestone: "v0"
   - [Signup Credit](#signup-credit)
   - [Invoices](#invoices)
   - [What Lives Where](#what-lives-where)
-  - [Provider Requirements](#provider-requirements)
   - [IAM](#iam)
-  - [Diagrams](#diagrams)
 - [Rollout](#rollout)
 - [Open Questions](#open-questions)
 - [Future Work](#future-work)
@@ -32,30 +30,24 @@ latest-milestone: "v0"
 - [Implementation History](#implementation-history)
 
 > [!NOTE]
-> **Status (November 2026).** billing's part is built: `CreditGrant`,
-> `BillingAccountBalance`, `Invoice.status.creditsApplied` and the signup
-> credit controller. All of it sits behind the `CreditGrants` feature gate,
-> which is off by default: with it off, billing refuses `CreditGrant`s and
-> `signupCredit` on Offers. openmeter-provider's side (grant sync, the
-> balance API and invoice credits) is still a draft,
-> [openmeter-provider#67](https://github.com/milo-os/openmeter-provider/pull/67),
-> so no environment serves credits yet.
+> **Changed in December 2026.** Billing now [builds its own
+> invoices](../billing-built-invoices.md), so it applies credit and keeps the
+> balance itself. Earlier versions of this design left both to the billing
+> provider. Credit is only used on invoices billing builds, and everything is
+> behind the `CreditGrants` feature gate, off by default.
 
 ## Summary
 
-A billing account can hold **credits**: a dollar balance that usage draws
-down before anything is charged to a payment method. Staff grant credits
-with a `CreditGrant` (`billing.miloapis.com/v1alpha1`), a record of who got
-how much, why, and until when. Customers and staff read the account's
-running balance with `BillingAccountBalance`
-(`usage.billing.miloapis.com/v1alpha1`), which is served live from the
-billing provider instead of being copied into Milo. Optionally, every new
-organization gets a signup credit, configured on its Offer.
+A billing account can hold **credits**: dollars that pay for its invoices
+before anything is charged to a payment method. Staff grant credits with a
+`CreditGrant` (`billing.miloapis.com/v1alpha1`), a record of who got how
+much, why, and until when, and its status says how much is used and left.
+Optionally, every new organization gets a signup credit, configured on its
+Offer.
 
-Billing defines the API and doesn't know how credits are kept. The billing
-provider keeps the balance and applies credits to the invoices it issues: a
-$90 invoice on an account with $50 of credit asks the payment method for
-$40.
+Credit comes off after tax, like a payment: a $90 invoice on an account with
+$50 of credit asks the payment method for $40. Each invoice records which
+credits it used, and that record is the ledger.
 
 ## Motivation
 
@@ -69,24 +61,16 @@ payment method. We can't:
   and deferred it "until invoicing supports credits";
 - make goodwill corrections without refunding payments by hand.
 
-Customers also can't see a running total of what they owe. The billing page
-shows usage and, with `UsageQuery`'s `includeSpend`, its cost, but not a
-balance that moves as they use the platform.
-
 ### Goals
 
 - Staff grant a dollar amount of credit to a billing account, with a reason
   and an optional expiry, and can void what's left of it.
-- Usage draws credits down first; invoices only charge the remainder.
-- The account's balance is visible as it changes, not only at invoice time:
-  a customer with $500 who runs an instance all day sees about $499.90 the
-  next morning.
+- Invoices use credit first, and only charge the remainder.
+- Customers and staff see what's left after each invoice.
 - Every grant is an auditable Milo resource: who granted what, to whom,
   when, why.
-- No copy of the balance in Milo. The billing provider is the source of
-  truth, read on request.
-- Independent of the billing provider: billing defines the API and what a
-  provider must do, not how.
+- One record of what was used: the invoices. Nothing else to disagree with
+  them.
 - Optionally, a signup credit for every new organization, configured, not
   coded.
 
@@ -94,54 +78,39 @@ balance that moves as they use the platform.
 
 - **Customers buying credits** (prepaid top-ups). This is about promotional
   and sponsored credit. See [Future Work](#future-work).
-- **Credits limited to some services or meters.** A credit pays for any
-  usage.
+- **A balance that moves between invoices.** What's left changes when an
+  invoice is issued, not as usage comes in. See [Future
+  Work](#future-work).
 - **Recurring credits** (e.g. $10 every month). Grants are one-off.
 - **Referral or promo-code flows.** They can create `CreditGrant`s later;
   this enhancement is the primitive they would use.
 - **Prepaid-only offerings** where usage is blocked when credits run out.
-  Usage beyond the credit is invoiced as today.
+  Anything beyond the credit is invoiced as today.
 
 ## Proposal
 
 ### How It Works
 
-![Credits — Container View](./credits-containers.png)
+1. **Staff grant a credit**, or billing grants a signup one. It's active at
+   once.
+2. **Billing sends an invoice** and names on it the credits it may use, in
+   order, each with what's left of it (`Invoice.spec.credits`). Nobody knows
+   the tax yet, so billing can't say how much will be used.
+3. **The invoicing provider works out what's used** once it has the tax, with
+   billing's rule (`pkg/credits`), takes it off what's due, and issues the
+   invoice. It reports what was used in `status.credits` and
+   `status.creditsApplied`.
+4. **Billing adds it up** on each `CreditGrant`: `used` and `remaining`.
 
-Who does what:
-
-- **billing** defines `CreditGrant` and `BillingAccountBalance` and
-  validates grants (immutable, one-way void). It holds no balance. Its
-  signup credit controller creates a signup `CreditGrant` once per
-  organization when the account's Offer sets `signupCredit`.
-- **The billing provider** does the rest, behind Milo's API:
-  - its controllers turn each `CreditGrant` into a grant in its ledger, void
-    it, report its state, and copy invoice credits into `Invoice.status`;
-  - its usage API server answers `BillingAccountBalance` reads live;
-  - it keeps the balance, expires credits, and deducts them from the
-    invoices it issues before the payment processor charges the rest.
-- **The portals** only talk to Milo: staff-portal grants and voids,
-  cloud-portal shows the balance and invoices.
-
-The API has three pieces:
-
-1. **`CreditGrant`** is a Kubernetes resource in the billing account's
-   namespace. It is the grant's record, mostly immutable once created. The
-   provider turns it into a grant in its ledger and reports its state.
-2. **`BillingAccountBalance`** is read-only and never stored, like
-   `UsageQuery`. A `GET` returns the account's credit balance and what it
-   owes this period, computed by the provider at that moment.
-3. **Signup credit** is an optional setting on the commercial `Offer`
-   (`billing.miloapis.com/v1alpha1`). billing's signup credit controller creates one
-   `CreditGrant` per organization when an entitled billing account attaches a ready
-   payment card.
+While an invoice hasn't said what it used, billing doesn't send the
+account's next one, since both would be offered the same credit. That's
+normally a few seconds. The waiting draft's `Sent` condition says which
+invoice it's waiting for. An account without credit never waits.
 
 > [!NOTE]
-> Credits are used automatically. All of a billing account's usage draws
-> from its credits first, from the moment a credit is active, and each
-> invoice deducts the available credit before anything is charged. The
-> customer can't choose when to use them, save them for later, or pay by
-> card instead.
+> Credits are used automatically, on every invoice of the account's: the
+> monthly one and any staff send separately. The customer can't choose when
+> to use them or save them for later.
 
 ### User Stories
 
@@ -153,8 +122,8 @@ The API has three pieces:
 - As staff, I make a goodwill correction after an incident by granting a
   credit, and I can see later who granted it and why.
 - As staff, I void what's left of a credit that was granted by mistake.
-- As a customer, I open the billing page and see my credit balance and what
-  I owe this period, updated through the day.
+- As staff, I give a credit that only pays for one service.
+- As a customer, I open the billing page and see the credit I have left.
 - As a customer, my invoice shows the usage, the credit applied, and the
   amount charged.
 - As a platform operator, I configure that every new organization starts
@@ -163,37 +132,40 @@ The API has three pieces:
 ### Notes and Constraints
 
 - **Credits belong to billing accounts,** not users, organizations or
-  projects: the billing account is who pays. An organization can have
-  several billing accounts, and a credit only pays for the usage of the
-  projects bound to its own billing account. Projects billed to another of
-  the organization's accounts are charged as usual.
+  projects: the billing account is who pays. A credit only pays for its own
+  account's invoices.
 - **One signup credit per organization,** so creating more billing accounts
   in the same organization doesn't earn more credit.
 - **USD only,** like every price today.
-- **Order of use:** the grant expiring first is used first. Expired credit
-  is forfeited.
-- **Usage beyond the credit is invoiced as today,** charged to the account's
-  payment method or invoice terms.
-- **The live balance is an estimate between invoices.** It prices usage
-  metered so far, the same way the invoice will (as `UsageQuery` spend
-  does). The amount actually deducted is fixed when the invoice is issued.
+- **Credit pays for anything on an invoice,** tax and fees included, unless
+  it's limited to some services.
+- **Order of use:** the credit expiring first is used first, then one limited
+  to some services before one that isn't, then the oldest. Each pays the
+  lines it covers in order, as far as it goes.
+- **Limited to some services:** it pays for the lines with those service
+  keys, and their tax. A line staff add has no service key, so a limited
+  credit doesn't pay for it.
+- **Expiry.** A monthly invoice goes out after the month it's for, so a
+  credit that was good for any of that month pays for it. What's then left is
+  forfeited. An invoice staff send separately needs a credit that's good that
+  day.
+- **A voided invoice gives its credit back.** One written off as
+  uncollectible doesn't.
 - **A grant isn't edited.** To change one, void it and grant again.
 
 ### Risks and Mitigations
 
 | Risk | Mitigation |
 | --- | --- |
-| Applying credits changes how the provider builds every invoice, not only for accounts with credits | The provider proves its existing invoices are unchanged (its end-to-end invoice tests) before turning credits on, and rolls out on staging first, comparing an invoice before and after |
-| A provider's credit support is new or limited | [Provider Requirements](#provider-requirements) lists what a provider must support; a provider that can't meet one doesn't serve credits yet (grants stay `Pending` with a condition) |
-| Signup credits invite abuse (many accounts or organizations to collect free credit) | Manual credit delivery is the primary mechanism (MVP) until automated fraud prevention is established. For automated signup credits (future/optional): off by default; small amounts with short expiry; once per organization **and once per payment card**, so more billing accounts, more organizations or more users paying with the same card earn nothing more; only for accounts paying by a ready card, after signup fraud checks |
-| A grant in Milo and the provider disagree | The provider is authoritative. `CreditGrant` stores no balance, only its state; the provider re-checks it on every resync |
-| Staff grant the wrong amount | Grants are immutable: void and grant again. The provider keeps both in its history |
+| Two invoices use the same credit | Billing sends an account's invoices one at a time while one of them might use credit, reading past its cache |
+| An invoice that never settles holds up the next | The waiting draft names it, and an invoice that will never be issued settles as having used none |
+| A provider that doesn't know about credits sends the full bill | The `CreditGrants` gate stays off until the provider applies them |
+| Signup credits invite abuse (many accounts or organizations to collect free credit) | Manual credit is the main way to give it. Signup credit is off by default, once per organization, and only for accounts paying by a ready card |
+| Staff grant the wrong amount | Void it and grant again. Both stay on record |
 
 ## Design Details
 
 ### CreditGrant Resource
-
-![Granting, voiding and expiring a credit](./credits-grant.png)
 
 ```yaml
 apiVersion: billing.miloapis.com/v1alpha1
@@ -209,40 +181,37 @@ spec:
   reason: Promotional                 # Promotional | Sponsorship | Goodwill
   description: "Invited at KubeCon"   # free text, required
   expiresAfter: 2160h                 # optional duration from effective time; omitted = never
+  services: [compute]                 # optional; omitted = anything on an invoice
   voided: false                       # one-way: true voids what's left
 status:
   phase: Active                       # Pending | Active | Expired | Voided | Failed
+  used: "420.00"                      # by invoices so far
+  remaining: "80.00"
   effectiveAt: "2026-10-20T14:00:00Z"
   expiresAt: "2027-01-18T14:00:00Z"
   conditions:
-    - type: Ready                     # False with a reason when the provider couldn't apply it
+    - type: Ready
       status: "True"
 ```
 
 - **Immutable except `voided`,** enforced by billing's webhook. `voided`
   only goes from `false` to `true`.
 - **Voiding forfeits what's left.** Credit already used stays used.
-- **Deleting a CreditGrant is refused by billing's webhook.** Voiding (`voided: true`)
-  is the only mechanism to cancel or forfeit a grant, keeping an immutable audit
-  trail in Milo. Kubernetes garbage collection deletes grants when the parent
-  BillingAccount is deleting or deleted; the provider voids any active balance during
-  cascade delete before removing its finalizer.
-- **The provider links the CreditGrant to its own grant** however it links
-  other resources (for example, an annotation in its own domain), and uses
-  the CreditGrant UID so a retry never grants twice.
-- **No `remaining` in status:** that is the provider's number and changes
-  with every metered event. Read it from `BillingAccountBalance`.
-- **The billing account must exist** in the same namespace (webhook), and
-  the grant waits as `Pending` until the provider has its customer.
+- **Deleting a CreditGrant is refused by billing's webhook.** Voiding
+  (`voided: true`) is the only way to cancel one, so the record stays. A
+  grant goes with its billing account.
+- **Customers can read it,** its description included.
+- **The billing account must exist** in the same namespace (webhook).
 
 ### BillingAccountBalance Resource
 
-A read-only aggregated resource in `usage.billing.miloapis.com/v1alpha1`,
-next to `UsageQuery`, served by the same provider API server (the usage
-provider's aggregated API). It supports
-`get` and `list` in the billing account's namespace and is never stored.
+Not served yet: what's left of each credit is on the `CreditGrant`. This
+type is kept for a balance that also forecasts the current period, which
+needs its usage priced on every read.
 
-![Reading the balance](./credits-balance.png)
+It's a read-only aggregated resource in `usage.billing.miloapis.com/v1alpha1`,
+next to `UsageQuery`, with `get` and `list` in the billing account's
+namespace.
 
 ```yaml
 apiVersion: usage.billing.miloapis.com/v1alpha1
@@ -289,8 +258,6 @@ status:
 
 ### Signup Credit
 
-![Signup credit](./credits-signup.png)
-
 An optional `signupCredit` field on the commercial `Offer` (`billing.miloapis.com/v1alpha1`), allowing each commercial plan/tier to specify welcome credits awarded upon account onboarding. Manual credit granting is the primary mechanism for MVP (e.g. promotional grants for trusted accounts); automated signup credit delivery is optional and configured per Offer.
 
 ```yaml
@@ -332,45 +299,39 @@ them, whoever created them.
 
 ### Invoices
 
-![Invoicing with credits](./credits-invoice.png)
+```yaml
+kind: Invoice
+spec:
+  lines: [...]
+  credits:                            # what it may use, in order
+    - grant: support-goodwill
+      amount: "100.00"                # what was left when it was sent
+status:
+  total: "125.00"                     # with tax, before credit
+  creditsApplied: "100.00"
+  credits:
+    - grant: support-goodwill
+      amount: "100.00"
+  amountDue: "25.00"
+```
 
-- The provider projects the invoice's credits into the Milo `Invoice`
-  status as a new field, `creditsApplied`. `total` stays the usage before
-  credits, and `amountDue` is what's left to pay.
+- `total` is what was billed, and `amountDue` what's left to pay. An invoice
+  credit pays in full is `Paid`, and nothing is charged.
+- The provider sets `creditsApplied` once it has settled what the invoice
+  uses, `"0.00"` included: for one that will never be issued, and for one
+  that's voided, which gives its credit back.
 - The invoice the customer receives shows the credit as a deduction.
-- An invoice fully covered by credits has `amountDue: 0` and nothing is
-  charged.
+- `pkg/credits` is the rule, for billing and its providers to share. The
+  provider must recheck it if the tax changes before the invoice is issued.
 
 ### What Lives Where
 
 | Piece | Repository |
 | --- | --- |
-| `CreditGrant` type, webhook (immutability, billing account, amount), RBAC roles | billing |
-| `BillingAccountBalance` type and validation (`api/usage/v1alpha1`), `ProtectedResource`, discovery | billing |
-| `Invoice.status.creditsApplied` | billing |
-| `signupCredit` on Offer, signup credit controller | billing |
-| Grant sync, void on `voided` or cascade delete, `BillingAccountBalance` serving, invoice credits projection | billing provider |
-| Billing page: balance, credits, invoice credit line | cloud-portal |
-| Grant and void credits for an account | staff-portal |
-
-### Provider Requirements
-
-What a billing provider must do to serve credits. How it does it is the
-provider's own design.
-
-| Requirement | Detail |
-| --- | --- |
-| Grant | Create a grant of a USD amount for the billing account, with an optional expiry, idempotently (a retried grant never grants twice) |
-| Void | Forfeit what's left of a grant when `voided: true` or during cascade delete; credit already used stays used. Idempotent |
-| State | Report a grant as pending, active, expired or voided |
-| Order of use | Use the grant expiring first first; forfeit expired credit |
-| Live balance | Report the balance after the usage metered so far, before it is invoiced, priced as the invoice will price it |
-| Invoices | Deduct available credit from each invoice before charging the rest; report the credit applied per invoice |
-| History | Keep every grant, use, expiry and void, for audit |
-
-A provider that can't meet a requirement leaves `CreditGrant`s `Pending`
-with a condition explaining why, and doesn't serve `BillingAccountBalance`
-credits.
+| `CreditGrant`, its webhook, status and roles; the rule (`pkg/credits`); which credits an invoice may use; signup credit | billing |
+| Taking credit off the invoice, and reporting what was used | stripe-provider |
+| Credit left, and the credit on each invoice | cloud-portal |
+| Granting and voiding | staff-portal |
 
 ### IAM
 
@@ -378,35 +339,20 @@ credits.
   through a new `billing.miloapis.com-credit-admin` role bound to staff in infra.
   Organization members with billing view access can `get` and `list` them
   (`billing.miloapis.com-viewer`).
-- `BillingAccountBalance`: `ProtectedResource` with permission `get`, parent
-  Organization, granted by the existing usage viewer role, so everyone who
-  can view billing can view the balance. Staff read any account through a
-  platform binding, as with `UsageQuery`.
 - billing's signup credit controller has `create` and cluster-wide `list`
   on `creditgrants`, and reads `billingaccounts`, `billingentitlements`,
   `offers` and `paymentmethods`.
 
-### Diagrams
-
-The PlantUML sources are next to this file (`*.puml`). Regenerate the PNGs
-with:
-
-```sh
-docker run --rm -v "$PWD":/data plantuml/plantuml -tpng '/data/*.puml'
-```
-
 ## Rollout
 
-1. **billing:** `CreditGrant`, `BillingAccountBalance`,
-   `Invoice.status.creditsApplied` and `signupCredit` on Offer, behind the
-   `CreditGrants` feature gate. Done.
-2. **Billing provider:** grant sync, balance API, invoice projection. Its
-   existing invoices must come out unchanged with credits on, and it adds
-   end-to-end tests for a grant, the live balance, an invoice partly and
-   fully covered by credit, void and expiry. Staging first.
-3. **Portals:** the balance on cloud-portal's billing page, and granting and
-   voiding in staff-portal.
-4. **Signup credit:** `signupCredit` on an Offer, left unset until product
+1. **billing:** the API, the rule and the ledger, behind the `CreditGrants`
+   gate.
+2. **stripe-provider:** applies `spec.credits`. It has to be running before
+   the gate is turned on.
+3. **Turn the gate on**, staging first.
+4. **Portals:** granting and voiding in staff-portal, what's left in
+   cloud-portal.
+5. **Signup credit:** `signupCredit` on an Offer, left unset until product
    decides the amount.
 
 ## Open Questions
@@ -418,27 +364,27 @@ docker run --rm -v "$PWD":/data plantuml/plantuml -tpng '/data/*.puml'
 3. **Delete or void.** Resolved: deleting a `CreditGrant` is refused by the webhook.
    Voiding is the only mechanism to cancel a credit, preserving an immutable audit trail in Milo.
    (The only exception is cascading deletion when the parent `BillingAccount` is deleted/gone).
-4. **Shown on invoices how?** One "Credit applied" line, or the credit
-   spread over the lines it paid for? Providers may only support one of
-   them.
-5. **Accounts without a card.** Sponsored accounts may have no payment
-   method. Sponsorship by credit depends on the provider billing accounts
-   that have none.
-
 ## Future Work
 
 - Customers buying credits (grants paid by invoice or externally).
-- Credits limited to services.
+- A balance that moves with usage, with a forecast for the period
+  (`BillingAccountBalance`).
 - Recurring credits, referral and promo-code flows that create grants.
 - Low-balance notifications ("you have $10 of credit left").
 - The credit history (grants, use, expiry) in the portal.
 
 ## Alternatives
 
-- **Balance as `BillingAccount.status`, synced on an interval.** Simple to
-  read and watchable, but it copies the ledger into Milo, is stale between
-  syncs, and writes to every account on every interval. Rejected for a live
-  read, like `UsageQuery`.
+- **The billing provider keeps the balance,** as this design first had it.
+  It would have to agree with invoices it no longer builds.
+- **Billing works out how much credit an invoice uses.** It can't until the
+  provider has the tax, so every invoice would go back and forth before it's
+  issued.
+- **Credit before tax, as a discount.** Simpler, but it lowers the tax, and
+  account credit is a payment.
+- **Hand the whole credit to the payment processor up front.** It would apply
+  to whatever invoice is issued next, billing's or not, can't be limited to a
+  service, and wouldn't expire.
 - **A `CreditPolicy` (or `CreditProgram`) resource** with selectors and
   amounts, for signup, referral and campaigns. More general, but there is
   one rule today, and a field on the Offer covers it. A policy
@@ -453,10 +399,6 @@ docker run --rm -v "$PWD":/data plantuml/plantuml -tpng '/data/*.puml'
 - **Usage allowances instead of dollars** (for example, 100 free
   vCPU-hours). They don't cover "$500 to spend on anything", and belong with
   pricing as included usage.
-- **A ledger in billing.** It would duplicate what the provider must do
-  anyway to apply credits to the invoices it issues (balance, expiry,
-  deduction), and could disagree with those invoices.
-
 ## Implementation History
 
 - 2026-10-20: Enhancement proposed.
@@ -469,3 +411,5 @@ docker run --rm -v "$PWD":/data plantuml/plantuml -tpng '/data/*.puml'
   moved from service-catalog to the Offer, with billing creating the grant.
 - 2026-11-02: All of it put behind the `CreditGrants` feature gate, off by
   default, until the provider side is ready.
+- 2026-12-16: Billing builds its own invoices, so it applies credit and
+  keeps the balance. Credits can be limited to services.

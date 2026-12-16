@@ -12,6 +12,7 @@ import (
 
 	usagev1alpha1 "go.miloapis.com/billing/api/usage/v1alpha1"
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
+	"go.miloapis.com/billing/pkg/credits"
 )
 
 // ListCreditGrants returns a billing account's credit grants.
@@ -91,7 +92,7 @@ type CreditSummary struct {
 	// Failed.
 	Status string `json:"status,omitempty"`
 	Amount string `json:"amount"`
-	// Used and Remaining are known for a grant with a balance.
+	// Used and Remaining are as of the last invoice.
 	Used      string `json:"used,omitempty"`
 	Remaining string `json:"remaining,omitempty"`
 	GrantedAt string `json:"grantedAt,omitempty"`
@@ -168,14 +169,41 @@ func SummarizeBalance(balance *usagev1alpha1.BillingAccountBalance, grants []bil
 		out.Credits = append(out.Credits, c)
 	}
 
+	if balance == nil {
+		out.CreditRemaining = creditLeft(grants)
+	}
 	out.Summary = balanceSentence(balance, out)
 	return out
+}
+
+// creditLeft adds up what's left of the grants, which each one's status
+// says as of the last invoice. It's empty when one doesn't say yet.
+func creditLeft(grants []billingv1alpha1.CreditGrant) string {
+	var total int64
+	for _, g := range grants {
+		if g.Status.Remaining == "" {
+			if creditEnded(g) {
+				continue
+			}
+			return ""
+		}
+		left, err := credits.Cents(g.Status.Remaining)
+		if err != nil {
+			return ""
+		}
+		total += left
+	}
+	return FormatMoney(credits.Format(total), "USD")
 }
 
 func describeGrant(c *CreditSummary, g billingv1alpha1.CreditGrant) {
 	c.Reason = string(g.Spec.Reason)
 	c.Description = strings.TrimSpace(g.Spec.Description)
 	c.GrantedAt = dateOf(g.Status.EffectiveAt)
+	if c.Used == "" && g.Status.Used != "" {
+		c.Used = FormatMoney(g.Status.Used, g.Spec.Currency)
+		c.Remaining = FormatMoney(g.Status.Remaining, g.Spec.Currency)
+	}
 	switch {
 	case g.Spec.Voided:
 		c.Status = string(billingv1alpha1.CreditGrantPhaseVoided)
@@ -198,6 +226,9 @@ func creditEnded(g billingv1alpha1.CreditGrant) bool {
 }
 
 func balanceSentence(balance *usagev1alpha1.BillingAccountBalance, s BalanceSummary) string {
+	if balance == nil && s.CreditRemaining != "" {
+		return s.CreditRemaining + " of credit left, as of the last invoice."
+	}
 	if balance == nil {
 		return "The live balance couldn't be read, so only the credit grants are listed, without what is left of them."
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -86,6 +87,13 @@ func ValidateCreditGrantUpdate(
 		allErrs = append(allErrs, field.Forbidden(
 			specPath.Child("expiresAfter"),
 			"expiresAfter is immutable",
+		))
+	}
+
+	if !slices.Equal(oldGrant.Spec.Services, newGrant.Spec.Services) {
+		allErrs = append(allErrs, field.Forbidden(
+			specPath.Child("services"),
+			"services is immutable",
 		))
 	}
 

@@ -9,11 +9,14 @@ import (
 
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -42,15 +45,23 @@ const InvoiceDraftHoldTooManyLines = "TooManyLines"
 //
 // Sending is safe to repeat: the Invoice has the draft's name, so a send
 // that's retried finds the Invoice it made.
+//
+// The Invoice names the account's credits it may use. The provider works
+// out how much, so while one of the account's invoices might use a credit,
+// the next isn't sent: it would be offered the same credit.
 type InvoiceSendReconciler struct {
 	client client.Client
-	now    func() time.Time
+	// live reads past the cache, which may not hold the last Invoice sent
+	// yet.
+	live client.Reader
+	now  func() time.Time
 }
 
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoicedrafts,verbs=get;list;watch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoicedrafts/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoices,verbs=get;list;watch;create
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=billingaccounts,verbs=get;list;watch
+// +kubebuilder:rbac:groups=billing.miloapis.com,resources=creditgrants,verbs=get;list;watch
 
 // Reconcile sends a draft that's ready to go.
 func (r *InvoiceSendReconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
@@ -98,6 +109,14 @@ func (r *InvoiceSendReconciler) Reconcile(ctx context.Context, req reconcile.Req
 		return ctrl.Result{}, fmt.Errorf("reading billing account %s: %w", draft.Spec.BillingAccountRef.Name, err)
 	}
 	invoice := invoiceFromDraft(&draft, &account)
+	credits, waitingFor, err := r.invoiceCredits(ctx, &draft)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if waitingFor != "" {
+		return ctrl.Result{RequeueAfter: creditWaitRequeue}, r.waitForCredit(ctx, &draft, waitingFor)
+	}
+	invoice.Spec.Credits = credits
 	if err := r.client.Create(ctx, invoice); err != nil {
 		if !apierrors.IsAlreadyExists(err) {
 			return ctrl.Result{}, fmt.Errorf("creating invoice %s: %w", invoice.Name, err)
@@ -113,11 +132,15 @@ func (r *InvoiceSendReconciler) Reconcile(ctx context.Context, req reconcile.Req
 
 	draft.Status.Phase = billingv1alpha1.InvoiceDraftPhaseSent
 	draft.Status.InvoiceRef = &billingv1alpha1.LocalInvoiceReference{Name: invoice.Name}
+	apimeta.SetStatusCondition(&draft.Status.Conditions, metav1.Condition{
+		Type: billingv1alpha1.InvoiceDraftConditionSent, Status: metav1.ConditionTrue, Reason: billingv1alpha1.InvoiceDraftReasonSent,
+		Message: "Sent as invoice " + invoice.Name, ObservedGeneration: draft.Generation,
+	})
 	if err := r.client.Status().Update(ctx, &draft); err != nil {
 		return ctrl.Result{}, fmt.Errorf("updating invoice draft %s: %w", draft.Name, err)
 	}
 	log.FromContext(ctx).Info("sent an invoice", "invoiceDraft", draft.Name, "invoice", invoice.Name,
-		"lines", len(invoice.Spec.Lines), "total", draft.Status.Total)
+		"lines", len(invoice.Spec.Lines), "total", draft.Status.Total, "credits", len(invoice.Spec.Credits))
 	return ctrl.Result{}, nil
 }
 
@@ -239,8 +262,14 @@ func invoicePeriod(d *billingv1alpha1.InvoiceDraft) billingv1alpha1.InvoicePerio
 // SetupWithManager sets up the controller with the Manager.
 func (r *InvoiceSendReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	r.client = mgr.GetClient()
+	r.live = mgr.GetAPIReader()
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("invoicesend").
 		For(&billingv1alpha1.InvoiceDraft{}).
+		// A draft waiting for credit goes once the invoice before it settles.
+		Watches(&billingv1alpha1.Invoice{}, handler.EnqueueRequestsFromMapFunc(r.draftsWaitingForCredit)).
+		// One at a time: two invoices sent at once would each be offered the
+		// account's whole credit.
+		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Complete(r)
 }

@@ -25,6 +25,9 @@ spec:
     - jsonPath: .spec.currency
       name: Currency
       type: string
+    - jsonPath: .status.remaining
+      name: Remaining
+      type: string
     - jsonPath: .spec.reason
       name: Reason
       type: string
@@ -44,9 +47,9 @@ spec:
           CreditGrant is the Schema for the creditgrants API.
 
           A CreditGrant represents a dollar amount of credit given to a billing
-          account. Usage draws down credits before anything is charged to a payment
-          method. The billing provider maintains the balance in its ledger; Milo
-          holds no balance on the CreditGrant resource.
+          account. The invoices billing builds use it, after tax, before anything is
+          charged to a payment method. Each invoice records what it used of which
+          grant, and status adds that up.
         properties:
           apiVersion:
             description: |-
@@ -121,7 +124,8 @@ spec:
               expiresAfter:
                 description: |-
                   ExpiresAfter is an optional duration after the effective time when
-                  the grant expires. Omitted means the grant never expires.
+                  the grant expires. Omitted means the grant never expires. It still
+                  pays for the account's invoice for the period it expires in.
                   Immutable once set.
                 type: string
                 x-kubernetes-validations:
@@ -143,11 +147,24 @@ spec:
                 x-kubernetes-validations:
                 - message: reason is immutable
                   rule: self == oldSelf
+              services:
+                description: |-
+                  Services limits the credit to these services: the service keys of the
+                  invoice lines it pays for. Unset, it pays for anything on an invoice.
+                  Immutable once set.
+                items:
+                  maxLength: 63
+                  minLength: 1
+                  type: string
+                maxItems: 50
+                minItems: 1
+                type: array
+                x-kubernetes-list-type: set
               voided:
                 default: false
                 description: |-
                   Voided marks the grant as voided. One-way: changing from false to
-                  true voids what is left of the credit in the billing provider's ledger.
+                  true voids what is left of the credit.
                   Credit already used stays used. A voided grant cannot be unvoided.
                 type: boolean
             required:
@@ -163,13 +180,14 @@ spec:
                 == oldSelf.amount && self.currency == oldSelf.currency && self.reason
                 == oldSelf.reason && self.description == oldSelf.description && has(self.expiresAfter)
                 == has(oldSelf.expiresAfter) && (!has(self.expiresAfter) || self.expiresAfter
-                == oldSelf.expiresAfter)
+                == oldSelf.expiresAfter) && has(self.services) == has(oldSelf.services)
+                && (!has(self.services) || self.services == oldSelf.services)
             - message: a voided credit grant cannot be unvoided
               rule: '!oldSelf.voided || self.voided'
           status:
             description: |-
-              CreditGrantStatus defines the observed state of a CreditGrant.
-              Populated exclusively by the billing provider.
+              CreditGrantStatus defines the observed state of a CreditGrant. Billing
+              writes it.
             properties:
               conditions:
                 description: |-
@@ -234,8 +252,7 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               effectiveAt:
-                description: EffectiveAt is when the grant became active in the billing
-                  provider's ledger.
+                description: EffectiveAt is when the grant became active.
                 format: date-time
                 type: string
               expiresAt:
@@ -244,9 +261,8 @@ spec:
                 format: date-time
                 type: string
               observedGeneration:
-                description: |-
-                  ObservedGeneration is the most recent generation observed by the
-                  reconciling provider controller.
+                description: ObservedGeneration is the most recent generation billing
+                  observed.
                 format: int64
                 type: integer
               phase:
@@ -257,6 +273,20 @@ spec:
                 - Expired
                 - Voided
                 - Failed
+                type: string
+              remaining:
+                description: |-
+                  Remaining is how much of the credit can still be used, as a decimal
+                  string: zero once it's voided. A credit pays for the period it expires
+                  in, which is invoiced after it ends, so an expired credit keeps what's
+                  left until that invoice is sent.
+                pattern: ^[0-9]+(\.[0-9]+)?$
+                type: string
+              used:
+                description: |-
+                  Used is how much of the credit has paid for invoices so far, as a
+                  decimal string. Credit comes back if its invoice is voided.
+                pattern: ^[0-9]+(\.[0-9]+)?$
                 type: string
             type: object
         required:
