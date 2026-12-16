@@ -73,7 +73,7 @@ func SummarizeContract(a *billingv1alpha1.BillingAccount, now time.Time) *Contra
 	s := &ContractSummary{
 		StartsAt:          dateOf(&c.StartsAt),
 		Started:           !now.Before(c.StartsAt.Time),
-		Stopped:           contractStoppedBy(c, now),
+		Stopped:           c.StoppedBy(now),
 		BillingDayOfMonth: c.BillingDayOfMonth,
 		UsageBilled:       c.UsageBilled,
 	}

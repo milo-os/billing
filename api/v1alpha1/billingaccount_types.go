@@ -3,6 +3,8 @@
 package v1alpha1
 
 import (
+	"time"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -530,6 +532,19 @@ type BillingAccountContract struct {
 	//
 	// +kubebuilder:validation:Optional
 	Term *BillingAccountContractTerm `json:"term,omitempty"`
+}
+
+// StoppedBy reports whether the contract stopped at or before now, after
+// which the account bills on its invoice day again.
+func (c *BillingAccountContract) StoppedBy(now time.Time) bool {
+	term := c.Term
+	if term == nil {
+		return false
+	}
+	if term.Phase == ContractTermPhaseStopped {
+		return !now.Before(term.EndsAt.Time)
+	}
+	return term.StopsAt != nil && !now.Before(term.StopsAt.Time)
 }
 
 // ContractTermPhase is where a contract is in its term.

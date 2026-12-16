@@ -31,12 +31,13 @@ const (
 )
 
 // accountBillingDay is the day of the month an account bills on, for a
-// line's default service period: its contract's billing day once the
-// contract has started, and otherwise its invoice day.
+// line's default service period: its contract's billing day from the
+// contract's start until it stops, and otherwise its invoice day.
 func accountBillingDay(account *billingv1alpha1.BillingAccount, now time.Time) int32 {
 	if account != nil && account.Status.Contract != nil &&
 		account.Status.Contract.BillingDayOfMonth > 0 &&
-		!account.Status.Contract.StartsAt.After(now) {
+		!account.Status.Contract.StartsAt.After(now) &&
+		!account.Status.Contract.StoppedBy(now) {
 		return account.Status.Contract.BillingDayOfMonth
 	}
 	return AccountInvoiceDay(account)
