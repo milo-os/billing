@@ -221,6 +221,11 @@ const (
 	// EventAnnotationAmountDue is the amount still outstanding.
 	EventAnnotationAmountDue = EventAnnotationPrefix + "amount-due"
 
+	// EventAnnotationCredit is how much of the account's credit the invoice
+	// used, or gave back when it was voided. Unset when it used none. An
+	// issued or emailed invoice that has it also has the amount due.
+	EventAnnotationCredit = EventAnnotationPrefix + "credit"
+
 	// EventAnnotationDueDate is when the invoice is due.
 	EventAnnotationDueDate = EventAnnotationPrefix + "due-date"
 
