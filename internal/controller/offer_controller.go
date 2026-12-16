@@ -304,6 +304,7 @@ func (r *OfferReconciler) buildSnapshots(ctx context.Context, offer *billingv1al
 		timing := ref.BillingTiming
 		snapshots = append(snapshots, billingv1alpha1.ServicePricingSnapshot{
 			Name:          sp.Name,
+			Location:      ref.Location,
 			Discount:      discount,
 			Quantity:      quantity,
 			BillingTiming: timing,

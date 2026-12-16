@@ -16,6 +16,13 @@ import (
 type BillingAccountContractFeeApplyConfiguration struct {
 	// Name is the metadata.name of the fee's ServicePricing.
 	Name *string `json:"name,omitempty"`
+	// Key is the Offer line's key, when it isn't the pricing's name: a fee
+	// staff gave a key, or one at a location. The same pricing is listed
+	// once for each.
+	Key *string `json:"key,omitempty"`
+	// Location is the Milo Location the fee is supplied at. Empty for one
+	// that isn't at any.
+	Location *string `json:"location,omitempty"`
 	// DisplayName is the fee's label, as invoices show it (e.g. "Setup
 	// fee").
 	DisplayName *string `json:"displayName,omitempty"`
@@ -55,6 +62,7 @@ type BillingAccountContractFeeApplyConfiguration struct {
 	// Description is the pricing's description of what the fee is for.
 	Description *string `json:"description,omitempty"`
 	// ServicePeriod is a OneTime fee's supply date, from the contract.
+	// Empty when the fee's period is the day it's charged.
 	ServicePeriod *ServicePeriodApplyConfiguration `json:"servicePeriod,omitempty"`
 }
 
@@ -69,6 +77,22 @@ func BillingAccountContractFee() *BillingAccountContractFeeApplyConfiguration {
 // If called multiple times, the Name field is set to the value of the last call.
 func (b *BillingAccountContractFeeApplyConfiguration) WithName(value string) *BillingAccountContractFeeApplyConfiguration {
 	b.Name = &value
+	return b
+}
+
+// WithKey sets the Key field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Key field is set to the value of the last call.
+func (b *BillingAccountContractFeeApplyConfiguration) WithKey(value string) *BillingAccountContractFeeApplyConfiguration {
+	b.Key = &value
+	return b
+}
+
+// WithLocation sets the Location field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Location field is set to the value of the last call.
+func (b *BillingAccountContractFeeApplyConfiguration) WithLocation(value string) *BillingAccountContractFeeApplyConfiguration {
+	b.Location = &value
 	return b
 }
 

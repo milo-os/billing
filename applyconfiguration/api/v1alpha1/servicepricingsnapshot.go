@@ -17,6 +17,10 @@ import (
 type ServicePricingSnapshotApplyConfiguration struct {
 	// Name is the metadata.name of the source ServicePricing.
 	Name *string `json:"name,omitempty"`
+	// Location is the Milo Location the fee is supplied at, captured from
+	// the reference when the Offer becomes GA. Unset for a fee that isn't at
+	// one.
+	Location *string `json:"location,omitempty"`
 	// Discount is the resolved discount for this service pricing snapshot,
 	// captured when the Offer becomes GA.
 	Discount *DiscountApplyConfiguration `json:"discount,omitempty"`
@@ -40,8 +44,9 @@ type ServicePricingSnapshotApplyConfiguration struct {
 	// day it's charged.
 	ServicePeriod *ServicePeriodApplyConfiguration `json:"servicePeriod,omitempty"`
 	// Key is the line's identity across Offer versions, captured from the
-	// reference when the Offer becomes GA: the pricing's name unless the
-	// reference set one.
+	// reference when the Offer becomes GA: the pricing's name, with its
+	// location when it has one, unless the reference set one. A snapshot taken before keys existed has none,
+	// and its key is the pricing's name.
 	Key *string `json:"key,omitempty"`
 	// StartsAt is when the customer gets the service, captured from the
 	// reference. Unset, it's when the account moves onto the Offer.
@@ -74,6 +79,14 @@ func ServicePricingSnapshot() *ServicePricingSnapshotApplyConfiguration {
 // If called multiple times, the Name field is set to the value of the last call.
 func (b *ServicePricingSnapshotApplyConfiguration) WithName(value string) *ServicePricingSnapshotApplyConfiguration {
 	b.Name = &value
+	return b
+}
+
+// WithLocation sets the Location field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Location field is set to the value of the last call.
+func (b *ServicePricingSnapshotApplyConfiguration) WithLocation(value string) *ServicePricingSnapshotApplyConfiguration {
+	b.Location = &value
 	return b
 }
 

@@ -422,6 +422,19 @@ spec:
                           - quarterly
                           - annual
                           type: string
+                        key:
+                          description: |-
+                            Key is the Offer line's key, when it isn't the pricing's name: a fee
+                            staff gave a key, or one at a location. The same pricing is listed
+                            once for each.
+                          maxLength: 63
+                          type: string
+                        location:
+                          description: |-
+                            Location is the Milo Location the fee is supplied at. Empty for one
+                            that isn't at any.
+                          maxLength: 63
+                          type: string
                         name:
                           description: Name is the metadata.name of the fee's ServicePricing.
                           maxLength: 253
@@ -486,9 +499,7 @@ spec:
                       - name
                       type: object
                     type: array
-                    x-kubernetes-list-map-keys:
-                    - name
-                    x-kubernetes-list-type: map
+                    x-kubernetes-list-type: atomic
                   startsAt:
                     description: |-
                       StartsAt is when the contract starts, at midnight UTC: its one-time
@@ -592,6 +603,19 @@ spec:
                         Requests").
                       maxLength: 128
                       type: string
+                    key:
+                      description: |-
+                        Key is the Offer line's key, when it isn't the pricing's name: a fee
+                        staff gave a key, or one at a location. The same pricing is listed
+                        once for each.
+                      maxLength: 63
+                      type: string
+                    location:
+                      description: |-
+                        Location is the Milo Location the fee is supplied at. Empty for one
+                        that isn't at any.
+                      maxLength: 63
+                      type: string
                     name:
                       description: |-
                         Name is the metadata.name of the ServicePricing the discount applies
@@ -616,9 +640,7 @@ spec:
                   - percentage
                   type: object
                 type: array
-                x-kubernetes-list-map-keys:
-                - name
-                x-kubernetes-list-type: map
+                x-kubernetes-list-type: atomic
               invoiceSchedule:
                 description: |-
                   InvoiceSchedule is when the account is invoiced, and next will be,
@@ -811,6 +833,19 @@ spec:
                       - quarterly
                       - annual
                       type: string
+                    key:
+                      description: |-
+                        Key is the Offer line's key, when it isn't the pricing's name: a fee
+                        staff gave a key, or one at a location. The same pricing is listed
+                        once for each.
+                      maxLength: 63
+                      type: string
+                    location:
+                      description: |-
+                        Location is the Milo Location the fee is supplied at. Empty for one
+                        that isn't at any.
+                      maxLength: 63
+                      type: string
                     metric:
                       description: |-
                         Metric is the meterName of the meter a Usage pricing bills (e.g.
@@ -929,9 +964,7 @@ spec:
                   - name
                   type: object
                 type: array
-                x-kubernetes-list-map-keys:
-                - name
-                x-kubernetes-list-type: map
+                x-kubernetes-list-type: atomic
             type: object
         type: object
     served: true

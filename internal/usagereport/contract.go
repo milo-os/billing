@@ -79,7 +79,7 @@ func SummarizeContract(a *billingv1alpha1.BillingAccount, now time.Time) *Contra
 	}
 	discounts := discountsByPricing(a)
 	for _, fee := range c.Fees {
-		s.Fees = append(s.Fees, contractFeeSummary(fee, discounts[fee.Name]))
+		s.Fees = append(s.Fees, contractFeeSummary(fee, discounts[lineKey(fee.Key, fee.Name)]))
 	}
 	if c.Term != nil {
 		s.Term = summarizeTerm(c.Term, now)

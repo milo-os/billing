@@ -555,6 +555,8 @@ func accountDiscounts(offer *billingv1alpha1.Offer) []billingv1alpha1.BillingAcc
 		discounted = discounted || percentage > 0
 		discounts = append(discounts, billingv1alpha1.BillingAccountDiscount{
 			Name:        sp.Name,
+			Key:         lineKey(sp),
+			Location:    sp.Location,
 			ServiceRef:  sp.Spec.ServiceRef,
 			DisplayName: sp.Spec.DisplayName,
 			Percentage:  percentage,
@@ -564,6 +566,14 @@ func accountDiscounts(offer *billingv1alpha1.Offer) []billingv1alpha1.BillingAcc
 		return nil
 	}
 	return discounts
+}
+
+// lineKey is an Offer line's key when it says more than its pricing's name.
+func lineKey(sp billingv1alpha1.ServicePricingSnapshot) string {
+	if key := validation.SnapshotServiceKey(sp); key != sp.Name {
+		return key
+	}
+	return ""
 }
 
 // accountPrices lists every pricing in the Offer's snapshot, in order, with
@@ -580,6 +590,8 @@ func accountPrices(offer *billingv1alpha1.Offer) []billingv1alpha1.BillingAccoun
 	for _, sp := range offer.Spec.ServicePricings {
 		price := billingv1alpha1.BillingAccountPrice{
 			Name:        sp.Name,
+			Key:         lineKey(sp),
+			Location:    sp.Location,
 			ServiceRef:  sp.Spec.ServiceRef,
 			DisplayName: sp.Spec.DisplayName,
 			SKU:         sp.Spec.SKU,
@@ -649,6 +661,8 @@ func accountContract(entitlement *billingv1alpha1.BillingEntitlement, offer *bil
 		case billingv1alpha1.ChargeTypeOneTime, billingv1alpha1.ChargeTypeRecurring:
 			fee := billingv1alpha1.BillingAccountContractFee{
 				Name:          sp.Name,
+				Key:           lineKey(sp),
+				Location:      sp.Location,
 				DisplayName:   sp.Spec.DisplayName,
 				SKU:           sp.Spec.SKU,
 				ServiceRef:    sp.Spec.ServiceRef,
