@@ -485,17 +485,21 @@ the exceptions.
 
 | Check | Holds when |
 |---|---|
-| Usage change | Usage for a meter changed by more than a set share from the previous period, or late usage for an earlier period is over a set amount |
+| Usage change | Usage for a meter went up or down by more than 30% from the previous period, by the day, and that changes its cost by $100 or more |
+| Late usage | Usage for periods already invoiced comes to more than $100 |
+| Large first invoice | A new account's first invoice, or an account's first usage, is over $5,000. There's nothing before to compare it with |
+| Missing days | A day in the period isn't complete in the usage pipeline |
+| Too many lines | It has more than 250 lines, more than a Stripe invoice takes |
 | Physical maximum | Usage is above what the account's servers could use in the hours they ran |
 | Zero on an active server | A server is active and its usage is zero |
-| Missing days | A day in the period isn't complete in the usage pipeline |
-| Unpriced service | A service priced on the order form still has no amount |
-| Large first invoice | A new account's first invoice is over a set amount |
-| Too many lines | It has more than 250 lines, more than a Stripe invoice takes |
 
-Checks and their thresholds are configuration. The first two server checks
-need inventory data billing doesn't have yet; see [Open
-Questions](#open-questions).
+The limits are configuration (`invoiceChecks`), and each of the first three
+can be turned off. Amounts are after discounts and before tax. Separate
+invoices staff make aren't checked: someone has just looked at them. A
+service can't be on an Offer without an amount, so there's no check for one.
+
+The two server checks need inventory data billing doesn't have yet; see
+[Open Questions](#open-questions).
 
 ### Credits
 

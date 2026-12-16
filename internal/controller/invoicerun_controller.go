@@ -67,8 +67,9 @@ type UsagePricer interface {
 //  4. writes them to the account's upcoming draft, named <account>-<date>,
 //     keeping staff lines. When staff have moved the invoice day, the
 //     draft moves to the new date;
-//  5. on the date, once usage is complete, freezes the draft and moves on
-//     to the next. A draft still waiting for usage after a while is held.
+//  5. on the date, once usage is complete, checks the invoice and freezes
+//     the draft, or holds it for staff when it looks wrong, and moves on to
+//     the next. A draft still waiting for usage after a while is held too.
 type InvoiceRunReconciler struct {
 	client client.Client
 	Usage  UsagePricer
@@ -76,7 +77,9 @@ type InvoiceRunReconciler struct {
 	// defaultInvoiceRunUsageWait.
 	Rebuild   time.Duration
 	UsageWait time.Duration
-	now       func() time.Time
+	// Limits is when an invoice looks wrong enough to be held.
+	Limits invoicerun.Limits
+	now    func() time.Time
 }
 
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=billingentitlements,verbs=get;list;watch;update;patch
@@ -230,6 +233,12 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		// months.
 		case usageErr == nil && (len(periods) == 0 || !complete.Before(date)) && openMeterStops(&be):
 			status.Phase = billingv1alpha1.InvoiceDraftPhaseFrozen
+			for _, f := range invoicerun.Check(invoicerun.CheckInput{
+				Lines: lines, Usage: usage, Periods: periods, First: own && len(invoiced) == 0,
+			}, r.Limits) {
+				status.Phase = billingv1alpha1.InvoiceDraftPhaseHeld
+				status.Holds = append(status.Holds, billingv1alpha1.InvoiceDraftHold{Check: f.Check, Message: f.Message})
+			}
 			result = ctrl.Result{RequeueAfter: time.Second}
 		case now.After(date.Add(r.usageWait())):
 			status.Phase = billingv1alpha1.InvoiceDraftPhaseHeld
@@ -241,7 +250,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 				check, msg = InvoiceDraftHoldOpenMeterNotStopped, openMeterHoldMessage(&be)
 			}
 			status.Holds = []billingv1alpha1.InvoiceDraftHold{{Check: check, Message: msg}}
-			result = ctrl.Result{}
+			result = ctrl.Result{RequeueAfter: time.Second}
 		}
 	}
 	draft.Status = *status
@@ -753,18 +762,21 @@ func (r *InvoiceRunReconciler) priceUsage(ctx context.Context, account types.Nam
 			if !ok1 || !ok2 {
 				return nil, rates, complete, fmt.Errorf("usage line %s: amounts %q and %q aren't decimals", key, l.AmountBeforeDiscounts, l.DiscountAmount)
 			}
+			unit, name := l.Unit, l.ServicePricing
+			if sp, ok := pricings[l.ServicePricing]; ok {
+				name = lineDescription(sp)
+				if unit == "" {
+					unit = sp.Spec.PricingUnit
+				}
+			}
 			out = append(out, invoicerun.PricedUsage{
-				Key: key, Quantity: l.Quantity,
+				Key: key, Meter: l.MeterDefinition, Name: name, Unit: unit, Quantity: l.Quantity,
 				// Usage priced for a part of a period under one Offer is
 				// billed for that part.
 				Period:                invoicerun.Period{Start: l.StartTime.UTC(), End: l.EndTime.UTC()},
 				AmountBeforeDiscounts: before,
 				Discount:              discount,
 			})
-			unit := l.Unit
-			if sp, ok := pricings[l.ServicePricing]; ok && unit == "" {
-				unit = sp.Spec.PricingUnit
-			}
 			rates[key] = usageRate{serviceKey: l.ServiceKey, pricing: l.ServicePricing, rate: rate, unit: unit, meter: l.MeterDefinition}
 		}
 	}

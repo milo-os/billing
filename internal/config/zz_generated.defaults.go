@@ -26,4 +26,5 @@ func SetObjectDefaults_BillingOperator(in *BillingOperator) {
 		SetDefaults_TLSConfig(&in.WebhookServer.TLS)
 	}
 	SetDefaults_PaymentTermsApplicationEmailsConfig(&in.PaymentTermsApplicationEmails)
+	SetDefaults_InvoiceChecksConfig(&in.InvoiceChecks)
 }
