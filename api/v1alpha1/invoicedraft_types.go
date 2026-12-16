@@ -19,7 +19,9 @@ const (
 	// lines no longer change. It's checked before it's sent.
 	InvoiceDraftPhaseFrozen InvoiceDraftPhase = "Frozen"
 	// InvoiceDraftPhaseHeld failed a check and waits for staff to release
-	// it. status.holds says why.
+	// it. status.holds says why. Until then billing keeps an account's
+	// invoice up to date, so usage put right is put right on it, and staff
+	// can change their lines.
 	InvoiceDraftPhaseHeld InvoiceDraftPhase = "Held"
 	// InvoiceDraftPhaseSent has been sent: billing created the customer's
 	// Invoice from it, named in status.invoiceRef.
@@ -110,15 +112,26 @@ type InvoiceDraftSpec struct {
 	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
 
 	// Release sends a held draft anyway, once staff have looked at why it
-	// was held. Only staff set it.
+	// was held. Only staff set it, with releaseGeneration, and it can't be
+	// taken back.
 	//
 	// +kubebuilder:validation:Optional
 	Release bool `json:"release,omitempty"`
 
+	// ReleaseGeneration is the metadata.generation of the draft staff looked
+	// at when they released it. Billing keeps a held draft up to date, so
+	// the release is refused if the draft has changed since: what's sent is
+	// what they saw.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	ReleaseGeneration int64 `json:"releaseGeneration,omitempty"`
+
 	// Lines are the invoice's lines. Billing rebuilds the lines it writes
 	// (Service, Usage and Credit) whenever it updates the draft, and never
 	// changes or drops a Staff line. Staff add, change and remove Staff
-	// lines. Nothing changes once the draft is frozen.
+	// lines. Nothing changes once the draft is frozen, or is held and has
+	// been released.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxItems=1000
@@ -373,7 +386,8 @@ type InvoiceDraftStatus struct {
 	// +kubebuilder:validation:Optional
 	UsageCompleteThrough *metav1.Time `json:"usageCompleteThrough,omitempty"`
 
-	// Holds says why a held draft was held.
+	// Holds says why a draft is held. A held draft with none has nothing
+	// wrong with it any more, and still waits for staff to release it.
 	//
 	// +kubebuilder:validation:Optional
 	// +listType=atomic
@@ -419,6 +433,7 @@ type InvoiceDraftStatus struct {
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Total",type=string,JSONPath=`.status.total`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+// +kubebuilder:selectablefield:JSONPath=`.status.phase`
 // +kubebuilder:metadata:annotations="discovery.miloapis.com/parent-contexts=Organization"
 // +genclient
 type InvoiceDraft struct {

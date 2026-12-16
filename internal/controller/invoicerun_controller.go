@@ -41,6 +41,10 @@ const (
 	// defaultInvoiceRunUsageWait is how long after its date a draft waits
 	// for the usage pipeline before it's held instead.
 	defaultInvoiceRunUsageWait = 48 * time.Hour
+	// behindRetry is how soon an account with a held invoice that couldn't
+	// be brought up to date is tried again, since the next can't go out
+	// until it is.
+	behindRetry = time.Minute
 )
 
 // UsagePricer prices an account's usage over a usage period, from the
@@ -70,6 +74,7 @@ type UsagePricer interface {
 //  5. on the date, once usage is complete, checks the invoice and freezes
 //     the draft, or holds it for staff when it looks wrong, and moves on to
 //     the next. A draft still waiting for usage after a while is held too.
+//     One it holds is kept up to date until staff release it.
 type InvoiceRunReconciler struct {
 	client client.Client
 	Usage  UsagePricer
@@ -181,48 +186,36 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if !own && first.After(usageStart) {
 		usageStart = first
 	}
-	periods := invoicerun.UsagePeriods(date, usageStart, invoiced)
-	usage, rates, complete, usageErr := r.priceUsage(ctx, types.NamespacedName{Namespace: be.Namespace, Name: account}, periods, be.Status.Offers, pricings)
-
-	lines, err := invoicerun.Lines(invoicerun.Input{
-		Date:         date,
-		InvoiceDay:   invoiceDay,
-		EarlierDays:  earlierDays(&be),
-		Services:     services,
-		Usage:        usage,
-		Billed:       billedLines(drafts, date),
-		BilledBefore: billedBefore,
-	})
+	run := &accountRun{
+		be: &be, now: now, own: own, since: since, billedBefore: billedBefore, usageStart: usageStart,
+		services: services, pricings: pricings,
+	}
+	behind, err := r.rebuildHeld(ctx, run, drafts)
 	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("working out the invoice for %s: %w", date.Format(time.DateOnly), err)
+		if apierrors.IsConflict(err) {
+			return ctrl.Result{RequeueAfter: time.Second}, nil
+		}
+		return ctrl.Result{}, err
 	}
 
-	draft, err := r.writeDraft(ctx, &be, upcomingDraft(drafts), date, invoiceLines(lines, services, pricings, rates))
+	inv, err := r.build(ctx, run, drafts, date)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	draft, err := r.writeDraft(ctx, &be, upcomingDraft(drafts), date, inv.draftLines)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 
-	status := draft.Status.DeepCopy()
+	status := inv.status(draft, now)
 	status.Phase = billingv1alpha1.InvoiceDraftPhaseDraft
-	status.Total = draftTotal(draft.Spec.Lines)
-	from := metav1.NewTime(periodStart)
-	if len(periods) == 0 {
-		// It bills no usage, only what's charged in advance from its date.
-		from = metav1.NewTime(date)
-	}
-	status.PeriodStart = &from
-	built := metav1.NewTime(now)
-	status.BuiltAt = &built
-	status.ObservedGeneration = draft.Generation
-	status.Holds = nil
-	if !complete.IsZero() {
-		through := metav1.NewTime(complete)
-		status.UsageCompleteThrough = &through
-	}
 
 	result := ctrl.Result{RequeueAfter: r.rebuild()}
 	if until := date.Sub(now); until > 0 && until < result.RequeueAfter {
 		result.RequeueAfter = until
+	}
+	if behind != nil && result.RequeueAfter > behindRetry {
+		result.RequeueAfter = behindRetry
 	}
 	if !now.Before(date) {
 		switch {
@@ -231,25 +224,23 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		// openmeter-provider to report that OpenMeter's subscription ends
 		// on the switch date, or has, or OpenMeter would bill the same
 		// months.
-		case usageErr == nil && (len(periods) == 0 || !complete.Before(date)) && openMeterStops(&be):
+		case behind == nil && inv.usageErr == nil && inv.complete() && openMeterStops(&be):
 			status.Phase = billingv1alpha1.InvoiceDraftPhaseFrozen
-			for _, f := range invoicerun.Check(invoicerun.CheckInput{
-				Lines: lines, Usage: usage, Periods: periods, First: own && len(invoiced) == 0,
-			}, r.Limits) {
+			if status.Holds = r.holds(inv); len(status.Holds) > 0 {
 				status.Phase = billingv1alpha1.InvoiceDraftPhaseHeld
-				status.Holds = append(status.Holds, billingv1alpha1.InvoiceDraftHold{Check: f.Check, Message: f.Message})
 			}
 			result = ctrl.Result{RequeueAfter: time.Second}
 		case now.After(date.Add(r.usageWait())):
 			status.Phase = billingv1alpha1.InvoiceDraftPhaseHeld
-			check, msg := "MissingDays", fmt.Sprintf("usage is complete through %s, not the invoice date", complete.Format(time.RFC3339))
 			switch {
-			case usageErr != nil:
-				msg = "usage couldn't be priced: " + usageErr.Error()
-			case len(periods) == 0 || !complete.Before(date):
-				check, msg = InvoiceDraftHoldOpenMeterNotStopped, openMeterHoldMessage(&be)
+			case inv.usageErr != nil || !inv.complete():
+				status.Holds = []billingv1alpha1.InvoiceDraftHold{inv.missingDays()}
+			case !openMeterStops(&be):
+				status.Holds = []billingv1alpha1.InvoiceDraftHold{{Check: InvoiceDraftHoldOpenMeterNotStopped, Message: openMeterHoldMessage(&be)}}
+			default:
+				status.Holds = []billingv1alpha1.InvoiceDraftHold{{Check: InvoiceDraftHoldMissingDays, Message: fmt.Sprintf(
+					"the held invoice of %s couldn't be brought up to date, so what this one owes isn't known", behind.Spec.Date.UTC().Format(time.DateOnly))}}
 			}
-			status.Holds = []billingv1alpha1.InvoiceDraftHold{{Check: check, Message: msg}}
 			result = ctrl.Result{RequeueAfter: time.Second}
 		}
 	}
@@ -257,8 +248,8 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if err := r.client.Status().Update(ctx, draft); err != nil {
 		return ctrl.Result{}, fmt.Errorf("updating invoice draft %s: %w", draft.Name, err)
 	}
-	if usageErr != nil {
-		logger.Info("built the upcoming invoice without usage", "invoiceDraft", draft.Name, "error", usageErr.Error())
+	if inv.usageErr != nil {
+		logger.Info("built the upcoming invoice without usage", "invoiceDraft", draft.Name, "error", inv.usageErr.Error())
 	}
 	logger.Info("built the upcoming invoice", "invoiceDraft", draft.Name, "phase", status.Phase,
 		"lines", len(draft.Spec.Lines), "total", status.Total)
@@ -280,6 +271,10 @@ const (
 	// switch when openmeter-provider hasn't reported that OpenMeter's
 	// subscription ends on the switch date.
 	InvoiceDraftHoldOpenMeterNotStopped = "OpenMeterNotStopped"
+
+	// InvoiceDraftHoldMissingDays holds a draft whose usage isn't complete,
+	// or can't be priced, after the usage wait.
+	InvoiceDraftHoldMissingDays = "MissingDays"
 
 	// openMeterSubscriptionSynced is openmeter-provider's condition on a
 	// BillingEntitlement, and the reasons billing reads from it.
@@ -937,13 +932,11 @@ func (r *InvoiceRunReconciler) writeDraft(ctx context.Context, be *billingv1alph
 		return r.createDraft(ctx, be, date, lines)
 	}
 	draft := upcoming.DeepCopy()
-	var staff []billingv1alpha1.InvoiceLine
 	for _, l := range draft.Spec.Lines {
 		if !validation.IsBillingLine(l) {
-			staff = append(staff, l)
+			lines = append(lines, l)
 		}
 	}
-	lines = append(lines, staff...)
 	if apiequality.Semantic.DeepEqual(lines, draft.Spec.Lines) && draft.Spec.Date.Time.Equal(date) {
 		return draft, nil
 	}

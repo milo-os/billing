@@ -27,7 +27,8 @@ type InvoiceDraftStatusApplyConfiguration struct {
 	// UsageCompleteThrough is how far the usage on the lines was complete
 	// when they were built.
 	UsageCompleteThrough *v1.Time `json:"usageCompleteThrough,omitempty"`
-	// Holds says why a held draft was held.
+	// Holds says why a draft is held. A held draft with none has nothing
+	// wrong with it any more, and still waits for staff to release it.
 	Holds []InvoiceDraftHoldApplyConfiguration `json:"holds,omitempty"`
 	// Preview is what a separate invoice would come to with tax, while staff
 	// prepare it (spec.send Manual). The invoicing provider writes it, and

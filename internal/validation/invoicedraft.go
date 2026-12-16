@@ -82,7 +82,7 @@ func ValidateInvoiceDraftCreate(d *billingv1alpha1.InvoiceDraft, opts InvoiceDra
 		errs = append(errs, field.Invalid(field.NewPath("spec", "date"), d.Spec.Date.Format(time.RFC3339),
 			"must be midnight UTC"))
 	}
-	if d.Spec.Release {
+	if d.Spec.Release || d.Spec.ReleaseGeneration != 0 {
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "release"), "only a held draft can be released"))
 	}
 	if !IsSeparateInvoice(d) {
@@ -122,8 +122,9 @@ func validateSeparateInvoiceLines(d *billingv1alpha1.InvoiceDraft) field.ErrorLi
 }
 
 // ValidateInvoiceDraftUpdate validates a change to an invoice draft. Its
-// lines change only while it's a Draft, billing's lines only by billing's
-// controller, and only a held draft can be released.
+// lines change only while it's a Draft, or an account's invoice that's held
+// and not released, billing's lines only by billing's controller, and only a
+// held draft can be released.
 func ValidateInvoiceDraftUpdate(oldDraft, newDraft *billingv1alpha1.InvoiceDraft, opts InvoiceDraftOptions) field.ErrorList {
 	var errs field.ErrorList
 	lines := field.NewPath("spec", "lines")
@@ -137,9 +138,16 @@ func ValidateInvoiceDraftUpdate(oldDraft, newDraft *billingv1alpha1.InvoiceDraft
 			errs = append(errs, field.Forbidden(lines, "the invoice is being sent, so its lines can't change"))
 		}
 	default:
-		if !apiequality.Semantic.DeepEqual(oldDraft.Spec.Lines, newDraft.Spec.Lines) {
+		switch changed := !apiequality.Semantic.DeepEqual(oldDraft.Spec.Lines, newDraft.Spec.Lines); {
+		case !changed:
+		case oldDraft.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || IsSeparateInvoice(oldDraft):
 			errs = append(errs, field.Forbidden(lines,
 				"a draft's lines can't change once it's "+string(oldDraft.Status.Phase)))
+		case oldDraft.Spec.Release || newDraft.Spec.Release:
+			errs = append(errs, field.Forbidden(lines,
+				"a held draft's lines can't change once it's released; change them first, then release it"))
+		default:
+			errs = append(errs, validateInvoiceDraftLines(oldDraft, newDraft, opts)...)
 		}
 	}
 
@@ -168,8 +176,39 @@ func ValidateInvoiceDraftUpdate(oldDraft, newDraft *billingv1alpha1.InvoiceDraft
 	if newDraft.Spec.Release && !oldDraft.Spec.Release && oldDraft.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld {
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "release"), "only a held draft can be released"))
 	}
+	errs = append(errs, validateInvoiceDraftRelease(oldDraft, newDraft)...)
 	if !newDraft.Spec.Release && oldDraft.Spec.Release {
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "release"), "a release can't be taken back"))
+	}
+	return errs
+}
+
+// validateInvoiceDraftRelease checks a release is of the draft as it is now.
+// Billing keeps a held draft up to date, so without it an invoice could go
+// out with other amounts, and other reasons to hold it, than staff saw. The
+// API server runs this again on the latest draft when a write races another,
+// so nothing can change in between.
+func validateInvoiceDraftRelease(oldDraft, newDraft *billingv1alpha1.InvoiceDraft) field.ErrorList {
+	release, generation := field.NewPath("spec", "release"), field.NewPath("spec", "releaseGeneration")
+	if !newDraft.Spec.Release || oldDraft.Spec.Release {
+		if newDraft.Spec.ReleaseGeneration != oldDraft.Spec.ReleaseGeneration {
+			return field.ErrorList{field.Forbidden(generation, "it's set once, when the draft is released")}
+		}
+		return nil
+	}
+	var errs field.ErrorList
+	switch {
+	case newDraft.Spec.ReleaseGeneration == 0:
+		errs = append(errs, field.Required(generation, "a release names the metadata.generation of the draft it's for"))
+	case newDraft.Spec.ReleaseGeneration != oldDraft.Generation:
+		errs = append(errs, field.Invalid(generation, newDraft.Spec.ReleaseGeneration,
+			fmt.Sprintf("the invoice has changed since: it's at generation %d; look at it again, then release it", oldDraft.Generation)))
+	case oldDraft.Status.ObservedGeneration != oldDraft.Generation:
+		errs = append(errs, field.Forbidden(release, "billing is still checking the invoice's latest lines; release it once it has"))
+	}
+	if n := len(newDraft.Spec.Lines); n > MaxInvoiceLines {
+		errs = append(errs, field.Forbidden(release,
+			fmt.Sprintf("it has %d lines and an invoice takes %d; take lines off it first", n, MaxInvoiceLines)))
 	}
 	return errs
 }
