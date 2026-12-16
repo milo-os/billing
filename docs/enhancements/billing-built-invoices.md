@@ -444,8 +444,8 @@ correction. Staff either:
 A staff line is picked from the price list, which fills in its description,
 price, unit, SKU and tax code, or typed as a custom item. Staff can set the
 quantity, service period, tax code, discount and a note. Staff can change
-or remove a line any time before its invoice is frozen. Nothing is held
-back until a day before the invoice date.
+or remove a line any time before its invoice is frozen, or while it's held.
+Nothing is held back until a day before the invoice date.
 
 Billing fills a line in, works out its amount and discount and records who
 added it when it's added or changed. After that it's left alone: a price
@@ -482,6 +482,13 @@ Offer, and a one-off charge isn't something an account has.
 Before an invoice leaves billing, the run checks it. One that fails a check
 is held, with the reason, for staff to fix and release. Staff only review
 the exceptions.
+
+Until staff release it, billing keeps a held invoice up to date, and staff
+can change their lines on it. Usage put right at the source is put right on
+the invoice and the reasons are worked out again. It still waits for staff
+when nothing is wrong with it any more, since they may be part way through
+it. One held only because usage wasn't in goes out by itself once it is and
+the invoice passes the checks.
 
 | Check | Holds when |
 |---|---|

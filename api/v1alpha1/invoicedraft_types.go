@@ -19,7 +19,9 @@ const (
 	// lines no longer change. It's checked before it's sent.
 	InvoiceDraftPhaseFrozen InvoiceDraftPhase = "Frozen"
 	// InvoiceDraftPhaseHeld failed a check and waits for staff to release
-	// it. status.holds says why.
+	// it. status.holds says why. Until then billing keeps an account's
+	// invoice up to date, so usage put right is put right on it, and staff
+	// can change their lines.
 	InvoiceDraftPhaseHeld InvoiceDraftPhase = "Held"
 	// InvoiceDraftPhaseSent has been sent: billing created the customer's
 	// Invoice from it, named in status.invoiceRef.
@@ -118,7 +120,8 @@ type InvoiceDraftSpec struct {
 	// Lines are the invoice's lines. Billing rebuilds the lines it writes
 	// (Service, Usage and Credit) whenever it updates the draft, and never
 	// changes or drops a Staff line. Staff add, change and remove Staff
-	// lines. Nothing changes once the draft is frozen.
+	// lines. Nothing changes once the draft is frozen, or is held and has
+	// been released.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxItems=1000
@@ -373,7 +376,8 @@ type InvoiceDraftStatus struct {
 	// +kubebuilder:validation:Optional
 	UsageCompleteThrough *metav1.Time `json:"usageCompleteThrough,omitempty"`
 
-	// Holds says why a held draft was held.
+	// Holds says why a draft is held. A held draft with none has nothing
+	// wrong with it any more, and still waits for staff to release it.
 	//
 	// +kubebuilder:validation:Optional
 	// +listType=atomic

@@ -4,6 +4,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"math/big"
 	"strings"
 	"testing"
@@ -81,5 +82,147 @@ func TestInvoiceRunHoldsALargeFirstInvoice(t *testing.T) {
 	got := getDraft(t, cl, "acme-2026-12-15").Status
 	if got.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || len(got.Holds) != 1 || got.Holds[0].Check != invoicerun.CheckLargeFirstInvoice {
 		t.Errorf("status = %+v, want Held for LargeFirstInvoice", got)
+	}
+}
+
+// heldInvoice is an account whose March invoice is held: its usage tripled.
+func heldInvoice(t *testing.T) (client.Client, *fakeUsage) {
+	t.Helper()
+	cl := switched(t)
+	usage := &fakeUsage{complete: runDay("2027-06-01"), amounts: map[string]string{"2027-01-15": "400", "2027-02-15": "4000"}}
+	checkedRun(t, cl, usage, "2027-01-15T01:00:00Z")
+	checkedRun(t, cl, usage, "2027-02-15T01:00:00Z")
+	checkedRun(t, cl, usage, "2027-03-15T01:00:00Z")
+	if got := holdsOf(getDraft(t, cl, "acme-2027-03-15")); got != "Held UsageChange" {
+		t.Fatalf("the invoice is %s, want Held UsageChange", got)
+	}
+	return cl, usage
+}
+
+func holdsOf(d *billingv1alpha1.InvoiceDraft) string {
+	out := []string{string(d.Status.Phase)}
+	for _, h := range d.Status.Holds {
+		out = append(out, h.Check)
+	}
+	return strings.Join(out, " ")
+}
+
+// Usage put right at its source is put right on the held invoice, next to
+// the line staff added, and the next invoice follows on from it.
+func TestInvoiceRunBringsAHeldInvoiceUpToDate(t *testing.T) {
+	cl, usage := heldInvoice(t)
+	held := getDraft(t, cl, "acme-2027-03-15")
+	held.Spec.Lines = append(held.Spec.Lines, billingv1alpha1.InvoiceLine{
+		Source: billingv1alpha1.InvoiceLineSourceStaff, Description: "Goodwill", Quantity: "1", Amount: "-50.00",
+	})
+	if err := cl.Update(context.Background(), held); err != nil {
+		t.Fatal(err)
+	}
+	usage.amounts["2027-02-15"] = "420"
+	checkedRun(t, cl, usage, "2027-03-16T01:00:00Z")
+
+	held = getDraft(t, cl, "acme-2027-03-15")
+	want := strings.Join([]string{
+		"Service Colocation Rack 2000.00 2027-03-15/2027-04-15",
+		"Usage Compute 420.00 2027-02-15/2027-03-15",
+		"Staff Goodwill -50.00",
+	}, "\n")
+	if got := showDraft(held); got != want || held.Status.Total != "2370.00" {
+		t.Errorf("held invoice, %s:\n%s\nwant 2370.00:\n%s", held.Status.Total, got, want)
+	}
+	// Nothing's wrong with it any more, and staff still release it.
+	if got := holdsOf(held); got != "Held" {
+		t.Errorf("the invoice is %s, want Held with no reason left", got)
+	}
+	if got := showDraft(getDraft(t, cl, "acme-2027-04-15")); got != "Service Colocation Rack 2000.00 2027-04-15/2027-05-15" {
+		t.Errorf("the next draft bills what's on the held one, or misses something:\n%s", got)
+	}
+
+	// Once it's released, it's as staff saw it.
+	held.Spec.Release = true
+	if err := cl.Update(context.Background(), held); err != nil {
+		t.Fatal(err)
+	}
+	usage.amounts["2027-02-15"] = "430"
+	checkedRun(t, cl, usage, "2027-03-16T02:00:00Z")
+	if got := showDraft(getDraft(t, cl, "acme-2027-03-15")); got != want {
+		t.Errorf("a released invoice changed:\n%s", got)
+	}
+	if got := showDraft(getDraft(t, cl, "acme-2027-04-15")); !strings.Contains(got, "Usage Compute, usage that arrived after its invoice 10.00") {
+		t.Errorf("the next draft doesn't have what came after:\n%s", got)
+	}
+}
+
+// Two held invoices are built one after the other: usage put right on the
+// first isn't billed on the second as well.
+func TestInvoiceRunBringsTwoHeldInvoicesUpToDate(t *testing.T) {
+	cl, usage := heldInvoice(t)
+	usage.amounts["2027-03-15"] = "100"
+	checkedRun(t, cl, usage, "2027-04-15T01:00:00Z")
+	if got := holdsOf(getDraft(t, cl, "acme-2027-04-15")); got != "Held UsageChange" {
+		t.Fatalf("the second invoice is %s, want Held UsageChange", got)
+	}
+	usage.amounts["2027-02-15"] = "4100"
+	checkedRun(t, cl, usage, "2027-04-16T01:00:00Z")
+	if got := showDraft(getDraft(t, cl, "acme-2027-03-15")); !strings.Contains(got, "Usage Compute 4100.00") {
+		t.Errorf("the first doesn't have its usage:\n%s", got)
+	}
+	if got := showDraft(getDraft(t, cl, "acme-2027-04-15")); strings.Contains(got, "arrived after") || !strings.Contains(got, "Usage Compute 100.00") {
+		t.Errorf("the second isn't only its own usage:\n%s", got)
+	}
+}
+
+// A held invoice keeps what's on it when its usage can't be read.
+func TestInvoiceRunKeepsAHeldInvoiceWithoutUsage(t *testing.T) {
+	cl, usage := heldInvoice(t)
+	before := showDraft(getDraft(t, cl, "acme-2027-03-15"))
+	usage.err = errors.New("usage provider unavailable")
+	checkedRun(t, cl, usage, "2027-03-16T01:00:00Z")
+	got := getDraft(t, cl, "acme-2027-03-15")
+	if showDraft(got) != before || holdsOf(got) != "Held UsageChange" {
+		t.Errorf("the invoice is %s:\n%s\nwant it as it was:\n%s", holdsOf(got), showDraft(got), before)
+	}
+}
+
+// An invoice held for days of usage that weren't in goes out once they
+// are, unless it then looks wrong.
+func TestInvoiceRunSendsOnceTheMissingDaysAreIn(t *testing.T) {
+	for name, tc := range map[string]struct{ amount, want string }{
+		"an ordinary invoice": {"410", "Frozen"},
+		"one that looks off":  {"4000", "Held UsageChange"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cl := switched(t)
+			usage := &fakeUsage{complete: runDay("2027-03-10"), amounts: map[string]string{"2027-01-15": "400", "2027-02-15": "300"}}
+			checkedRun(t, cl, usage, "2027-01-15T01:00:00Z")
+			checkedRun(t, cl, usage, "2027-02-15T01:00:00Z")
+			checkedRun(t, cl, usage, "2027-03-17T01:00:00Z")
+			if got := holdsOf(getDraft(t, cl, "acme-2027-03-15")); got != "Held MissingDays" {
+				t.Fatalf("the invoice is %s, want Held MissingDays", got)
+			}
+			checkedRun(t, cl, usage, "2027-03-17T02:00:00Z")
+			if got := holdsOf(getDraft(t, cl, "acme-2027-03-15")); got != "Held MissingDays" {
+				t.Fatalf("the invoice is %s while days are missing, want Held MissingDays", got)
+			}
+			usage.complete, usage.amounts["2027-02-15"] = runDay("2027-03-17"), tc.amount
+			checkedRun(t, cl, usage, "2027-03-17T03:00:00Z")
+			got := getDraft(t, cl, "acme-2027-03-15")
+			if holdsOf(got) != tc.want || !strings.Contains(showDraft(got), "Usage Compute "+tc.amount+".00") {
+				t.Errorf("the invoice is %s, want %s:\n%s", holdsOf(got), tc.want, showDraft(got))
+			}
+		})
+	}
+}
+
+// One held because OpenMeter hasn't stopped is left as it is, for staff.
+func TestInvoiceRunLeavesAnInvoiceHeldForOpenMeter(t *testing.T) {
+	cl := switched(t)
+	openMeterReports(t, cl, openMeterReasonSynced)
+	usage := &fakeUsage{complete: runDay("2027-06-01")}
+	checkedRun(t, cl, usage, "2027-01-17T02:00:00Z")
+	openMeterReports(t, cl, openMeterReasonInvoicedByBilling)
+	checkedRun(t, cl, usage, "2027-01-17T03:00:00Z")
+	if got := holdsOf(getDraft(t, cl, "acme-2027-01-15")); got != "Held OpenMeterNotStopped" {
+		t.Errorf("the invoice is %s, want it still Held OpenMeterNotStopped", got)
 	}
 }

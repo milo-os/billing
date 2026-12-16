@@ -93,10 +93,7 @@ func (r *InvoiceSendReconciler) Reconcile(ctx context.Context, req reconcile.Req
 			return ctrl.Result{}, nil
 		}
 		draft.Status.Phase = billingv1alpha1.InvoiceDraftPhaseHeld
-		draft.Status.Holds = append(draft.Status.Holds, billingv1alpha1.InvoiceDraftHold{
-			Check:   InvoiceDraftHoldTooManyLines,
-			Message: fmt.Sprintf("it has %d lines; an invoice takes %d", n, validation.MaxInvoiceLines),
-		})
+		draft.Status.Holds = append(draft.Status.Holds, tooManyLines(n))
 		if err := r.client.Status().Update(ctx, &draft); err != nil {
 			return ctrl.Result{}, fmt.Errorf("updating invoice draft %s: %w", draft.Name, err)
 		}
@@ -184,6 +181,15 @@ func readyToSend(d *billingv1alpha1.InvoiceDraft) bool {
 		return d.Spec.Release
 	}
 	return false
+}
+
+// tooManyLines is the hold of a draft with n lines, more than an invoice
+// takes.
+func tooManyLines(n int) billingv1alpha1.InvoiceDraftHold {
+	return billingv1alpha1.InvoiceDraftHold{
+		Check:   InvoiceDraftHoldTooManyLines,
+		Message: fmt.Sprintf("it has %d lines; an invoice takes %d", n, validation.MaxInvoiceLines),
+	}
 }
 
 func hasHold(d *billingv1alpha1.InvoiceDraft, check string) bool {

@@ -228,6 +228,42 @@ func TestValidateInvoiceDraftUpdate(t *testing.T) {
 			}(),
 		},
 		{
+			name: "a staff line on a held draft",
+			old:  invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service),
+			new:  invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service, staff),
+		},
+		{
+			name:    "a billing line on a held draft, from staff",
+			old:     invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service),
+			new:     invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, staff),
+			wantErr: "only billing writes",
+		},
+		{
+			name: "a billing line on a held draft, from billing",
+			old:  invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service),
+			new:  invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service, service),
+			opts: InvoiceDraftOptions{CanWriteBillingLines: true},
+		},
+		{
+			name:    "a line on a held draft as it's released",
+			old:     invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service),
+			new:     released(invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service, staff)),
+			wantErr: "once it's released",
+		},
+		{
+			name:    "a line on a draft that's been released, from billing",
+			old:     released(invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service)),
+			new:     released(invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service, service)),
+			opts:    InvoiceDraftOptions{CanWriteBillingLines: true},
+			wantErr: "once it's released",
+		},
+		{
+			name:    "releasing a draft with too many lines",
+			old:     invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, slices.Repeat([]billingv1alpha1.InvoiceLine{service}, 251)...),
+			new:     released(invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, slices.Repeat([]billingv1alpha1.InvoiceLine{service}, 251)...)),
+			wantErr: "take lines off it first",
+		},
+		{
 			name: "releasing a draft that isn't held",
 			old:  invoiceDraft(draft, service),
 			new: func() *billingv1alpha1.InvoiceDraft {
@@ -253,4 +289,9 @@ func TestValidateInvoiceDraftUpdate(t *testing.T) {
 			assertErr(t, ValidateInvoiceDraftUpdate(tt.old, tt.new, tt.opts), tt.wantErr)
 		})
 	}
+}
+
+func released(d *billingv1alpha1.InvoiceDraft) *billingv1alpha1.InvoiceDraft {
+	d.Spec.Release = true
+	return d
 }

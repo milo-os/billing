@@ -49,7 +49,7 @@ func (f *fakeUsage) PriceUsage(_ context.Context, _ types.NamespacedName, p invo
 	return []usagev1alpha1.PricedUsageLine{{
 		Offer: offers[0].Name, ServiceKey: "cpu", ServicePricing: "cpu-v1", MeterDefinition: "cpu-hours",
 		StartTime: metav1.NewTime(p.Start), EndTime: metav1.NewTime(p.End),
-		Quantity: "100", Unit: "vcpu-hour",
+		Quantity: amount, Unit: "vcpu-hour",
 		AmountBeforeDiscounts: amount, DiscountAmount: "0", Amount: amount, Currency: "USD",
 	}}, f.complete, nil
 }

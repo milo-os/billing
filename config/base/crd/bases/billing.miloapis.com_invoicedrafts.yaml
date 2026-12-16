@@ -99,7 +99,8 @@ spec:
                   Lines are the invoice's lines. Billing rebuilds the lines it writes
                   (Service, Usage and Credit) whenever it updates the draft, and never
                   changes or drops a Staff line. Staff add, change and remove Staff
-                  lines. Nothing changes once the draft is frozen.
+                  lines. Nothing changes once the draft is frozen, or is held and has
+                  been released.
                 items:
                   description: |-
                     InvoiceLine is one line of an invoice. Amounts are decimal strings in
@@ -329,7 +330,9 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               holds:
-                description: Holds says why a held draft was held.
+                description: |-
+                  Holds says why a draft is held. A held draft with none has nothing
+                  wrong with it any more, and still waits for staff to release it.
                 items:
                   description: InvoiceDraftHold is why a draft was held for staff.
                   properties:

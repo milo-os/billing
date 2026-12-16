@@ -38,7 +38,8 @@ type InvoiceDraftSpecApplyConfiguration struct {
 	// Lines are the invoice's lines. Billing rebuilds the lines it writes
 	// (Service, Usage and Credit) whenever it updates the draft, and never
 	// changes or drops a Staff line. Staff add, change and remove Staff
-	// lines. Nothing changes once the draft is frozen.
+	// lines. Nothing changes once the draft is frozen, or is held and has
+	// been released.
 	Lines []InvoiceLineApplyConfiguration `json:"lines,omitempty"`
 }
 
