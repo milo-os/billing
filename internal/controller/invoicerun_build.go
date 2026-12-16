@@ -50,6 +50,34 @@ type builtInvoice struct {
 	first bool
 }
 
+// openHeld reports whether a held invoice is still being kept up to date:
+// not released, and not waiting for OpenMeter to stop.
+func openHeld(d *billingv1alpha1.InvoiceDraft) bool {
+	return d.Status.Phase == billingv1alpha1.InvoiceDraftPhaseHeld && !d.Spec.Release &&
+		!hasHold(d, InvoiceDraftHoldOpenMeterNotStopped)
+}
+
+// usageToBill is the usage an invoice for date bills: all of it but what a
+// held invoice before it is still taking. Usage that arrives for that one's
+// periods goes on it when it's next brought up to date, so billing it as
+// late usage here as well would charge it twice. The checks still see it
+// all.
+func usageToBill(usage []invoicerun.PricedUsage, drafts []billingv1alpha1.InvoiceDraft, date time.Time) []invoicerun.PricedUsage {
+	var heldTo time.Time
+	for i := range drafts {
+		if d := drafts[i].Spec.Date.UTC(); openHeld(&drafts[i]) && d.Before(date) && d.After(heldTo) {
+			heldTo = d
+		}
+	}
+	var out []invoicerun.PricedUsage
+	for _, u := range usage {
+		if u.Period.End.After(heldTo) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
 // build works out the account's invoice for date, from what the drafts
 // before it billed.
 func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, drafts []billingv1alpha1.InvoiceDraft, date time.Time) (*builtInvoice, error) {
@@ -69,7 +97,7 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 		InvoiceDay:   int(run.be.Spec.InvoiceDay),
 		EarlierDays:  earlierDays(run.be),
 		Services:     run.services,
-		Usage:        inv.usage,
+		Usage:        usageToBill(inv.usage, drafts, date),
 		Billed:       billedLines(drafts, date),
 		BilledBefore: run.billedBefore,
 	})
@@ -139,7 +167,11 @@ func (r *InvoiceRunReconciler) holds(inv *builtInvoice) []billingv1alpha1.Invoic
 // nothing wrong with it any more: they may be part way through it. One
 // waiting for OpenMeter to stop isn't built again, since staff first credit
 // what OpenMeter billed as well: only its total follows their lines.
-func (r *InvoiceRunReconciler) rebuildHeld(ctx context.Context, run *accountRun, drafts []billingv1alpha1.InvoiceDraft) error {
+//
+// It returns the first it couldn't bring up to date, because its usage
+// can't be read. What the invoices after that one owe isn't known until it
+// is, so none of them may go out.
+func (r *InvoiceRunReconciler) rebuildHeld(ctx context.Context, run *accountRun, drafts []billingv1alpha1.InvoiceDraft) (behind *billingv1alpha1.InvoiceDraft, err error) {
 	for i := range drafts {
 		held := &drafts[i]
 		if held.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || held.Spec.Release {
@@ -147,25 +179,23 @@ func (r *InvoiceRunReconciler) rebuildHeld(ctx context.Context, run *accountRun,
 		}
 		if hasHold(held, InvoiceDraftHoldOpenMeterNotStopped) {
 			if err := r.addUp(ctx, held); err != nil {
-				return err
+				return nil, err
 			}
 			continue
 		}
 		inv, err := r.build(ctx, run, drafts, held.Spec.Date.UTC())
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if inv.usageErr != nil {
-			// Leave what's on it, rather than take its usage off.
-			log.FromContext(ctx).Info("couldn't bring a held invoice up to date", "invoiceDraft", held.Name, "error", inv.usageErr.Error())
-			if err := r.addUp(ctx, held); err != nil {
-				return err
-			}
-			continue
+		if inv.usageErr != nil || (!inv.complete() && !onlyMissingDays(held)) {
+			// Leave what's on it and why it's held, rather than take its
+			// usage off.
+			log.FromContext(ctx).Info("couldn't bring a held invoice up to date", "invoiceDraft", held.Name, "reason", inv.missingDays().Message)
+			return held, r.addUp(ctx, held)
 		}
 		draft, err := r.writeDraft(ctx, run.be, held, inv.date, inv.draftLines)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		status := inv.status(draft, run.now)
 		switch {
@@ -190,11 +220,11 @@ func (r *InvoiceRunReconciler) rebuildHeld(ctx context.Context, run *accountRun,
 		}
 		draft.Status = *status
 		if err := r.client.Status().Update(ctx, draft); err != nil {
-			return fmt.Errorf("updating invoice draft %s: %w", draft.Name, err)
+			return nil, fmt.Errorf("updating invoice draft %s: %w", draft.Name, err)
 		}
 		drafts[i] = *draft
 	}
-	return nil
+	return nil, nil
 }
 
 // addUp brings the total of a held draft that isn't built again up to date

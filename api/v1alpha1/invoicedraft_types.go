@@ -112,10 +112,20 @@ type InvoiceDraftSpec struct {
 	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
 
 	// Release sends a held draft anyway, once staff have looked at why it
-	// was held. Only staff set it.
+	// was held. Only staff set it, with releaseGeneration, and it can't be
+	// taken back.
 	//
 	// +kubebuilder:validation:Optional
 	Release bool `json:"release,omitempty"`
+
+	// ReleaseGeneration is the metadata.generation of the draft staff looked
+	// at when they released it. Billing keeps a held draft up to date, so
+	// the release is refused if the draft has changed since: what's sent is
+	// what they saw.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	ReleaseGeneration int64 `json:"releaseGeneration,omitempty"`
 
 	// Lines are the invoice's lines. Billing rebuilds the lines it writes
 	// (Service, Usage and Credit) whenever it updates the draft, and never

@@ -14,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	usagev1alpha1 "go.miloapis.com/billing/api/usage/v1alpha1"
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 	"go.miloapis.com/billing/internal/invoicerun"
 )
@@ -238,4 +239,115 @@ func TestInvoiceRunLeavesAnInvoiceHeldForOpenMeter(t *testing.T) {
 	if got := getDraft(t, cl, "acme-2027-01-15"); got.Status.Total != "1500.00" || holdsOf(got) != "Held OpenMeterNotStopped" {
 		t.Errorf("the invoice is %s for %s, want Held OpenMeterNotStopped for 1500.00", holdsOf(got), got.Status.Total)
 	}
+}
+
+// When a held invoice can't be brought up to date, the next one doesn't go
+// out: it would bill what arrived for the held one's period, which the held
+// one then bills too.
+func TestInvoiceRunWaitsForAHeldInvoiceItCouldNotRead(t *testing.T) {
+	cl, usage := heldInvoice(t)
+	usage.amounts["2027-02-15"], usage.amounts["2027-03-15"] = "4090", "4000"
+	failing := &failingFirst{fakeUsage: usage, fails: 1}
+	checkedRun(t, cl, failing, "2027-04-15T01:00:00Z")
+	if got := holdsOf(getDraft(t, cl, "acme-2027-04-15")); got != "Draft" {
+		t.Fatalf("the next invoice is %s, want Draft until the held one is up to date", got)
+	}
+	checkedRun(t, cl, failing, "2027-04-15T01:01:00Z")
+	if got := holdsOf(getDraft(t, cl, "acme-2027-04-15")); got != "Frozen" {
+		t.Fatalf("the next invoice is %s, want Frozen", got)
+	}
+	usageBilledOnce(t, cl, "2027-02-15", "4090.00")
+}
+
+// Usage for a held invoice's period that arrives part way through a run,
+// after the held invoice is built and before the next, is billed once too.
+func TestInvoiceRunUsageArrivingForAHeldInvoice(t *testing.T) {
+	cl, usage := heldInvoice(t)
+	usage.amounts["2027-03-15"] = "4000"
+	arriving := &arrivingAfter{fakeUsage: usage, queries: 2, period: "2027-02-15", amount: "4090"}
+	checkedRun(t, cl, arriving, "2027-04-15T01:00:00Z")
+	if got := holdsOf(getDraft(t, cl, "acme-2027-04-15")); got != "Frozen" {
+		t.Fatalf("the next invoice is %s, want Frozen", got)
+	}
+	checkedRun(t, cl, arriving, "2027-04-15T01:00:01Z")
+	if usage.amounts["2027-02-15"] != "4090" {
+		t.Fatal("the usage never arrived")
+	}
+	usageBilledOnce(t, cl, "2027-02-15", "4090.00")
+}
+
+// After a held invoice is waited for long enough, the next is held too.
+func TestInvoiceRunHoldsTheNextBehindAHeldOne(t *testing.T) {
+	cl, usage := heldInvoice(t)
+	usage.amounts["2027-03-15"] = "4000"
+	checkedRun(t, cl, &failingFirst{fakeUsage: usage, fails: 1}, "2027-04-17T02:00:00Z")
+	got := getDraft(t, cl, "acme-2027-04-15")
+	if holdsOf(got) != "Held MissingDays" || !strings.Contains(got.Status.Holds[0].Message, "2027-03-15") {
+		t.Errorf("the next invoice is %s %+v, want it Held, naming the one before", holdsOf(got), got.Status.Holds)
+	}
+}
+
+// A held invoice doesn't lose its reason, and go out by itself, when the
+// usage provider stops saying how far usage is complete.
+func TestInvoiceRunKeepsTheReasonWithoutCompleteness(t *testing.T) {
+	cl, usage := heldInvoice(t)
+	usage.complete = time.Time{}
+	checkedRun(t, cl, usage, "2027-03-16T01:00:00Z")
+	usage.complete, usage.amounts["2027-02-15"] = runDay("2027-06-01"), "410"
+	checkedRun(t, cl, usage, "2027-03-16T02:00:00Z")
+	if got := holdsOf(getDraft(t, cl, "acme-2027-03-15")); got != "Held" {
+		t.Errorf("the invoice is %s, want it Held until staff release it", got)
+	}
+}
+
+// usageBilledOnce checks what all the account's invoices bill for the usage
+// period from start.
+func usageBilledOnce(t *testing.T, cl client.Client, start, want string) {
+	t.Helper()
+	var drafts billingv1alpha1.InvoiceDraftList
+	if err := cl.List(context.Background(), &drafts); err != nil {
+		t.Fatal(err)
+	}
+	total := new(big.Rat)
+	for _, d := range drafts.Items {
+		for _, l := range d.Spec.Lines {
+			if l.Source == billingv1alpha1.InvoiceLineSourceUsage && l.Period.Start.Time.Equal(runDay(start)) {
+				amount, _ := new(big.Rat).SetString(l.Amount)
+				total.Add(total, amount)
+			}
+		}
+	}
+	if got := total.FloatString(2); got != want {
+		t.Errorf("the invoices bill %s for usage from %s, want %s", got, start, want)
+	}
+}
+
+// failingFirst fails its first queries.
+type failingFirst struct {
+	*fakeUsage
+	fails int
+}
+
+func (f *failingFirst) PriceUsage(ctx context.Context, account types.NamespacedName, p invoicerun.Period,
+	offers []usagev1alpha1.UsagePricingOffer) ([]usagev1alpha1.PricedUsageLine, time.Time, error) {
+	if f.fails > 0 {
+		f.fails--
+		return nil, time.Time{}, errors.New("usage provider unavailable")
+	}
+	return f.fakeUsage.PriceUsage(ctx, account, p, offers)
+}
+
+// arrivingAfter has more usage for a period after a number of queries.
+type arrivingAfter struct {
+	*fakeUsage
+	queries        int
+	period, amount string
+}
+
+func (f *arrivingAfter) PriceUsage(ctx context.Context, account types.NamespacedName, p invoicerun.Period,
+	offers []usagev1alpha1.UsagePricingOffer) ([]usagev1alpha1.PricedUsageLine, time.Time, error) {
+	if f.queries--; f.queries < 0 {
+		f.amounts[f.period] = f.amount
+	}
+	return f.fakeUsage.PriceUsage(ctx, account, p, offers)
 }

@@ -490,6 +490,14 @@ when nothing is wrong with it any more, since they may be part way through
 it. One held only because usage wasn't in goes out by itself once it is and
 the invoice passes the checks.
 
+- **A release is of what staff saw.** It names the generation of the draft
+  they looked at (`spec.releaseGeneration`) and is refused if the draft has
+  changed since.
+- **Usage isn't billed twice.** Usage that arrives for a held invoice's
+  periods goes on that invoice, and only on a later one once it's been
+  released. While a held invoice can't be brought up to date, the invoices
+  after it don't go out.
+
 | Check | Holds when |
 |---|---|
 | Usage change | Usage for a meter went up or down by more than 30% from the previous period, by the day, and that changes its cost by $100 or more |

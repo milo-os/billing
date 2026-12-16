@@ -240,8 +240,18 @@ spec:
               release:
                 description: |-
                   Release sends a held draft anyway, once staff have looked at why it
-                  was held. Only staff set it.
+                  was held. Only staff set it, with releaseGeneration, and it can't be
+                  taken back.
                 type: boolean
+              releaseGeneration:
+                description: |-
+                  ReleaseGeneration is the metadata.generation of the draft staff looked
+                  at when they released it. Billing keeps a held draft up to date, so
+                  the release is refused if the draft has changed since: what's sent is
+                  what they saw.
+                format: int64
+                minimum: 1
+                type: integer
               send:
                 default: OnDate
                 description: |-
