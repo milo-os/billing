@@ -645,6 +645,10 @@ Events, following the [billing activity](billing-activity.md) contract:
 - a service starting to bill, ending, and a period credited back;
 - the invoice date set or moved.
 
+Once an invoice is sent, stripe-provider records what happens to it on the
+customer's timeline: issued, paid, declined, past due, voided and the rest of
+the `Invoice` events, as openmeter-provider does for its own.
+
 Staff line events are on the `BillingAccount` and carry no organization
 scope, so only staff see them. An audit rule would put them
 on the customer's timeline before the invoice is sent. The webhook notes each
