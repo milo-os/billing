@@ -18,6 +18,11 @@ func TestCurrentBillingPeriod(t *testing.T) {
 		return &billingv1alpha1.BillingAccountContract{StartsAt: metav1.NewTime(starts), BillingDayOfMonth: day}
 	}
 	day := time.Date(2026, time.November, 22, 15, 0, 0, 0, time.UTC)
+	stops := metav1.NewTime(time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC))
+	stoppedContract := contract(3, time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC))
+	stoppedContract.Term = &billingv1alpha1.BillingAccountContractTerm{
+		Phase: billingv1alpha1.ContractTermPhaseInTerm, EndsAt: stops, StopsAt: &stops,
+	}
 	tests := []struct {
 		name     string
 		now      time.Time
@@ -41,6 +46,12 @@ func TestCurrentBillingPeriod(t *testing.T) {
 		{name: "a contract that hasn't started uses the invoice day", now: day,
 			contract: contract(15, time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)), invDay: 5,
 			want: billingv1alpha1.ServicePeriod{Start: "2026-11-05", End: "2026-12-04"}},
+		{name: "a contract that has stopped uses the invoice day", now: time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC),
+			contract: stoppedContract, invDay: 1,
+			want: billingv1alpha1.ServicePeriod{Start: "2026-12-01", End: "2026-12-31"}},
+		{name: "a contract the moment before it stops", now: time.Date(2026, 12, 2, 23, 59, 0, 0, time.UTC),
+			contract: stoppedContract, invDay: 1,
+			want: billingv1alpha1.ServicePeriod{Start: "2026-11-03", End: "2026-12-02"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
