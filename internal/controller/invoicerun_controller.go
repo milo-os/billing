@@ -155,7 +155,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		return ctrl.Result{}, err
 	}
 
-	offers, pricings, err := r.offerHistory(ctx, &be)
+	offers, pricings, err := r.offerHistory(ctx, &be, now)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -477,7 +477,7 @@ func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1a
 	// The first billing day after today (on the billing day itself,
 	// OpenMeter may already have invoiced it) on which no service's period
 	// runs across it, so each period is wholly OpenMeter's or billing's.
-	offers, _, err := r.offerHistory(ctx, be)
+	offers, _, err := r.offerHistory(ctx, be, now)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -641,7 +641,7 @@ func (r *InvoiceRunReconciler) setCondition(ctx context.Context, be *billingv1al
 
 // offerHistory reads the Offers the account has been on, and every Offer
 // line among them by pricing name.
-func (r *InvoiceRunReconciler) offerHistory(ctx context.Context, be *billingv1alpha1.BillingEntitlement) (
+func (r *InvoiceRunReconciler) offerHistory(ctx context.Context, be *billingv1alpha1.BillingEntitlement, now time.Time) (
 	[]invoicerun.OfferAt, map[string]billingv1alpha1.ServicePricingSnapshot, error) {
 	pricings := map[string]billingv1alpha1.ServicePricingSnapshot{}
 	var out []invoicerun.OfferAt
@@ -659,7 +659,57 @@ func (r *InvoiceRunReconciler) offerHistory(ctx context.Context, be *billingv1al
 			pricings[sp.Name] = sp
 		}
 	}
+	next, err := r.offerAfterStop(ctx, be, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	if next != nil {
+		out = append(out, *next)
+		for _, sp := range next.Offer.Spec.ServicePricings {
+			if _, ok := pricings[sp.Name]; !ok {
+				pricings[sp.Name] = sp
+			}
+		}
+	}
 	return out, pricings, nil
+}
+
+// offerAfterStop is the Offer the account's contract stops onto, from the
+// stop, while status.offers doesn't have it yet. The contract's fees are
+// known to end then, so an invoice before the stop doesn't charge in advance
+// for a period after it, and one due the moment it stops doesn't depend on
+// the entitlement controller having moved the account first.
+//
+// It's nil for a contract that isn't set to stop, and for one that can't
+// move onto the Offer, or is late to: the account stays on the contract's
+// prices until it has.
+func (r *InvoiceRunReconciler) offerAfterStop(ctx context.Context, be *billingv1alpha1.BillingEntitlement, now time.Time) (*invoicerun.OfferAt, error) {
+	contract := be.Spec.Contract
+	if contract == nil || contract.Term == nil || contract.Term.OfferAfterRef == nil {
+		return nil, nil
+	}
+	var account billingv1alpha1.BillingAccount
+	if err := r.client.Get(ctx, types.NamespacedName{Namespace: be.Namespace, Name: be.Spec.BillingAccountRef.Name}, &account); err != nil {
+		return nil, client.IgnoreNotFound(err)
+	}
+	stop := validation.ContractStopDate(contract, validation.AccountInvoiceDay(&account))
+	if stop.IsZero() || (!contractMoved(be) && !now.Before(stop.Add(contractStopGrace))) {
+		return nil, nil
+	}
+	name := contract.Term.OfferAfterRef.Name
+	if last := be.Status.Offers[len(be.Status.Offers)-1]; last.Name == name || !last.From.Time.Before(stop) {
+		return nil, nil
+	}
+	if !contractMoved(be) {
+		if problem, err := validation.OfferAfterRefProblem(ctx, r.client, name); err != nil || problem != "" {
+			return nil, err
+		}
+	}
+	var offer billingv1alpha1.Offer
+	if err := r.client.Get(ctx, types.NamespacedName{Name: name}, &offer); err != nil {
+		return nil, fmt.Errorf("reading offer %s, which the contract stops onto: %w", name, err)
+	}
+	return &invoicerun.OfferAt{Offer: &offer, From: stop, MadeAt: stop}, nil
 }
 
 // usageRate is a usage price's line metadata, by its key.

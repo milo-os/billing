@@ -222,6 +222,11 @@ bills on the next invoice. When the period after the end has already been
 invoiced (because it renews before the next invoice date), the next invoice
 credits it.
 
+A contract set to stop ends its services on a date known ahead, so nothing
+after the stop is invoiced in the first place. If the account can't move onto
+the Offer the contract stops to, it stays on the contract's prices until it
+does.
+
 ### The Invoice Date
 
 Each account has one invoice date. It's the first day the account uses
