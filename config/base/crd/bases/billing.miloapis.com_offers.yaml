@@ -104,7 +104,8 @@ spec:
                 description: |-
                   ServicePricingRefs names the ServicePricing resources to include.
                   Authored while Draft; retained for audit after publish. Runtime
-                  rating uses servicePricings only.
+                  rating uses servicePricings only. A pricing can be there once for each
+                  location; no two can have the same key.
                 items:
                   description: |-
                     ServicePricingRef names a ServicePricing resource referenced by an Offer
@@ -165,11 +166,23 @@ spec:
                       description: |-
                         Key is the line's identity across versions of the account's Offer.
                         A line with the same key on the next version is the same service,
-                        and keeps its billing history. Defaults to the pricing's name.
-                        Staff set it on contract fees, whose pricings get a new name on
+                        and keeps its billing history. Defaults to the pricing's name, with
+                        "-" and its location when it has one. Two lines on an Offer can't have
+                        the same key. Staff set it on contract fees, whose pricings get a new name on
                         every amendment, so the fee keeps its key.
                       maxLength: 63
                       pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    location:
+                      description: |-
+                        Location is the Milo Location a OneTime or Recurring fee is supplied
+                        at, such as the data center a rack is in. The same pricing can be on
+                        an Offer once for each, with its own quantity, discount and dates.
+                        Required when the pricing lists the Locations it's sold at, and one of
+                        them; otherwise any Location billing sells from. Not allowed on a
+                        Usage pricing.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
                       type: string
                     name:
                       description: Name is the metadata.name of the ServicePricing.
@@ -252,9 +265,7 @@ spec:
                   - name
                   type: object
                 type: array
-                x-kubernetes-list-map-keys:
-                - name
-                x-kubernetes-list-type: map
+                x-kubernetes-list-type: atomic
               servicePricings:
                 description: |-
                   ServicePricings is an immutable snapshot of referenced
@@ -309,9 +320,16 @@ spec:
                     key:
                       description: |-
                         Key is the line's identity across Offer versions, captured from the
-                        reference when the Offer becomes GA: the pricing's name unless the
-                        reference set one. A snapshot taken before keys existed has none,
+                        reference when the Offer becomes GA: the pricing's name, with its
+                        location when it has one, unless the reference set one. A snapshot taken before keys existed has none,
                         and its key is the pricing's name.
+                      maxLength: 63
+                      type: string
+                    location:
+                      description: |-
+                        Location is the Milo Location the fee is supplied at, captured from
+                        the reference when the Offer becomes GA. Unset for a fee that isn't at
+                        one.
                       maxLength: 63
                       type: string
                     name:
@@ -677,9 +695,7 @@ spec:
                   - spec
                   type: object
                 type: array
-                x-kubernetes-list-map-keys:
-                - name
-                x-kubernetes-list-type: map
+                x-kubernetes-list-type: atomic
               signupCredit:
                 description: |-
                   SignupCredit defines an optional promotional credit awarded to an

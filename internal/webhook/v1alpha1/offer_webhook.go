@@ -25,8 +25,9 @@ import (
 var offerLog = logf.Log.WithName("offer-webhook")
 
 // SetupOfferWebhookWithManager registers the Offer webhook with the manager.
-func SetupOfferWebhookWithManager(mgr ctrl.Manager) error {
-	webhook := &offerWebhook{Client: mgr.GetClient()}
+// locationClasses are the LocationClasses billing sells from.
+func SetupOfferWebhookWithManager(mgr ctrl.Manager, locationClasses []string) error {
+	webhook := &offerWebhook{Client: mgr.GetClient(), locationClasses: locationClasses}
 
 	return ctrl.NewWebhookManagedBy(mgr, &billingv1alpha1.Offer{}).
 		WithValidator(webhook).
@@ -34,11 +35,13 @@ func SetupOfferWebhookWithManager(mgr ctrl.Manager) error {
 }
 
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=servicepricings,verbs=get;list;watch
+// +kubebuilder:rbac:groups=locations.miloapis.com,resources=locations,verbs=get
 
 // +kubebuilder:webhook:path=/validate-billing-miloapis-com-v1alpha1-offer,mutating=false,failurePolicy=fail,sideEffects=None,groups=billing.miloapis.com,resources=offers,verbs=create;update,versions=v1alpha1,name=voffer.kb.io,admissionReviewVersions=v1
 
 type offerWebhook struct {
 	client.Client
+	locationClasses []string
 }
 
 var _ admission.Validator[*billingv1alpha1.Offer] = &offerWebhook{}
@@ -91,7 +94,7 @@ func (r *offerWebhook) ValidateCreate(ctx context.Context, obj *billingv1alpha1.
 			"signupCredit cannot be set when the CreditGrants feature gate is disabled",
 		))
 	}
-	errs = append(errs, validation.ValidateOfferServicePricingRefs(ctx, r.Client, obj)...)
+	errs = append(errs, validation.ValidateOfferServicePricingRefs(ctx, r.Client, obj, r.locationClasses)...)
 	errs = append(errs, validateServiceFieldsGate(nil, obj)...)
 	if len(errs) > 0 {
 		return nil, errors.NewInvalid(
@@ -136,7 +139,7 @@ func (r *offerWebhook) ValidateUpdate(ctx context.Context, oldObj, newObj *billi
 		))
 	}
 	if refsNeedCheck(oldObj, newObj) {
-		errs = append(errs, validation.ValidateOfferServicePricingRefs(ctx, r.Client, newObj)...)
+		errs = append(errs, validation.ValidateOfferServicePricingRefs(ctx, r.Client, newObj, r.locationClasses)...)
 	}
 	errs = append(errs, validateServiceFieldsGate(oldObj, newObj)...)
 	if len(errs) > 0 {
@@ -178,15 +181,15 @@ func validateServiceFieldsGate(oldObj, newObj *billingv1alpha1.Offer) field.Erro
 	if oldObj != nil {
 		for _, ref := range oldObj.Spec.ServicePricingRefs {
 			if validation.HasServiceFields(ref) {
-				had[ref.Name] = true
+				had[validation.ServiceKey(ref)] = true
 			}
 		}
 	}
 	var errs field.ErrorList
 	for i, ref := range newObj.Spec.ServicePricingRefs {
-		if validation.HasServiceFields(ref) && !had[ref.Name] {
+		if validation.HasServiceFields(ref) && !had[validation.ServiceKey(ref)] {
 			errs = append(errs, field.Forbidden(field.NewPath("spec", "servicePricingRefs").Index(i),
-				"key, startsAt, billingStartsAt, endsAt, alignToInvoiceDate and parentKey can't be set yet: "+
+				"key, location, startsAt, billingStartsAt, endsAt, alignToInvoiceDate and parentKey can't be set yet: "+
 					"the BillingBuiltInvoices feature gate is disabled"))
 		}
 	}

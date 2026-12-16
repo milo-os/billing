@@ -364,7 +364,7 @@ func TestValidateOfferServicePricingRefs(t *testing.T) {
 			{Name: "compute-cpu-allocated-pro-v1"},
 			{Name: "not-applied-yet"},
 		}
-		if errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer); len(errs) != 0 {
+		if errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer, sellFrom); len(errs) != 0 {
 			t.Errorf("unexpected errors: %v", errs)
 		}
 	})
@@ -375,7 +375,7 @@ func TestValidateOfferServicePricingRefs(t *testing.T) {
 			{Name: "compute-cpu-allocated-v1"},
 			{Name: "compute-cpu-allocated-pro-v1"},
 		}
-		if errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer); len(errs) != 1 {
+		if errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer, sellFrom); len(errs) != 1 {
 			t.Errorf("got %d errors, want 1: %v", len(errs), errs)
 		}
 	})
@@ -385,7 +385,7 @@ func TestValidateOfferServicePricingRefs(t *testing.T) {
 		offer.Spec.ServicePricingRefs = []billingv1alpha1.ServicePricingRef{
 			{Name: "compute-cpu-allocated-v1", Quantity: 2},
 		}
-		errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer)
+		errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer, sellFrom)
 		if len(errs) != 1 || errs[0].Field != "spec.servicePricingRefs[0].quantity" {
 			t.Errorf("want one error on quantity, got %v", errs)
 		}
@@ -396,7 +396,7 @@ func TestValidateOfferServicePricingRefs(t *testing.T) {
 		offer.Spec.ServicePricingRefs = []billingv1alpha1.ServicePricingRef{
 			{Name: "compute-cpu-allocated-v1", BillingTiming: billingv1alpha1.BillingTimingInArrears},
 		}
-		errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer)
+		errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer, sellFrom)
 		if len(errs) != 1 || errs[0].Field != "spec.servicePricingRefs[0].billingTiming" {
 			t.Errorf("want one error on billingTiming, got %v", errs)
 		}
@@ -406,7 +406,7 @@ func TestValidateOfferServicePricingRefs(t *testing.T) {
 		offer.Spec.ServicePricingRefs = []billingv1alpha1.ServicePricingRef{
 			{Name: "compute-cpu-allocated-v1", Periods: 12},
 		}
-		errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer)
+		errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer, sellFrom)
 		if len(errs) != 1 || errs[0].Field != "spec.servicePricingRefs[0].periods" {
 			t.Errorf("want one error on periods, got %v", errs)
 		}
@@ -439,7 +439,7 @@ func TestValidateOfferServicePricingRefs_BillingTimingOnFees(t *testing.T) {
 		{Name: "rack-space-1000", BillingTiming: billingv1alpha1.BillingTimingInAdvance},
 		{Name: "setup-1500", BillingTiming: billingv1alpha1.BillingTimingInAdvance},
 	}
-	errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer)
+	errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer, sellFrom)
 	if len(errs) != 1 || errs[0].Field != "spec.servicePricingRefs[1].billingTiming" {
 		t.Errorf("want one error on the one-time fee's billingTiming, got %v", errs)
 	}
@@ -754,12 +754,12 @@ func TestValidateOfferServicePricingRefs_SupplyDates(t *testing.T) {
 
 	offer := newDraftOffer("contract")
 	offer.Spec.ServicePricingRefs = []billingv1alpha1.ServicePricingRef{{Name: "setup-1500", ServicePeriod: install}}
-	if errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer); len(errs) != 0 {
+	if errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer, sellFrom); len(errs) != 0 {
 		t.Errorf("a supply date on a one-time fee: unexpected errors %v", errs)
 	}
 
 	offer.Spec.ServicePricingRefs = []billingv1alpha1.ServicePricingRef{{Name: "compute-cpu-allocated-v1", ServicePeriod: install}}
-	errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer)
+	errs := ValidateOfferServicePricingRefs(context.Background(), cl, offer, sellFrom)
 	if len(errs) != 1 || errs[0].Field != "spec.servicePricingRefs[0].servicePeriod" {
 		t.Errorf("want one error on a Usage pricing's supply date, got %v", errs)
 	}

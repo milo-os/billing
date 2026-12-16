@@ -32,7 +32,8 @@ type OfferSpecApplyConfiguration struct {
 	Discount *DiscountApplyConfiguration `json:"discount,omitempty"`
 	// ServicePricingRefs names the ServicePricing resources to include.
 	// Authored while Draft; retained for audit after publish. Runtime
-	// rating uses servicePricings only.
+	// rating uses servicePricings only. A pricing can be there once for each
+	// location; no two can have the same key.
 	ServicePricingRefs []ServicePricingRefApplyConfiguration `json:"servicePricingRefs,omitempty"`
 	// ServicePricings is an immutable snapshot of referenced
 	// ServicePricing specs, written by the controller when launchStage

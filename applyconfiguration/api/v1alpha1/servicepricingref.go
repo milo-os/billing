@@ -20,6 +20,13 @@ type ServicePricingRefApplyConfiguration struct {
 	// Namespace is the namespace of the ServicePricing. Defaults to
 	// milo-system when empty.
 	Namespace *string `json:"namespace,omitempty"`
+	// Location is the Milo Location a OneTime or Recurring fee is supplied
+	// at, such as the data center a rack is in. The same pricing can be on
+	// an Offer once for each, with its own quantity, discount and dates.
+	// Required when the pricing lists the Locations it's sold at, and one of
+	// them; otherwise any Location billing sells from. Not allowed on a
+	// Usage pricing.
+	Location *string `json:"location,omitempty"`
 	// Discount specifies an optional discount override for this service pricing.
 	Discount *DiscountApplyConfiguration `json:"discount,omitempty"`
 	// Quantity is how many of a OneTime or Recurring fee the Offer charges:
@@ -54,8 +61,9 @@ type ServicePricingRefApplyConfiguration struct {
 	ServicePeriod *ServicePeriodApplyConfiguration `json:"servicePeriod,omitempty"`
 	// Key is the line's identity across versions of the account's Offer.
 	// A line with the same key on the next version is the same service,
-	// and keeps its billing history. Defaults to the pricing's name.
-	// Staff set it on contract fees, whose pricings get a new name on
+	// and keeps its billing history. Defaults to the pricing's name, with
+	// "-" and its location when it has one. Two lines on an Offer can't have
+	// the same key. Staff set it on contract fees, whose pricings get a new name on
 	// every amendment, so the fee keeps its key.
 	Key *string `json:"key,omitempty"`
 	// StartsAt is when the customer gets a Recurring service, at midnight
@@ -104,6 +112,14 @@ func (b *ServicePricingRefApplyConfiguration) WithName(value string) *ServicePri
 // If called multiple times, the Namespace field is set to the value of the last call.
 func (b *ServicePricingRefApplyConfiguration) WithNamespace(value string) *ServicePricingRefApplyConfiguration {
 	b.Namespace = &value
+	return b
+}
+
+// WithLocation sets the Location field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Location field is set to the value of the last call.
+func (b *ServicePricingRefApplyConfiguration) WithLocation(value string) *ServicePricingRefApplyConfiguration {
+	b.Location = &value
 	return b
 }
 

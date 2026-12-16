@@ -271,3 +271,33 @@ func TestFormatPricingUnit(t *testing.T) {
 		}
 	}
 }
+
+// A fee at two places is listed for each, with that place's discount.
+func TestSummarizePricesByLocation(t *testing.T) {
+	a := contractAccount()
+	a.Status.Prices = nil
+	fee := func(location string) billingv1alpha1.BillingAccountContractFee {
+		return billingv1alpha1.BillingAccountContractFee{
+			Name: "rack-v1", Key: "rack-v1-" + location, Location: location, DisplayName: "Rack", Currency: "USD", Amount: "1000", Quantity: 1,
+			ChargeType: billingv1alpha1.ChargeTypeRecurring, Interval: billingv1alpha1.ChargeIntervalMonthly,
+		}
+	}
+	a.Status.Contract.Fees = []billingv1alpha1.BillingAccountContractFee{fee("dal-1"), fee("chi-1")}
+	for _, f := range a.Status.Contract.Fees {
+		p := planFee("rack-v1", "Rack", billingv1alpha1.ChargeTypeRecurring, billingv1alpha1.ChargeIntervalMonthly, "1000", 1)
+		p.Key, p.Location = f.Key, f.Location
+		if f.Location == "dal-1" {
+			p.DiscountPercentage = 10
+		}
+		a.Status.Prices = append(a.Status.Prices, p)
+	}
+	for name, prices := range map[string][]PriceSummary{
+		"prices":   SummarizePrices(a, PriceFilter{}),
+		"contract": SummarizeContract(a, time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)).Fees,
+	} {
+		if len(prices) != 2 || prices[0].Location != "dal-1" || prices[0].DiscountPercent != 10 ||
+			prices[1].Location != "chi-1" || prices[1].DiscountPercent != 0 {
+			t.Errorf("%s = %+v, want one at dal-1 with 10%% off and one at chi-1", name, prices)
+		}
+	}
+}

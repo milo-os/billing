@@ -3,8 +3,11 @@
 package validation
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,13 +21,31 @@ import (
 // are the exception: they bill a stub up to it.
 const MaxServiceBillingDay = 28
 
+// maxServiceKey is the longest a line's key can be.
+const maxServiceKey = 63
+
 // ServiceKey is an Offer line's identity across Offer versions: its key,
-// or the pricing's name when it has none.
+// or when it has none, the pricing's name with its location.
 func ServiceKey(ref billingv1alpha1.ServicePricingRef) string {
 	if ref.Key != "" {
 		return ref.Key
 	}
-	return ref.Name
+	return defaultServiceKey(ref.Name, ref.Location)
+}
+
+// defaultServiceKey is the key of a line that isn't given one. A name and
+// location too long for a key end in a hash of both instead.
+func defaultServiceKey(name, location string) string {
+	if location == "" {
+		return name
+	}
+	key := name + "-" + location
+	if len(key) <= maxServiceKey {
+		return key
+	}
+	sum := sha256.Sum256([]byte(key))
+	hash := hex.EncodeToString(sum[:])[:8]
+	return strings.TrimRight(key[:maxServiceKey-len(hash)-1], "-.") + "-" + hash
 }
 
 // SnapshotServiceKey is a published Offer line's key: the pricing's name
@@ -33,7 +54,7 @@ func SnapshotServiceKey(sp billingv1alpha1.ServicePricingSnapshot) string {
 	if sp.Key != "" {
 		return sp.Key
 	}
-	return sp.Name
+	return defaultServiceKey(sp.Name, sp.Location)
 }
 
 // ServiceBillingStart is when a service activated at startsAt starts
@@ -54,10 +75,10 @@ func InvoiceDayFor(t time.Time) int32 {
 }
 
 // HasServiceFields reports whether an Offer line sets any of the fields
-// billing's invoice run reads: key, its dates, alignToInvoiceDate or
-// parentKey.
+// billing's invoice run reads: key, location, its dates, alignToInvoiceDate
+// or parentKey.
 func HasServiceFields(ref billingv1alpha1.ServicePricingRef) bool {
-	return ref.Key != "" || ref.StartsAt != nil || ref.BillingStartsAt != nil || ref.EndsAt != nil ||
+	return ref.Key != "" || ref.Location != "" || ref.StartsAt != nil || ref.BillingStartsAt != nil || ref.EndsAt != nil ||
 		ref.AlignToInvoiceDate || ref.ParentKey != ""
 }
 
@@ -188,6 +209,7 @@ func ServiceLineProblems(pricings []billingv1alpha1.ServicePricingSnapshot) []st
 	for i, p := range pricings {
 		refs[i] = billingv1alpha1.ServicePricingRef{
 			Name:               p.Name,
+			Location:           p.Location,
 			Key:                p.Key,
 			StartsAt:           p.StartsAt,
 			BillingStartsAt:    p.BillingStartsAt,
