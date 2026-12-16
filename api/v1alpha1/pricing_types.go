@@ -177,6 +177,18 @@ type ServicePricingRef struct {
 	// +kubebuilder:validation:MaxLength=63
 	Namespace string `json:"namespace,omitempty"`
 
+	// Location is the Milo Location a OneTime or Recurring fee is supplied
+	// at, such as the data center a rack is in. The same pricing can be on
+	// an Offer once for each, with its own quantity, discount and dates.
+	// Required when the pricing lists the Locations it's sold at, and one of
+	// them; otherwise any Location billing sells from. Not allowed on a
+	// Usage pricing.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
+	Location string `json:"location,omitempty"`
+
 	// Discount specifies an optional discount override for this service pricing.
 	//
 	// +kubebuilder:validation:Optional
@@ -230,8 +242,9 @@ type ServicePricingRef struct {
 
 	// Key is the line's identity across versions of the account's Offer.
 	// A line with the same key on the next version is the same service,
-	// and keeps its billing history. Defaults to the pricing's name.
-	// Staff set it on contract fees, whose pricings get a new name on
+	// and keeps its billing history. Defaults to the pricing's name, with
+	// "-" and its location when it has one. Two lines on an Offer can't have
+	// the same key. Staff set it on contract fees, whose pricings get a new name on
 	// every amendment, so the fee keeps its key.
 	//
 	// +kubebuilder:validation:Optional
@@ -292,6 +305,14 @@ type ServicePricingSnapshot struct {
 	// +kubebuilder:validation:MaxLength=253
 	Name string `json:"name"`
 
+	// Location is the Milo Location the fee is supplied at, captured from
+	// the reference when the Offer becomes GA. Unset for a fee that isn't at
+	// one.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	Location string `json:"location,omitempty"`
+
 	// Discount is the resolved discount for this service pricing snapshot,
 	// captured when the Offer becomes GA.
 	//
@@ -334,8 +355,8 @@ type ServicePricingSnapshot struct {
 	ServicePeriod *ServicePeriod `json:"servicePeriod,omitempty"`
 
 	// Key is the line's identity across Offer versions, captured from the
-	// reference when the Offer becomes GA: the pricing's name unless the
-	// reference set one. A snapshot taken before keys existed has none,
+	// reference when the Offer becomes GA: the pricing's name, with its
+	// location when it has one, unless the reference set one. A snapshot taken before keys existed has none,
 	// and its key is the pricing's name.
 	//
 	// +kubebuilder:validation:Optional

@@ -92,10 +92,11 @@ func ValidateBillingEntitlementUpdate(
 // between billing switching it and its switch date. OpenMeter's
 // subscription bills the account until the switch date as it was when it
 // switched, and stops changing then, so a change in between would reach
-// neither OpenMeter nor billing for the days before the switch date.
+// neither OpenMeter nor billing for the days before the switch date. An
+// account billing has invoiced from the start has no such days.
 func validateSwitching(oldBE, newBE *billingv1alpha1.BillingEntitlement, now time.Time) field.ErrorList {
 	v, ok := oldBE.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]
-	if !ok {
+	if _, own := oldBE.Annotations[billingv1alpha1.BillingEntitlementInvoicedSinceAnnotation]; !ok || own {
 		return nil
 	}
 	switchDate, err := time.Parse(time.DateOnly, v)

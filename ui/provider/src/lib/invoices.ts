@@ -10,7 +10,8 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 
 const AMBERFLO_INVOICE_KEY = 'amberflo.billing.miloapis.com/invoiceKey';
 const OPENMETER_INVOICE_ID = 'openmeter.miloapis.com/invoiceId';
-export const STRIPE_INVOICE_NUMBER = 'openmeter.miloapis.com/stripeInvoiceNumber';
+/** Where openmeter-provider put the number before invoices had `status.number`. */
+const STRIPE_INVOICE_NUMBER = 'openmeter.miloapis.com/stripeInvoiceNumber';
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -30,6 +31,11 @@ export function isStaleInvoice(invoice: Invoice): boolean {
     !!account &&
     new RegExp(`^${escapeRegExp(account)}-\\d{4}-\\d{2}$`).test(name)
   );
+}
+
+/** The number printed on the invoice, which customers quote. */
+export function getInvoiceNumber(invoice: Invoice): string | undefined {
+  return invoice.status?.number || invoice.metadata?.annotations?.[STRIPE_INVOICE_NUMBER];
 }
 
 /** One with no phase yet is still being projected by the provider: Open. */
@@ -57,12 +63,16 @@ export function getDaysOverdue(invoice: Invoice, now: Date): number {
 }
 
 /**
- * When the invoice was issued. Invoices carry no issue date; the provider
- * issues each one as its period closes, so the period's end stands in.
+ * When the invoice was issued. Invoices carry no issue date, but each is
+ * created when it's issued, so it's the day it was created or its period's
+ * end, whichever is first: one sent on its own can go out long before its
+ * period ends, and one a provider read in later was created after.
  */
 export function getIssuedAt(invoice: Invoice): number | undefined {
-  const end = Date.parse(invoice.spec?.period?.end ?? '');
-  return Number.isNaN(end) ? undefined : end;
+  const times = [invoice.metadata?.creationTimestamp, invoice.spec?.period?.end]
+    .map((time) => Date.parse(time ?? ''))
+    .filter((time) => !Number.isNaN(time));
+  return times.length > 0 ? Math.min(...times) : undefined;
 }
 
 export function getPaidAt(invoice: Invoice): number | undefined {

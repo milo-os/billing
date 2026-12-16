@@ -30,6 +30,7 @@ import (
 // +kubebuilder:validation:XValidation:rule="self.chargeType != 'OneTime' || (has(self.amount) && has(self.trigger))",message="OneTime ServicePricing requires amount and trigger"
 // +kubebuilder:validation:XValidation:rule="self.chargeType != 'Recurring' || (has(self.amount) && has(self.interval))",message="Recurring ServicePricing requires amount and interval"
 // +kubebuilder:validation:XValidation:rule="self.chargeType != 'Usage' || has(self.serviceRef)",message="Usage ServicePricing requires serviceRef"
+// +kubebuilder:validation:XValidation:rule="self.chargeType != 'Usage' || !has(self.locations)",message="locations is only allowed for OneTime and Recurring ServicePricing"
 type ServicePricingSpec struct {
 	// ChargeType distinguishes Usage, OneTime, and Recurring pricing.
 	//
@@ -141,6 +142,22 @@ type ServicePricingSpec struct {
 	// +kubebuilder:validation:Pattern=`^(0|[1-9]\d*)(\.\d+)?$`
 	Amount string `json:"amount,omitempty"`
 
+	// Locations are the places a OneTime or Recurring fee is sold at, such
+	// as the data centers with racks. An Offer adds the fee once for each
+	// Location the customer takes it at. Unset, it can be added without a
+	// Location, or at any billing sells from.
+	//
+	// Each is a Milo Location on the platform control plane, of a class
+	// billing sells from. The amount is the same at all of them. A new place
+	// means a new pricing, with the same sku, as any change to a price does.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=200
+	// +listType=map
+	// +listMapKey=name
+	Locations []PricingLocation `json:"locations,omitempty"`
+
 	// Trigger identifies when a OneTime charge fires.
 	//
 	// +kubebuilder:validation:Optional
@@ -161,8 +178,8 @@ type ServicePricingSpec struct {
 	// serviceRef, metric, pricingUnit, unitConversion, each rate's match and
 	// whether it's flat or tiered, and tier bounds. A OneTime or Recurring
 	// pricing must match it in everything but its amount and displayName:
-	// serviceRef, pricingUnit, trigger and interval. Either kind has its
-	// list pricing's sku and tax.
+	// serviceRef, pricingUnit, trigger, interval and locations. Either kind
+	// has its list pricing's sku and tax.
 	//
 	// Billing doesn't change with basedOn: it records which list price the
 	// customer's price replaces, so portals can show them side by side.
@@ -171,6 +188,18 @@ type ServicePricingSpec struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
 	BasedOn string `json:"basedOn,omitempty"`
+}
+
+// PricingLocation is a place a fee is sold at. It's an object so a place can
+// have its own amount later.
+type PricingLocation struct {
+	// Name is the metadata.name of the Milo Location (e.g. "us-central-1").
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
+	Name string `json:"name"`
 }
 
 // PricingTax is how a price's charges are taxed. Tax is calculated by the

@@ -48,6 +48,9 @@ type PriceSummary struct {
 	// Name is the price's label, as invoices show it.
 	Name    string `json:"name"`
 	Service string `json:"service,omitempty"`
+	// Location is where a fee is supplied, as a Location's name. The same
+	// fee is listed once for each.
+	Location string `json:"location,omitempty"`
 	// Type is Usage for metered usage billed at rates, OneTime for a fee
 	// charged once, or Recurring for a fee charged every interval.
 	Type string `json:"type"`
@@ -135,8 +138,9 @@ func ComparePrices(a *billingv1alpha1.BillingAccount, filter PriceFilter, public
 
 	if contract := a.Status.Contract; contract != nil {
 		for _, fee := range contract.Fees {
-			inContract[fee.Name] = true
-			s := contractFeeSummary(fee, discounts[fee.Name])
+			key := lineKey(fee.Key, fee.Name)
+			inContract[key] = true
+			s := contractFeeSummary(fee, discounts[key])
 			s.InContract = true
 			// A contract's fees are negotiated, so they never have a
 			// standard price.
@@ -144,7 +148,7 @@ func ComparePrices(a *billingv1alpha1.BillingAccount, filter PriceFilter, public
 		}
 	}
 	for _, p := range a.Status.Prices {
-		if p.ChargeType != billingv1alpha1.ChargeTypeUsage && !inContract[p.Name] {
+		if p.ChargeType != billingv1alpha1.ChargeTypeUsage && !inContract[lineKey(p.Key, p.Name)] {
 			e := entry{summary: planFeeSummary(p)}
 			e.summary.Standard, e.compared = public.standardFee(p)
 			all = append(all, e)
@@ -208,15 +212,24 @@ func (f PriceFilter) match(typ string, fields ...string) bool {
 	return false
 }
 
-// discountsByPricing is each pricing's discount by its name, from the
-// prices and, for a pricing that isn't among them, from status.discounts.
+// lineKey is what tells an Offer's lines apart: its key, or its pricing's
+// name.
+func lineKey(key, name string) string {
+	if key != "" {
+		return key
+	}
+	return name
+}
+
+// discountsByPricing is each line's discount by its lineKey, from the
+// prices and, for a line that isn't among them, from status.discounts.
 func discountsByPricing(a *billingv1alpha1.BillingAccount) map[string]int32 {
 	out := map[string]int32{}
 	for _, d := range a.Status.Discounts {
-		out[d.Name] = d.Percentage
+		out[lineKey(d.Key, d.Name)] = d.Percentage
 	}
 	for _, p := range a.Status.Prices {
-		out[p.Name] = p.DiscountPercentage
+		out[lineKey(p.Key, p.Name)] = p.DiscountPercentage
 	}
 	return out
 }
@@ -348,11 +361,13 @@ func (f fee) intervalOrMonthly() billingv1alpha1.ChargeInterval {
 }
 
 func planFeeSummary(p billingv1alpha1.BillingAccountPrice) PriceSummary {
-	return fee{
+	s := fee{
 		name: p.Name, displayName: p.DisplayName, serviceRef: p.ServiceRef, chargeType: p.ChargeType,
 		amount: p.Amount, currency: p.Currency, pricingUnit: p.PricingUnit, quantity: p.Quantity,
 		interval: p.Interval, discount: p.DiscountPercentage,
 	}.summary()
+	s.Location = p.Location
+	return s
 }
 
 func contractFeeSummary(c billingv1alpha1.BillingAccountContractFee, discount int32) PriceSummary {
@@ -362,7 +377,7 @@ func contractFeeSummary(c billingv1alpha1.BillingAccountContractFee, discount in
 		interval: c.Interval, discount: discount,
 	}
 	s := f.summary()
-	s.Description = c.Description
+	s.Description, s.Location = c.Description, c.Location
 	if c.ChargeType == billingv1alpha1.ChargeTypeRecurring {
 		// Billing reads a recurring fee as in advance unless it says otherwise.
 		s.Billed = "In advance"

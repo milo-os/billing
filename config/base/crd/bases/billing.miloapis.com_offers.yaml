@@ -104,7 +104,8 @@ spec:
                 description: |-
                   ServicePricingRefs names the ServicePricing resources to include.
                   Authored while Draft; retained for audit after publish. Runtime
-                  rating uses servicePricings only.
+                  rating uses servicePricings only. A pricing can be there once for each
+                  location; no two can have the same key.
                 items:
                   description: |-
                     ServicePricingRef names a ServicePricing resource referenced by an Offer
@@ -165,11 +166,23 @@ spec:
                       description: |-
                         Key is the line's identity across versions of the account's Offer.
                         A line with the same key on the next version is the same service,
-                        and keeps its billing history. Defaults to the pricing's name.
-                        Staff set it on contract fees, whose pricings get a new name on
+                        and keeps its billing history. Defaults to the pricing's name, with
+                        "-" and its location when it has one. Two lines on an Offer can't have
+                        the same key. Staff set it on contract fees, whose pricings get a new name on
                         every amendment, so the fee keeps its key.
                       maxLength: 63
                       pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    location:
+                      description: |-
+                        Location is the Milo Location a OneTime or Recurring fee is supplied
+                        at, such as the data center a rack is in. The same pricing can be on
+                        an Offer once for each, with its own quantity, discount and dates.
+                        Required when the pricing lists the Locations it's sold at, and one of
+                        them; otherwise any Location billing sells from. Not allowed on a
+                        Usage pricing.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
                       type: string
                     name:
                       description: Name is the metadata.name of the ServicePricing.
@@ -252,9 +265,7 @@ spec:
                   - name
                   type: object
                 type: array
-                x-kubernetes-list-map-keys:
-                - name
-                x-kubernetes-list-type: map
+                x-kubernetes-list-type: atomic
               servicePricings:
                 description: |-
                   ServicePricings is an immutable snapshot of referenced
@@ -309,9 +320,16 @@ spec:
                     key:
                       description: |-
                         Key is the line's identity across Offer versions, captured from the
-                        reference when the Offer becomes GA: the pricing's name unless the
-                        reference set one. A snapshot taken before keys existed has none,
+                        reference when the Offer becomes GA: the pricing's name, with its
+                        location when it has one, unless the reference set one. A snapshot taken before keys existed has none,
                         and its key is the pricing's name.
+                      maxLength: 63
+                      type: string
+                    location:
+                      description: |-
+                        Location is the Milo Location the fee is supplied at, captured from
+                        the reference when the Offer becomes GA. Unset for a fee that isn't at
+                        one.
                       maxLength: 63
                       type: string
                     name:
@@ -389,8 +407,8 @@ spec:
                             serviceRef, metric, pricingUnit, unitConversion, each rate's match and
                             whether it's flat or tiered, and tier bounds. A OneTime or Recurring
                             pricing must match it in everything but its amount and displayName:
-                            serviceRef, pricingUnit, trigger and interval. Either kind has its
-                            list pricing's sku and tax.
+                            serviceRef, pricingUnit, trigger, interval and locations. Either kind
+                            has its list pricing's sku and tax.
 
                             Billing doesn't change with basedOn: it records which list price the
                             customer's price replaces, so portals can show them side by side.
@@ -434,6 +452,37 @@ spec:
                           - quarterly
                           - annual
                           type: string
+                        locations:
+                          description: |-
+                            Locations are the places a OneTime or Recurring fee is sold at, such
+                            as the data centers with racks. An Offer adds the fee once for each
+                            Location the customer takes it at. Unset, it can be added without a
+                            Location, or at any billing sells from.
+
+                            Each is a Milo Location on the platform control plane, of a class
+                            billing sells from. The amount is the same at all of them. A new place
+                            means a new pricing, with the same sku, as any change to a price does.
+                          items:
+                            description: |-
+                              PricingLocation is a place a fee is sold at. It's an object so a place can
+                              have its own amount later.
+                            properties:
+                              name:
+                                description: Name is the metadata.name of the Milo
+                                  Location (e.g. "us-central-1").
+                                maxLength: 63
+                                minLength: 1
+                                pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+                                type: string
+                            required:
+                            - name
+                            type: object
+                          maxItems: 200
+                          minItems: 1
+                          type: array
+                          x-kubernetes-list-map-keys:
+                          - name
+                          x-kubernetes-list-type: map
                         metric:
                           description: |-
                             Metric is the meterName of the MeterDefinition a Usage pricing
@@ -632,6 +681,9 @@ spec:
                           && has(self.interval))
                       - message: Usage ServicePricing requires serviceRef
                         rule: self.chargeType != 'Usage' || has(self.serviceRef)
+                      - message: locations is only allowed for OneTime and Recurring
+                          ServicePricing
+                        rule: self.chargeType != 'Usage' || !has(self.locations)
                     startsAt:
                       description: |-
                         StartsAt is when the customer gets the service, captured from the
@@ -643,9 +695,7 @@ spec:
                   - spec
                   type: object
                 type: array
-                x-kubernetes-list-map-keys:
-                - name
-                x-kubernetes-list-type: map
+                x-kubernetes-list-type: atomic
               signupCredit:
                 description: |-
                   SignupCredit defines an optional promotional credit awarded to an

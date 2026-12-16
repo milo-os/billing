@@ -49,7 +49,7 @@ func (f *fakeUsage) PriceUsage(_ context.Context, _ types.NamespacedName, p invo
 	return []usagev1alpha1.PricedUsageLine{{
 		Offer: offers[0].Name, ServiceKey: "cpu", ServicePricing: "cpu-v1", MeterDefinition: "cpu-hours",
 		StartTime: metav1.NewTime(p.Start), EndTime: metav1.NewTime(p.End),
-		Quantity: "100", Unit: "vcpu-hour",
+		Quantity: amount, Unit: "vcpu-hour",
 		AmountBeforeDiscounts: amount, DiscountAmount: "0", Amount: amount, Currency: "USD",
 	}}, f.complete, nil
 }
@@ -108,7 +108,10 @@ func runWorld(t *testing.T, invoiceDay int32, contract ...*billingv1alpha1.Billi
 	}
 	return fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(offer, be, account).
-		WithStatusSubresource(&billingv1alpha1.BillingEntitlement{}, &billingv1alpha1.InvoiceDraft{}).
+		WithStatusSubresource(&billingv1alpha1.BillingEntitlement{}, &billingv1alpha1.InvoiceDraft{}, &billingv1alpha1.Invoice{}, &billingv1alpha1.CreditGrant{}).
+		WithIndex(&billingv1alpha1.Invoice{}, InvoiceBillingAccountRefField, func(obj client.Object) []string {
+			return []string{obj.(*billingv1alpha1.Invoice).Spec.BillingAccountRef.Name}
+		}).
 		Build()
 }
 
@@ -176,12 +179,16 @@ func getEntitlement(t *testing.T, cl client.Client) *billingv1alpha1.BillingEnti
 func TestInvoiceRunSwitchesTheAccount(t *testing.T) {
 	cl := runWorld(t, 0)
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
-	if be := getEntitlement(t, cl); be.Spec.InvoiceDay != 15 {
-		t.Fatalf("invoiceDay = %d, want 15, the day OpenMeter bills the account on", be.Spec.InvoiceDay)
+	if be := getEntitlement(t, cl); be.Spec.InvoiceDay != 0 {
+		t.Fatalf("invoiceDay = %d before openmeter-provider has said whether OpenMeter bills the account", be.Spec.InvoiceDay)
 	}
-	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:01Z")
 	if c := apimeta.FindStatusCondition(getEntitlement(t, cl).Status.Conditions, billingv1alpha1.BillingEntitlementConditionInvoiceRun); c == nil || c.Reason != "OpenMeterNotSynced" {
 		t.Fatalf("InvoiceRun condition = %+v, want OpenMeterNotSynced until openmeter-provider reports", c)
+	}
+	openMeterReports(t, cl, openMeterReasonSynced)
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:01Z")
+	if be := getEntitlement(t, cl); be.Spec.InvoiceDay != 15 {
+		t.Fatalf("invoiceDay = %d, want 15, the day OpenMeter bills the account on", be.Spec.InvoiceDay)
 	}
 	openMeterReports(t, cl, openMeterReasonSynced)
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:02Z")
@@ -468,6 +475,7 @@ func TestInvoiceRunSwitchesAfterAContractStopped(t *testing.T) {
 	if err := cl.Update(context.Background(), be); err != nil {
 		t.Fatal(err)
 	}
+	openMeterReports(t, cl, openMeterReasonSynced)
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
 	openMeterReports(t, cl, openMeterReasonSynced)
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:01Z")
@@ -583,5 +591,39 @@ func TestOffersOver(t *testing.T) {
 	want := "payg-v6 2026-12-15/2026-12-20 payg-v7 2026-12-20/2027-01-15"
 	if strings.Join(got, " ") != want {
 		t.Errorf("offersOver = %v, want %s", got, want)
+	}
+}
+
+// An account's entitlement stays when the account is deleted, and its drafts
+// don't. The run doesn't start its invoices again.
+func TestInvoiceRunLeavesADeletedAccount(t *testing.T) {
+	for name, finalizers := range map[string][]string{"gone": nil, "being deleted": {"test/keep"}} {
+		t.Run(name, func(t *testing.T) {
+			cl := switched(t)
+			ctx := context.Background()
+			reconcileRun(t, cl, &fakeUsage{}, "2027-01-15T01:00:00Z")
+			var account billingv1alpha1.BillingAccount
+			if err := cl.Get(ctx, types.NamespacedName{Namespace: runNS, Name: "acme"}, &account); err != nil {
+				t.Fatal(err)
+			}
+			account.Finalizers = finalizers
+			if err := cl.Update(ctx, &account); err != nil {
+				t.Fatal(err)
+			}
+			if err := cl.Delete(ctx, &account); err != nil {
+				t.Fatal(err)
+			}
+			if err := cl.DeleteAllOf(ctx, &billingv1alpha1.InvoiceDraft{}, client.InNamespace(runNS)); err != nil {
+				t.Fatal(err)
+			}
+			reconcileRun(t, cl, &fakeUsage{}, "2027-01-16T00:00:00Z")
+			var drafts billingv1alpha1.InvoiceDraftList
+			if err := cl.List(ctx, &drafts); err != nil {
+				t.Fatal(err)
+			}
+			if len(drafts.Items) > 0 {
+				t.Errorf("built %s for an account that's %s", drafts.Items[0].Name, name)
+			}
+		})
 	}
 }

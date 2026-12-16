@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"runtime"
 	"strings"
-	"time"
 
 	usagev1alpha1 "go.miloapis.com/billing/api/usage/v1alpha1"
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
@@ -107,12 +106,12 @@ func (c *Client) ProjectOrganization(ctx context.Context, project string) (strin
 	return out.Spec.OwnerRef.Name, nil
 }
 
-// PaymentTerms returns the terms the billing cycles of the scope's billing
-// account follow (see CycleTerms), or nil when they can't be read (callers
-// fall back to calendar months). A project uses its bound account; an
+// CycleAccount returns the billing account whose billing cycles the scope
+// follows (see AccountCycles), or nil when it can't be read (callers fall
+// back to calendar months). A project uses its bound account; an
 // organization its first Ready account, or its first account when none are
 // Ready yet.
-func (c *Client) PaymentTerms(ctx context.Context, s Scope) *billingv1alpha1.PaymentTerms {
+func (c *Client) CycleAccount(ctx context.Context, s Scope) *billingv1alpha1.BillingAccount {
 	if s.Org == "" {
 		return nil
 	}
@@ -144,10 +143,7 @@ func (c *Client) PaymentTerms(ctx context.Context, s Scope) *billingv1alpha1.Pay
 	if chosen == nil && accountName == "" && len(accounts) > 0 {
 		chosen = &accounts[0]
 	}
-	if chosen == nil {
-		return nil
-	}
-	return CycleTerms(chosen, time.Now())
+	return chosen
 }
 
 // APIError is a non-2xx response, with the server's message when it sent a

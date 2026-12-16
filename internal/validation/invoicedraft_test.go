@@ -25,11 +25,12 @@ func draftLine(source billingv1alpha1.InvoiceLineSource, amount string) billingv
 
 func invoiceDraft(phase billingv1alpha1.InvoiceDraftPhase, lines ...billingv1alpha1.InvoiceLine) *billingv1alpha1.InvoiceDraft {
 	return &billingv1alpha1.InvoiceDraft{
+		ObjectMeta: metav1.ObjectMeta{Generation: 1},
 		Spec: billingv1alpha1.InvoiceDraftSpec{
 			Date:  metav1.NewTime(time.Date(2027, time.January, 15, 0, 0, 0, 0, time.UTC)),
 			Lines: lines,
 		},
-		Status: billingv1alpha1.InvoiceDraftStatus{Phase: phase},
+		Status: billingv1alpha1.InvoiceDraftStatus{Phase: phase, ObservedGeneration: 1},
 	}
 }
 
@@ -146,6 +147,28 @@ func TestValidateInvoiceDraftUpdate(t *testing.T) {
 			opts: billing,
 		},
 		{
+			name: "billing moves it off midnight",
+			old:  invoiceDraft(draft, service),
+			new: func() *billingv1alpha1.InvoiceDraft {
+				d := invoiceDraft(draft, service)
+				d.Spec.Date = metav1.NewTime(d.Spec.Date.Add(time.Hour))
+				return d
+			}(),
+			opts:    billing,
+			wantErr: "must be midnight UTC",
+		},
+		{
+			name: "billing moves a separate invoice",
+			old:  separate(manual, staff),
+			new: func() *billingv1alpha1.InvoiceDraft {
+				d := separate(manual, staff)
+				d.Spec.Date = metav1.NewTime(d.Spec.Date.AddDate(0, 0, 1))
+				return d
+			}(),
+			opts:    billing,
+			wantErr: "an invoice's date can't be changed",
+		},
+		{
 			name:    "staff remove a billing line",
 			old:     invoiceDraft(draft, service, staff),
 			new:     invoiceDraft(draft, staff),
@@ -199,11 +222,84 @@ func TestValidateInvoiceDraftUpdate(t *testing.T) {
 		{
 			name: "releasing a held draft",
 			old:  invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service),
+			new:  released(invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service)),
+		},
+		{
+			// Billing put the usage right after staff opened the invoice, and
+			// the release doesn't say what it was read at.
+			name:    "releasing a held draft without its generation",
+			old:     atGeneration(8, 8, invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service, service)),
+			new:     releasedAt(0, atGeneration(8, 8, invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service, service))),
+			wantErr: "names the metadata.generation",
+		},
+		{
+			name:    "releasing a held draft billing has changed since staff looked",
+			old:     atGeneration(8, 8, invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service, service)),
+			new:     releasedAt(7, atGeneration(8, 8, invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service, service))),
+			wantErr: "has changed since",
+		},
+		{
+			name:    "releasing a held draft billing hasn't checked yet",
+			old:     atGeneration(8, 7, invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service)),
+			new:     releasedAt(8, atGeneration(8, 7, invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service))),
+			wantErr: "still checking",
+		},
+		{
+			name: "releasing a held draft as staff saw it",
+			old:  atGeneration(8, 8, invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service)),
+			new:  releasedAt(8, atGeneration(8, 8, invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service))),
+		},
+		{
+			name:    "changing what was released",
+			old:     releasedAt(8, atGeneration(9, 8, invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service))),
+			new:     releasedAt(9, atGeneration(9, 8, invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service))),
+			wantErr: "set once",
+		},
+		{
+			name: "a generation without a release",
+			old:  atGeneration(8, 8, invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service)),
 			new: func() *billingv1alpha1.InvoiceDraft {
-				d := invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service)
-				d.Spec.Release = true
+				d := releasedAt(8, atGeneration(8, 8, invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service)))
+				d.Spec.Release = false
 				return d
 			}(),
+			wantErr: "set once",
+		},
+		{
+			name: "a staff line on a held draft",
+			old:  invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service),
+			new:  invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service, staff),
+		},
+		{
+			name:    "a billing line on a held draft, from staff",
+			old:     invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service),
+			new:     invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, staff),
+			wantErr: "only billing writes",
+		},
+		{
+			name: "a billing line on a held draft, from billing",
+			old:  invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service),
+			new:  invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service, service),
+			opts: InvoiceDraftOptions{CanWriteBillingLines: true},
+		},
+		{
+			name:    "a line on a held draft as it's released",
+			old:     invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service),
+			new:     released(invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service, staff)),
+			wantErr: "once it's released",
+		},
+		{
+			name:    "a line on a draft that's been released, from billing",
+			old:     released(invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service)),
+			new:     released(invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, service, service)),
+			opts:    InvoiceDraftOptions{CanWriteBillingLines: true},
+			wantErr: "once it's released",
+		},
+		{
+			name:    "releasing a draft with too many lines",
+			old:     invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, slices.Repeat([]billingv1alpha1.InvoiceLine{service}, 251)...),
+			new:     released(invoiceDraft(billingv1alpha1.InvoiceDraftPhaseHeld, slices.Repeat([]billingv1alpha1.InvoiceLine{service}, 251)...)),
+			wantErr: "take lines off it first",
 		},
 		{
 			name: "releasing a draft that isn't held",
@@ -231,4 +327,19 @@ func TestValidateInvoiceDraftUpdate(t *testing.T) {
 			assertErr(t, ValidateInvoiceDraftUpdate(tt.old, tt.new, tt.opts), tt.wantErr)
 		})
 	}
+}
+
+// released is a draft staff released as they saw it.
+func released(d *billingv1alpha1.InvoiceDraft) *billingv1alpha1.InvoiceDraft {
+	return releasedAt(1, d)
+}
+
+func releasedAt(generation int64, d *billingv1alpha1.InvoiceDraft) *billingv1alpha1.InvoiceDraft {
+	d.Spec.Release, d.Spec.ReleaseGeneration = true, generation
+	return d
+}
+
+func atGeneration(generation, observed int64, d *billingv1alpha1.InvoiceDraft) *billingv1alpha1.InvoiceDraft {
+	d.Generation, d.Status.ObservedGeneration = generation, observed
+	return d
 }

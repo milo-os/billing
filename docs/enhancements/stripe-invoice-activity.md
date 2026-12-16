@@ -118,6 +118,10 @@ would give two "paid" lines. When stripe-provider writes invoices itself
 status, and openmeter-provider still projects the `Invoice` and records
 from it, so nothing moves.
 
+[Invoices billing builds](billing-built-invoices.md) are the exception.
+openmeter-provider doesn't project those: stripe-provider writes their
+status, so it records the same events for them, from the same changes.
+
 All of them carry the organization's scope annotations, so they're on the
 organization's timeline: the staff card and the customer's own activity in
 the cloud portal. They show amounts, as the existing invoice events do,

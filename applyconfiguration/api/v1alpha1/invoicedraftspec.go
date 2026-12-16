@@ -11,7 +11,6 @@ import (
 
 // InvoiceDraftSpecApplyConfiguration represents a declarative configuration of the InvoiceDraftSpec type for use
 // with apply.
-//
 // InvoiceDraftSpec is an invoice before it's sent.
 type InvoiceDraftSpecApplyConfiguration struct {
 	// BillingAccountRef is the billing account the invoice is for, in the
@@ -19,7 +18,9 @@ type InvoiceDraftSpecApplyConfiguration struct {
 	BillingAccountRef *BillingAccountRefApplyConfiguration `json:"billingAccountRef,omitempty"`
 	// Date is the invoice's date, at midnight UTC: the account's invoice
 	// date for its upcoming invoice, or the day a separate invoice is made,
-	// which is filled in when it's left out.
+	// which is filled in when it's left out. Only billing changes it, for
+	// an upcoming invoice it's still building, when the account's invoice
+	// day moves.
 	Date *v1.Time `json:"date,omitempty"`
 	// Send is when the draft is sent: OnDate, the default, on spec.date,
 	// for the upcoming invoice billing builds; Manual, not until staff
@@ -32,12 +33,19 @@ type InvoiceDraftSpecApplyConfiguration struct {
 	// charged to its payment method.
 	DaysUntilDue *int32 `json:"daysUntilDue,omitempty"`
 	// Release sends a held draft anyway, once staff have looked at why it
-	// was held. Only staff set it.
+	// was held. Only staff set it, with releaseGeneration, and it can't be
+	// taken back.
 	Release *bool `json:"release,omitempty"`
+	// ReleaseGeneration is the metadata.generation of the draft staff looked
+	// at when they released it. Billing keeps a held draft up to date, so
+	// the release is refused if the draft has changed since: what's sent is
+	// what they saw.
+	ReleaseGeneration *int64 `json:"releaseGeneration,omitempty"`
 	// Lines are the invoice's lines. Billing rebuilds the lines it writes
 	// (Service, Usage and Credit) whenever it updates the draft, and never
 	// changes or drops a Staff line. Staff add, change and remove Staff
-	// lines. Nothing changes once the draft is frozen.
+	// lines. Nothing changes once the draft is frozen, or is held and has
+	// been released.
 	Lines []InvoiceLineApplyConfiguration `json:"lines,omitempty"`
 }
 
@@ -84,6 +92,14 @@ func (b *InvoiceDraftSpecApplyConfiguration) WithDaysUntilDue(value int32) *Invo
 // If called multiple times, the Release field is set to the value of the last call.
 func (b *InvoiceDraftSpecApplyConfiguration) WithRelease(value bool) *InvoiceDraftSpecApplyConfiguration {
 	b.Release = &value
+	return b
+}
+
+// WithReleaseGeneration sets the ReleaseGeneration field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ReleaseGeneration field is set to the value of the last call.
+func (b *InvoiceDraftSpecApplyConfiguration) WithReleaseGeneration(value int64) *InvoiceDraftSpecApplyConfiguration {
+	b.ReleaseGeneration = &value
 	return b
 }
 

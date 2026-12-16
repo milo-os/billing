@@ -371,7 +371,9 @@ func TestUsagePeriods(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []string
-			for _, p := range UsagePeriods(d(tt.date), d(tt.startsAt)) {
+			// Invoiced monthly until then.
+			invoiced := []time.Time{d(tt.date).AddDate(0, -1, 0), d(tt.date).AddDate(0, -2, 0), d(tt.date).AddDate(0, -3, 0)}
+			for _, p := range UsagePeriods(d(tt.date), d(tt.startsAt), invoiced) {
 				got = append(got, p.String())
 			}
 			if strings.Join(got, " ") != strings.Join(tt.want, " ") {
@@ -382,8 +384,8 @@ func TestUsagePeriods(t *testing.T) {
 }
 
 func TestNotAnInvoiceDate(t *testing.T) {
-	if _, err := Lines(Input{Date: d("2027-01-02"), InvoiceDay: 1}); err == nil {
-		t.Error("a run on the 2nd for an account invoiced on the 1st: no error")
+	if _, err := Lines(Input{Date: d("2027-01-02").Add(time.Hour), InvoiceDay: 1}); err == nil {
+		t.Error("a run at 01:00: no error")
 	}
 }
 

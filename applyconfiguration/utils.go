@@ -24,6 +24,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.ApplicantOrganizationApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ApplicationInvoiceDetails"):
 		return &apiv1alpha1.ApplicationInvoiceDetailsApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("AppliedCredit"):
+		return &apiv1alpha1.AppliedCreditApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BilledPeriod"):
 		return &apiv1alpha1.BilledPeriodApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccount"):
@@ -108,6 +110,10 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.InvoiceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceArrangementTerms"):
 		return &apiv1alpha1.InvoiceArrangementTermsApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceCredit"):
+		return &apiv1alpha1.InvoiceCreditApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDayChange"):
+		return &apiv1alpha1.InvoiceDayChangeApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraft"):
 		return &apiv1alpha1.InvoiceDraftApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceDraftHold"):
@@ -136,6 +142,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.InvoiceRequestSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRequestStatus"):
 		return &apiv1alpha1.InvoiceRequestStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceSchedule"):
+		return &apiv1alpha1.InvoiceScheduleApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceSpec"):
 		return &apiv1alpha1.InvoiceSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceStatus"):
@@ -238,6 +246,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.PriceListUnlistedPriceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PriceListUnshownRate"):
 		return &apiv1alpha1.PriceListUnshownRateApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PricingLocation"):
+		return &apiv1alpha1.PricingLocationApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PricingRate"):
 		return &apiv1alpha1.PricingRateApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PricingTax"):

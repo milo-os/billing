@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 )
@@ -54,13 +55,15 @@ var _ = Describe("InvoiceDraft CRD", func() {
 		Expect(d.Spec.Send).To(Equal(billingv1alpha1.InvoiceDraftSendOnDate))
 	})
 
-	It("keeps its account and date", func() {
+	It("keeps its account, and lets billing move its date", func() {
 		d := draft("moved")
 		Expect(k8sClient.Create(ctx, d)).To(Succeed())
-		d.Spec.Date = metav1.NewTime(d.Spec.Date.AddDate(0, 1, 0))
+		d.Spec.Date = metav1.NewTime(d.Spec.Date.AddDate(0, 0, 5))
+		Expect(k8sClient.Update(ctx, d)).To(Succeed())
+		d.Spec.BillingAccountRef.Name = "globex"
 		err := k8sClient.Update(ctx, d)
 		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
-		Expect(err.Error()).To(ContainSubstring("date is immutable"))
+		Expect(err.Error()).To(ContainSubstring("billingAccountRef is immutable"))
 	})
 
 	It("refuses an amount in fractions of a cent", func() {
@@ -78,5 +81,22 @@ var _ = Describe("InvoiceDraft CRD", func() {
 			Quantity: "3.5", UnitAmount: "26.480729", Amount: "92.68", DiscountPercent: "25", Discount: "23.17", AddedBy: "sam@example.com",
 		}
 		Expect(k8sClient.Create(ctx, d)).To(Succeed())
+	})
+
+	// The staff portal lists held drafts across every organization, so the
+	// API server has to pick them out.
+	It("lists drafts by phase", func() {
+		for name, phase := range map[string]billingv1alpha1.InvoiceDraftPhase{
+			"phase-held": billingv1alpha1.InvoiceDraftPhaseHeld, "phase-sent": billingv1alpha1.InvoiceDraftPhaseSent,
+		} {
+			d := draft(name)
+			Expect(k8sClient.Create(ctx, d)).To(Succeed())
+			d.Status.Phase = phase
+			Expect(k8sClient.Status().Update(ctx, d)).To(Succeed())
+		}
+		var held billingv1alpha1.InvoiceDraftList
+		Expect(k8sClient.List(ctx, &held, client.InNamespace(ns), client.MatchingFields{"status.phase": "Held"})).To(Succeed())
+		Expect(held.Items).To(HaveLen(1))
+		Expect(held.Items[0].Name).To(Equal("phase-held"))
 	})
 })

@@ -16,9 +16,9 @@ import (
 // CreditGrant is the Schema for the creditgrants API.
 //
 // A CreditGrant represents a dollar amount of credit given to a billing
-// account. Usage draws down credits before anything is charged to a payment
-// method. The billing provider maintains the balance in its ledger; Milo
-// holds no balance on the CreditGrant resource.
+// account. The invoices billing builds use it, after tax, before anything is
+// charged to a payment method. Each invoice records what it used of which
+// grant, and status adds that up.
 type CreditGrantApplyConfiguration struct {
 	v1.TypeMetaApplyConfiguration    `json:",inline"`
 	*v1.ObjectMetaApplyConfiguration `json:"metadata,omitempty"`

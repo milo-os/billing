@@ -960,3 +960,115 @@ tests:
     responseStatus:
       code: 200
   exp_summary_regex: '^alice@example\.com '
+- name: 'billing.miloapis.com-creditgrant: JSON Patch renders without error'
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: patch
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: obj-1
+      namespace: default
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/default/creditgrants/obj-1
+    responseStatus:
+      code: 200
+    requestObject: *id002
+    responseObject: *id001
+  exp_summary_regex: '^alice@example\.com '
+- name: 'billing.miloapis.com-creditgrant: JSON Patch on metadata renders without error'
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: patch
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: obj-1
+      namespace: default
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/default/creditgrants/obj-1
+    responseStatus:
+      code: 200
+    requestObject: *id003
+    responseObject: *id001
+  exp_summary_regex: '^alice@example\.com '
+- name: 'billing.miloapis.com-creditgrant: metadata-level patch renders without error'
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: patch
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: obj-1
+      namespace: default
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/default/creditgrants/obj-1
+    responseStatus:
+      code: 200
+  exp_summary_regex: '^alice@example\.com '
+- name: 'billing.miloapis.com-creditgrant: metadata-level update renders without error'
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: update
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: obj-1
+      namespace: default
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/default/creditgrants/obj-1
+    responseStatus:
+      code: 200
+  exp_summary_regex: '^alice@example\.com '
+- name: 'billing.miloapis.com-creditgrant: delete with DeleteOptions renders without error'
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: delete
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: obj-1
+      namespace: default
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/default/creditgrants/obj-1
+    responseStatus:
+      code: 200
+    requestObject: *id004
+    responseObject: *id001
+  exp_summary_regex: '^alice@example\.com '
+- name: 'billing.miloapis.com-creditgrant: delete returning Status renders without error'
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: delete
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: obj-1
+      namespace: default
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/default/creditgrants/obj-1
+    responseStatus:
+      code: 200
+    responseObject: *id005
+  exp_summary_regex: '^alice@example\.com '
+- name: 'billing.miloapis.com-creditgrant: metadata-level delete renders without error'
+  policy: billing.miloapis.com-creditgrant
+  audit:
+    verb: delete
+    user:
+      username: alice@example.com
+    objectRef:
+      apiGroup: billing.miloapis.com
+      resource: creditgrants
+      name: obj-1
+      namespace: default
+    requestURI: /apis/billing.miloapis.com/v1alpha1/namespaces/default/creditgrants/obj-1
+    responseStatus:
+      code: 200
+  exp_summary_regex: '^alice@example\.com '

@@ -15,11 +15,11 @@ import {
   getDaysOverdue,
   getDueAt,
   getInvoicePhase,
+  getInvoiceNumber,
   getIssuedAt,
   getPaidAt,
   isStaleInvoice,
   isUnpaid,
-  STRIPE_INVOICE_NUMBER,
   type AgingBucket,
 } from './invoices';
 import { formatMoney, parseAmount } from './money';
@@ -385,7 +385,7 @@ export function summarizeFleet(input: FleetInput, now: Date): FleetSummary {
             key: `${key}/${invoice.metadata?.name ?? ''}`,
             account: row,
             invoiceName: invoice.metadata?.name ?? '',
-            stripeNumber: invoice.metadata?.annotations?.[STRIPE_INVOICE_NUMBER],
+            stripeNumber: getInvoiceNumber(invoice),
             owed,
             daysOverdue: days,
             dueAt,

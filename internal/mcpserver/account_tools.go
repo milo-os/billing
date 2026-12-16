@@ -278,8 +278,8 @@ func (t *tools) getBalance(ctx context.Context, _ *mcp.CallToolRequest, args Get
 		BalanceSummary: usagereport.SummarizeBalance(balance, grants, args.IncludeEnded),
 	}
 	if balanceErr != nil {
-		out.Notes = append(out.Notes, "The live balance "+balanceUnavailable(balanceErr)+", so credit remaining, the "+
-			"amount owed and the current period are missing. list_invoices shows unpaid invoices.")
+		out.Notes = append(out.Notes, "The live balance "+balanceUnavailable(balanceErr)+", so the amount owed and the "+
+			"current period are missing. list_invoices shows unpaid invoices.")
 	}
 	if grantsErr != nil {
 		out.Notes = append(out.Notes, "The credit grants couldn't be read, so credits are listed without their reason, "+

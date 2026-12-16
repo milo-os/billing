@@ -92,6 +92,45 @@ spec:
                 x-kubernetes-validations:
                 - message: billingAccountRef is immutable
                   rule: self == oldSelf
+              credits:
+                description: |-
+                  Credits, on an invoice billing built, are the account's credits it may
+                  use, in the order to use them, each with what was left of it when the
+                  invoice was sent. Only the invoicing provider knows the tax, so it
+                  works out what the invoice uses, with billing's pkg/credits, takes it
+                  off what's due, and reports it in status.credits and
+                  status.creditsApplied. Immutable once set.
+                items:
+                  description: InvoiceCredit is a credit an invoice may use.
+                  properties:
+                    amount:
+                      description: Amount is the most the invoice may use of it, as
+                        a decimal string.
+                      maxLength: 32
+                      pattern: ^[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    grant:
+                      description: Grant is the CreditGrant's name, in the invoice's
+                        namespace.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    services:
+                      description: |-
+                        Services limits it to the lines with these service keys. Unset, it
+                        pays for any line.
+                      items:
+                        type: string
+                      maxItems: 50
+                      type: array
+                      x-kubernetes-list-type: atomic
+                  required:
+                  - amount
+                  - grant
+                  type: object
+                maxItems: 50
+                type: array
+                x-kubernetes-list-type: atomic
               daysUntilDue:
                 description: |-
                   DaysUntilDue, on an invoice billing built, is how many days the
@@ -279,6 +318,9 @@ spec:
             - message: daysUntilDue is immutable
               rule: has(self.daysUntilDue) == has(oldSelf.daysUntilDue) && (!has(self.daysUntilDue)
                 || self.daysUntilDue == oldSelf.daysUntilDue)
+            - message: credits are immutable
+              rule: has(self.credits) == has(oldSelf.credits) && (!has(self.credits)
+                || self.credits == oldSelf.credits)
             - message: lines are immutable
               rule: has(self.lines) == has(oldSelf.lines) && (!has(self.lines) ||
                 self.lines == oldSelf.lines)
@@ -360,10 +402,43 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              credits:
+                description: |-
+                  Credits are what the invoice used of each credit in spec.credits. They
+                  add up to creditsApplied.
+                items:
+                  description: AppliedCredit is what an invoice used of a credit.
+                  properties:
+                    amount:
+                      description: Amount is how much of it paid for the invoice,
+                        as a decimal string.
+                      pattern: ^[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    grant:
+                      description: Grant is the CreditGrant's name.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                  required:
+                  - amount
+                  - grant
+                  type: object
+                maxItems: 50
+                type: array
+                x-kubernetes-list-map-keys:
+                - grant
+                x-kubernetes-list-type: map
               creditsApplied:
                 description: |-
                   CreditsApplied is the total amount of credits applied to this invoice,
-                  expressed as a decimal string (e.g. "50.00").
+                  expressed as a decimal string (e.g. "50.00"). Credit comes off after
+                  tax: total is before it, and amountDue after.
+
+                  On an invoice with spec.credits, the provider sets it once it has
+                  settled what the invoice uses: "0.00" for one that uses none, that will
+                  never be issued, or that was voided, which gives its credit back.
+                  Until then billing sends the account no other invoice, since that one
+                  may use the same credit.
                 pattern: ^[0-9]+(\.[0-9]+)?$
                 type: string
               currencyCode:

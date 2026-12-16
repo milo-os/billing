@@ -10,7 +10,6 @@ import (
 
 // BillingEntitlementStatusApplyConfiguration represents a declarative configuration of the BillingEntitlementStatus type for use
 // with apply.
-//
 // BillingEntitlementStatus defines the observed state of a BillingEntitlement.
 type BillingEntitlementStatusApplyConfiguration struct {
 	// Conditions represent the latest available observations of the
@@ -29,6 +28,14 @@ type BillingEntitlementStatusApplyConfiguration struct {
 	// whose key is on a later Offer is the same service, and a line dropped
 	// from a later Offer has ended.
 	Offers []OfferPeriodApplyConfiguration `json:"offers,omitempty"`
+	// InvoiceDays is every invoice day the account has had since billing
+	// started building its invoices, oldest first. A service lined up with
+	// the invoice date keeps the day it was made under, so moving the day
+	// doesn't change periods already billed.
+	InvoiceDays []InvoiceDayChangeApplyConfiguration `json:"invoiceDays,omitempty"`
+	// InvoiceSchedule is when billing invoices the account next. Unset until
+	// billing builds the account's invoices.
+	InvoiceSchedule *InvoiceScheduleApplyConfiguration `json:"invoiceSchedule,omitempty"`
 }
 
 // BillingEntitlementStatusApplyConfiguration constructs a declarative configuration of the BillingEntitlementStatus type for use with
@@ -81,5 +88,26 @@ func (b *BillingEntitlementStatusApplyConfiguration) WithOffers(values ...*Offer
 		}
 		b.Offers = append(b.Offers, *values[i])
 	}
+	return b
+}
+
+// WithInvoiceDays adds the given value to the InvoiceDays field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the InvoiceDays field.
+func (b *BillingEntitlementStatusApplyConfiguration) WithInvoiceDays(values ...*InvoiceDayChangeApplyConfiguration) *BillingEntitlementStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithInvoiceDays")
+		}
+		b.InvoiceDays = append(b.InvoiceDays, *values[i])
+	}
+	return b
+}
+
+// WithInvoiceSchedule sets the InvoiceSchedule field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the InvoiceSchedule field is set to the value of the last call.
+func (b *BillingEntitlementStatusApplyConfiguration) WithInvoiceSchedule(value *InvoiceScheduleApplyConfiguration) *BillingEntitlementStatusApplyConfiguration {
+	b.InvoiceSchedule = value
 	return b
 }

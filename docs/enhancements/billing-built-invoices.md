@@ -222,6 +222,11 @@ bills on the next invoice. When the period after the end has already been
 invoiced (because it renews before the next invoice date), the next invoice
 credits it.
 
+A contract set to stop ends its services on a date known ahead, so nothing
+after the stop is invoiced in the first place. If the account can't move onto
+the Offer the contract stops to, it stays on the contract's prices until it
+does.
+
 ### The Invoice Date
 
 Each account has one invoice date. It's the first day the account uses
@@ -232,10 +237,59 @@ anything, committed or usage, with the 29th to 31st moved to the 1st.
 - A usage-only account follows the same rule. Usage starting on 15 December
   is invoiced on 15 January, for 15 December to 14 January.
 - The invoice date doesn't change when the first service ends.
-- Staff can move it as an exception. The next invoice covers the gap.
+- Staff can move it as an exception. The next invoice goes out the first
+  time the new day comes round, so nothing is billed late:
+
+  | Invoiced on 1 January, then | Next invoices |
+  |---|---|
+  | moved to the 15th on 5 January | 15 January, for usage from 1 to 14 January, then 15 February |
+  | moved to the 15th on 20 January, after it's gone by | 1 February as planned, then 15 February |
+
+  The upcoming invoice moves to its new date with the lines staff have put
+  on it. Services keep their own renewal dates, including ones lined up with
+  the old invoice date: those renew on the day they were made under. Usage
+  is priced for each period as it is, so a short one gets a whole month's
+  free allowance and starts again at the first tier.
+- An account moved before billing's first invoice for it still gets that
+  one on its [switch date](#switching-an-account).
 
 This replaces a contract's `billingDay`, and the 1st for every account
 without a contract.
+
+**A new account is billing's from the start.** Where openmeter-provider
+leaves new accounts to billing (`openMeter.newAccounts: Billing`), it never
+subscribes them in OpenMeter, and reports them `NeverSubscribed`. That's only
+said of an account OpenMeter has never had a subscription for. One whose
+subscription ended, as when a contract stops, was invoiced by OpenMeter, so
+it goes through the [switch](#switching-an-account) like any other. Billing
+then works out the first day the account used anything, and records it on the
+entitlement with the invoice day and the first invoice date:
+
+| First use | Invoice day | First invoice |
+|---|---|---|
+| A contract from 15 December | 15th | 15 December, for what's charged in advance |
+| A contract from 30 December | 1st | 1 January, for 30 and 31 December and January |
+| A contract from 10 September, entered on 16 December | 10th | straight away, dated 10 December, for everything since September |
+| Usage from 20 December | 20th | 20 January, for usage since 20 December |
+
+- Until it has used something, an account has no invoice day and no upcoming
+  invoice. Billing looks every hour.
+- A contract starting later has its upcoming invoice before it starts, for
+  staff to look at. On an account already on another Offer it waits for the
+  contract to start, since usage before then would set the day.
+- A contract set to bill on the account's invoice day or a day of its own
+  (`billingDay`) bills on that day, with the days before it charged in part.
+- Nothing was OpenMeter's, so there's no [switch](#switching-an-account), and
+  its Offer and contract can change at any time.
+
+An invoice that bills no usage, as a first one often does, is for the month
+from its date. Every other is for the period since the one before it.
+
+Customers can't read the entitlement, so the day, the start of the current
+billing period and the next invoice date are on the account, in
+`status.invoiceSchedule`. The portals, `datumctl` and the assistant take
+billing periods from it. Until billing builds an account's invoices it's
+unset, and they follow the contract and payment terms as before.
 
 ### The Invoice Run
 
@@ -390,8 +444,8 @@ correction. Staff either:
 A staff line is picked from the price list, which fills in its description,
 price, unit, SKU and tax code, or typed as a custom item. Staff can set the
 quantity, service period, tax code, discount and a note. Staff can change
-or remove a line any time before its invoice is frozen. Nothing is held
-back until a day before the invoice date.
+or remove a line any time before its invoice is frozen, or while it's held.
+Nothing is held back until a day before the invoice date.
 
 Billing fills a line in, works out its amount and discount and records who
 added it when it's added or changed. After that it's left alone: a price
@@ -429,37 +483,74 @@ Before an invoice leaves billing, the run checks it. One that fails a check
 is held, with the reason, for staff to fix and release. Staff only review
 the exceptions.
 
+Until staff release it, billing keeps a held invoice up to date, and staff
+can change their lines on it. Usage put right at the source is put right on
+the invoice and the reasons are worked out again. It still waits for staff
+when nothing is wrong with it any more, since they may be part way through
+it. One held only because usage wasn't in goes out by itself once it is and
+the invoice passes the checks.
+
+- **A release is of what staff saw.** It names the generation of the draft
+  they looked at (`spec.releaseGeneration`) and is refused if the draft has
+  changed since.
+- **Usage isn't billed twice.** Usage that arrives for a held invoice's
+  periods goes on that invoice, and only on a later one once it's been
+  released. While a held invoice can't be brought up to date, the invoices
+  after it don't go out.
+
 | Check | Holds when |
 |---|---|
-| Usage change | Usage for a meter changed by more than a set share from the previous period, or late usage for an earlier period is over a set amount |
+| Usage change | Usage for a meter went up or down by more than 30% from the previous period, by the day, and that changes its cost by $100 or more |
+| Late usage | Usage for periods already invoiced comes to more than $100 |
+| Large first invoice | A new account's first invoice, or an account's first usage, is over $5,000. There's nothing before to compare it with |
+| Missing days | A day in the period isn't complete in the usage pipeline |
+| Too many lines | It has more than 250 lines, more than a Stripe invoice takes |
 | Physical maximum | Usage is above what the account's servers could use in the hours they ran |
 | Zero on an active server | A server is active and its usage is zero |
-| Missing days | A day in the period isn't complete in the usage pipeline |
-| Unpriced service | A service priced on the order form still has no amount |
-| Large first invoice | A new account's first invoice is over a set amount |
-| Too many lines | It has more than 250 lines, more than a Stripe invoice takes |
 
-Checks and their thresholds are configuration. The first two server checks
-need inventory data billing doesn't have yet; see [Open
-Questions](#open-questions).
+Support gets one email for each held invoice, with the account, the amount,
+why it's held and a link to it in the staff portal. It can be turned off
+(`invoiceHeldEmails`).
+
+The limits are configuration (`invoiceChecks`), and each of the first three
+can be turned off. Amounts are after discounts and before tax. Separate
+invoices staff make aren't checked: someone has just looked at them. A
+service can't be on an Offer without an amount, so there's no check for one.
+
+The two server checks need inventory data billing doesn't have yet; see
+[Open Questions](#open-questions).
 
 ### Credits
 
-[Credits](credits/README.md) are built in billing (`CreditGrant`), but the
-design has OpenMeter hold the balance and apply it to invoices. With billing
-building invoices, the run applies credit itself:
+[Credits](credits/README.md) pay for the invoices billing builds:
 
 - **Credit is applied after tax, like any payment.** Account credit, a card
   payment, a cheque received or an overpayment are all applied to an
   invoice and its lines, and tax is just another line. Credit applies to
   each line as far as it can, in order: an invoice with $125.00 to pay and
   $100.00 of credit has $100.00 applied and $25.00 left outstanding.
-- Oldest grant first, up to what the invoice leaves to pay.
+- The credit expiring first is used first, up to what the invoice leaves to
+  pay.
 - A grant limited to certain services applies only to their lines.
-- Billing serves the balance from its grants and what it applied to
-  invoices.
+- Billing names the credits an invoice may use when it sends it. The
+  provider, which has the tax, works out how much with billing's rule, and
+  each invoice's record of what it used is the ledger.
 
 ### Locations and Tax
+
+A fee's price lists the Milo `Location`s it's sold at (`spec.locations`), at
+one amount for all of them. Billing accepts a Location declared on the
+platform control plane whose class it sells from
+(`sellFromLocationClasses`), so never a customer's own. A customer's own
+price is sold where its list price is. Each entry is an object, so a place
+can have its own amount when a price needs one.
+
+An Offer line names its `location`, so one price can be on an Offer once for
+each place, with its own quantity, discount and dates. It has to when the
+price lists where it's sold. The line's key is the price's name and the
+location unless it's given one, so each place is its own service: changing
+or ending one leaves the others. The account's contract, prices and
+discounts list a fee once for each place.
 
 As [Pricing by Location][location-pricing] describes: every line for a
 service at a location says where it is ("Colocation Rack · Dallas"), with
@@ -528,9 +619,9 @@ This needs nothing beyond staff lines, and comes after the rest.
 | Resource | Change |
 |---|---|
 | Offer line (`ServicePricingRef`) | `key`: the line's identity across Offer versions, defaulting to the price and location. `startsAt` (activation), `billingStartsAt`, `endsAt`, `alignToInvoiceDate` and `parentKey` (for a child service). `location` and `note` come from [Pricing by Location][location-pricing]. `periods` stays, as another way to set `endsAt`. |
-| `BillingEntitlement` | `spec.invoiceDay` (1 to 28), set by billing at first use and changeable by staff. It replaces `contract.billingDay` and `billingDayOfMonth`. `status.services`: each line's last billed period and next renewal date. `status.offers`: every Offer the account has been on, from when it applied and when it was made, which gives each service its terms over time. `contract.term` stays: at its end, `Stop` ends the lines and moves the account to `offerAfterRef`, as today. |
+| `BillingEntitlement` | `spec.invoiceDay` (1 to 28), set by billing at first use and changeable by staff. It replaces `contract.billingDay` and `billingDayOfMonth`. `status.services`: each line's last billed period and next renewal date. `status.offers`: every Offer the account has been on, from when it applied and when it was made, which gives each service its terms over time. `status.invoiceDays`: every invoice day it's had, and since when. `status.invoiceSchedule`: its day, current period and next invoice date, copied to the `BillingAccount`. `contract.term` stays: at its end, `Stop` ends the lines and moves the account to `offerAfterRef`, as today. |
 | `InvoiceDraft` (new) | An invoice before it's sent, which only staff can read. Billing keeps the account's upcoming one, and staff make separate ones. `spec.date`, `spec.send` (`OnDate` for the upcoming one; `Manual`, then `Now`, for a separate one) and `spec.release` (for a held draft). `spec.lines`, each with a `source` (`Service`, `Usage`, `Credit` or `Staff`), description, service key, location, period, quantity, unit amount, unit, amount, discount, `servicePricing`, SKU, tax code, and on a staff line its discount percentage, a note and who added it. Phases `Draft`, `Frozen`, `Held`, `Sent` and `Skipped` (frozen with no lines, so nothing was sent), with the hold reasons. `status.preview`: a separate invoice's tax and total, from the invoicing provider. Account drafts are named `<account>-<date>`. |
-| `Invoice` | `spec.lines`. Billing creates it from a draft when the draft is sent, with the same name and lines, without staff notes or who added them, and its lines never change. Its period is the month up to the draft's date, the usage it bills, or the days its lines are for on a separate invoice. Customers read it as today. |
+| `Invoice` | `spec.lines`. Billing creates it from a draft when the draft is sent, with the same name and lines, without staff notes or who added them, and its lines never change. Its period is from the invoice before it up to the draft's date, the usage it bills, or the month from its date when it bills none, or the days its lines are for on a separate invoice. Customers read it as today. |
 | `Charge`, `ChargeDraft` | Removed. See [One-Time Fees and Staff Lines](#one-time-fees-and-staff-lines). |
 | `UsageQuery` | A priced mode: an account, a period split by Offer, and the start of the usage period for tiers. It returns one line per usage price, with metered quantity, amount before discounts and discount. |
 | `InvoiceRequest` | Previews of an Offer change call the run as a dry run instead of the provider. Charge-draft previews go: a draft invoice previews itself. |
@@ -619,6 +710,8 @@ it twice.
 - A staff line has limits on what staff type: quantity, unit
   amount precision, USD only, a service period of whole days, and a tax
   code from the allowed list.
+- Only billing changes a draft's date: the upcoming one's, while it's still
+  building it, when the invoice day moves.
 - A frozen draft's lines can't change, and it can't be deleted while its
   account exists: later invoices are worked out from what it billed.
 
@@ -644,6 +737,10 @@ Events, following the [billing activity](billing-activity.md) contract:
 - a staff line added, changed or removed, with who did it (staff only);
 - a service starting to bill, ending, and a period credited back;
 - the invoice date set or moved.
+
+Once an invoice is sent, stripe-provider records what happens to it on the
+customer's timeline: issued, paid, declined, past due, voided and the rest of
+the `Invoice` events, as openmeter-provider does for its own.
 
 Staff line events are on the `BillingAccount` and carry no organization
 scope, so only staff see them. An audit rule would put them
