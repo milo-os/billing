@@ -25,12 +25,13 @@ import (
 // used anything has.
 const firstUseCheck = time.Hour
 
-// neverSubscribed reports whether openmeter-provider says OpenMeter has no
-// subscription for an account billing hasn't switched, and won't get one:
-// billing invoices it from the start.
+// neverSubscribed reports whether openmeter-provider says OpenMeter has
+// never had a subscription for the account, and won't: billing invoices it
+// from the start. An account with one that has ended isn't reported so.
+// OpenMeter invoiced it, and starting it here would bill that again.
 func neverSubscribed(be *billingv1alpha1.BillingEntitlement) bool {
 	c := apimeta.FindStatusCondition(be.Status.Conditions, openMeterSubscriptionSynced)
-	return c != nil && c.Status == metav1.ConditionTrue && c.Reason == openMeterReasonInvoicedByBilling
+	return c != nil && c.Status == metav1.ConditionTrue && c.Reason == openMeterReasonNeverSubscribed
 }
 
 // invoicedSince is the day an account first used anything, when billing has

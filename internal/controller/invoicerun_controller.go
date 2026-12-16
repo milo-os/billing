@@ -276,6 +276,9 @@ const (
 	openMeterReasonSwitchScheduled   = "InvoiceRunSwitchScheduled"
 	openMeterReasonInvoicedByBilling = "InvoicedByBilling"
 	openMeterReasonSwitchMissed      = "InvoiceRunSwitchMissed"
+	// openMeterReasonNeverSubscribed: OpenMeter has never had a
+	// subscription for the account, so it has never invoiced it.
+	openMeterReasonNeverSubscribed = "NeverSubscribed"
 )
 
 // openMeterHoldMessage says why a draft is held for OpenMeter, and what
@@ -305,7 +308,7 @@ func openMeterInSync(be *billingv1alpha1.BillingEntitlement) bool {
 func openMeterStops(be *billingv1alpha1.BillingEntitlement) bool {
 	c := apimeta.FindStatusCondition(be.Status.Conditions, openMeterSubscriptionSynced)
 	return c != nil && c.Status == metav1.ConditionTrue &&
-		(c.Reason == openMeterReasonSwitchScheduled || c.Reason == openMeterReasonInvoicedByBilling)
+		(c.Reason == openMeterReasonSwitchScheduled || c.Reason == openMeterReasonInvoicedByBilling || c.Reason == openMeterReasonNeverSubscribed)
 }
 
 // accountDrafts lists the account's invoice drafts that billing builds.

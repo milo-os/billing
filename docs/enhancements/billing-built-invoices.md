@@ -253,7 +253,10 @@ without a contract.
 
 **A new account is billing's from the start.** Where openmeter-provider
 leaves new accounts to billing (`openMeter.newAccounts: Billing`), it never
-subscribes them in OpenMeter, and reports them `InvoicedByBilling`. Billing
+subscribes them in OpenMeter, and reports them `NeverSubscribed`. That's only
+said of an account OpenMeter has never had a subscription for. One whose
+subscription ended, as when a contract stops, was invoiced by OpenMeter, so
+it goes through the [switch](#switching-an-account) like any other. Billing
 then works out the first day the account used anything, and records it on the
 entitlement with the invoice day and the first invoice date:
 

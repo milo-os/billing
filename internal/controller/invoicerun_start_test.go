@@ -72,7 +72,7 @@ func newAccount(t *testing.T, from string, contract *billingv1alpha1.BillingCont
 			t.Fatal(err)
 		}
 	}
-	openMeterReports(t, cl, openMeterReasonInvoicedByBilling)
+	openMeterReports(t, cl, openMeterReasonNeverSubscribed)
 	return cl
 }
 
@@ -209,6 +209,18 @@ func TestInvoiceRunStartsOnAContractsSetDay(t *testing.T) {
 	want := "Service Colocation Rack, part period 666.67 2026-12-05/2026-12-15\nService Colocation Rack 2000.00 2026-12-15/2027-01-15"
 	if got := showDraft(onlyUpcoming(t, cl, "2026-12-15")); got != want {
 		t.Errorf("draft:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// An account OpenMeter may have invoiced is never started: without a switch
+// date, "billing invoices it" isn't enough to bill it from its first Offer.
+func TestInvoiceRunDoesNotStartAnAccountOpenMeterInvoiced(t *testing.T) {
+	cl := newAccount(t, "2026-09-10", contractFrom("2026-09-10"))
+	openMeterReports(t, cl, openMeterReasonInvoicedByBilling)
+	reconcileRun(t, cl, &usageAt{at: []time.Time{runDay("2026-09-12")}}, "2026-12-16T09:00:00Z")
+	if be := getEntitlement(t, cl); be.Annotations[billingv1alpha1.BillingEntitlementInvoicedSinceAnnotation] != "" ||
+		be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation] != "" {
+		t.Errorf("annotations = %v, want the account left alone", be.Annotations)
 	}
 }
 
