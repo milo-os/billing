@@ -100,6 +100,7 @@ type InvoiceRunReconciler struct {
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoicedrafts,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoicedrafts/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoicedrafts,verbs=writeBillingLines
+// +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoices,verbs=get;list;watch
 // +kubebuilder:rbac:groups=usage.billing.miloapis.com,resources=usagequeries,verbs=create
 
 // Reconcile builds an account's upcoming invoice.
@@ -208,6 +209,9 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	run := &accountRun{
 		be: &be, now: now, own: own, since: since, billedBefore: billedBefore, usageStart: usageStart,
 		services: services, pricings: pricings, separate: separate,
+	}
+	if run.voided, err = r.voidedDrafts(ctx, be.Namespace); err != nil {
+		return ctrl.Result{}, err
 	}
 	behind, err := r.rebuildHeld(ctx, run, drafts)
 	if err != nil {
@@ -862,11 +866,11 @@ func offersOver(history []billingv1alpha1.OfferPeriod, p invoicerun.Period) []us
 }
 
 // billedLines is what the account's frozen drafts before date billed, or
-// all of them without a date.
-func billedLines(drafts []billingv1alpha1.InvoiceDraft, date time.Time) []invoicerun.BilledLine {
+// all of them without a date, leaving out the voided ones, by name.
+func billedLines(drafts []billingv1alpha1.InvoiceDraft, date time.Time, voided map[string]bool) []invoicerun.BilledLine {
 	var out []invoicerun.BilledLine
 	for _, d := range drafts {
-		if building(&d) || (!date.IsZero() && !d.Spec.Date.Time.Before(date)) {
+		if building(&d) || voided[d.Name] || (!date.IsZero() && !d.Spec.Date.Time.Before(date)) {
 			continue
 		}
 		for _, l := range d.Spec.Lines {
@@ -1074,6 +1078,8 @@ func (r *InvoiceRunReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// it again: the run's own status updates don't.
 		Watches(&billingv1alpha1.InvoiceDraft{}, handler.EnqueueRequestsFromMapFunc(r.mapDraftToEntitlement),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&billingv1alpha1.Invoice{}, handler.EnqueueRequestsFromMapFunc(r.mapInvoiceToEntitlement),
+			builder.WithPredicates(voidedNow())).
 		Complete(r)
 }
 
@@ -1087,8 +1093,13 @@ func (r *InvoiceRunReconciler) mapDraftToEntitlement(ctx context.Context, obj cl
 	if account == "" {
 		return nil
 	}
+	return r.entitlementsOf(ctx, obj.GetNamespace(), account)
+}
+
+// entitlementsOf is the requests for an account's entitlement.
+func (r *InvoiceRunReconciler) entitlementsOf(ctx context.Context, namespace, account string) []reconcile.Request {
 	var list billingv1alpha1.BillingEntitlementList
-	if err := r.client.List(ctx, &list, client.InNamespace(obj.GetNamespace())); err != nil {
+	if err := r.client.List(ctx, &list, client.InNamespace(namespace)); err != nil {
 		return nil
 	}
 	var out []reconcile.Request

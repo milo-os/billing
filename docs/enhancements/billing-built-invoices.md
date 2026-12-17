@@ -390,6 +390,19 @@ billed for it comes back as a credit.
 What's owed for a usage period is its usage priced in full. A difference of
 zero bills nothing, so a repeated run bills nothing new.
 
+**Voided invoices.** An invoice that's voided billed nothing, so what was on
+it is owed again and goes on the account's next invoice: its service
+periods, and its usage, priced again however long ago it was. Nobody has to
+do anything.
+
+- **To let the customer off, don't void it.** Write it off as uncollectible,
+  or give a credit or a credit note. A written-off invoice was owed, so its
+  periods stay billed.
+- **One that was part paid stays billed.** Billing its periods again would
+  charge for them twice.
+- **Staff lines don't come back.** Staff add them again if they're still
+  wanted.
+
 Each account invoice is also named after its account and date. A run that's
 repeated, interrupted or retried finds the invoice it already made. Once an
 invoice is frozen, nothing rebuilds it.
@@ -906,6 +919,8 @@ second invoice.
   second batch of late events, run on each invoice date and run again. Late
   usage is billed once, never credited, and nothing is priced after its 30
   days are up.
+- **Voided invoices:** their periods and usage are billed again once, however
+  old, and not when one was written off or part paid.
 - **The spike's comparison** kept as a staging check: usage priced by the
   priced `UsageQuery` against OpenMeter's invoices, until OpenMeter stops
   invoicing.
@@ -1006,5 +1021,6 @@ billing to one invoicing provider. Rejected.
   contract billed on a day other than its start can switch.
 - 2026-12-16: Invoicing a service now: staff name services on a separate
   invoice, and billing writes their lines.
+- 2026-12-17: What a voided invoice billed is billed again on the next one.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953

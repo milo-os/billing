@@ -43,7 +43,7 @@ func TestUsagePeriodsAfterAMove(t *testing.T) {
 			dates = append([]time.Time{d("2027-02-15")}, invoiced...)
 		}
 		var got []string
-		for _, p := range UsagePeriods(d(date), d("2026-01-01"), dates) {
+		for _, p := range UsagePeriods(d(date), d("2026-01-01"), dates, nil) {
 			got = append(got, p.String())
 		}
 		if strings.Join(got, " ") != want {
@@ -146,11 +146,39 @@ func TestAlignedServiceKeepsItsDay(t *testing.T) {
 // An account's first invoice has all its usage, however long ago.
 func TestUsagePeriodsOnAFirstInvoice(t *testing.T) {
 	var got []string
-	for _, p := range UsagePeriods(d("2026-12-10"), d("2026-08-20"), nil) {
+	for _, p := range UsagePeriods(d("2026-12-10"), d("2026-08-20"), nil, nil) {
 		got = append(got, p.String())
 	}
 	want := "2026-08-20/2026-09-10 2026-09-10/2026-10-10 2026-10-10/2026-11-10 2026-11-10/2026-12-10"
 	if strings.Join(got, " ") != want {
 		t.Errorf("periods = %v, want %s", got, want)
+	}
+}
+
+// Usage on a voided invoice is priced again long after its period closed to
+// late usage, without the ones in between.
+func TestUsagePeriodsReopened(t *testing.T) {
+	invoiced := []time.Time{d("2026-12-01"), d("2027-01-01"), d("2027-02-01"), d("2027-03-01"), d("2027-04-01")}
+	show := func(reopened ...Period) string {
+		var out []string
+		for _, p := range UsagePeriods(d("2027-05-01"), d("2026-10-01"), invoiced, reopened) {
+			out = append(out, p.String())
+		}
+		return strings.Join(out, " ")
+	}
+	usual := "2027-03-01/2027-04-01 2027-04-01/2027-05-01"
+	for _, tt := range []struct {
+		name     string
+		reopened []Period
+		want     string
+	}{
+		{"none", nil, usual},
+		{"January", []Period{{d("2027-01-01"), d("2027-02-01")}}, "2027-01-01/2027-02-01 " + usual},
+		{"part of January, on one Offer", []Period{{d("2027-01-10"), d("2027-01-20")}}, "2027-01-01/2027-02-01 " + usual},
+		{"one still open", []Period{{d("2027-03-01"), d("2027-04-01")}}, usual},
+	} {
+		if got := show(tt.reopened...); got != tt.want {
+			t.Errorf("%s: %s, want %s", tt.name, got, tt.want)
+		}
 	}
 }
