@@ -120,10 +120,7 @@ func CompleteStaffLine(line *billingv1alpha1.InvoiceLine, pricing *billingv1alph
 			line.Unit = pricing.Spec.PricingUnit
 		}
 		if line.TaxCode == "" && pricing.Spec.Tax != nil {
-			line.TaxCode = pricing.Spec.Tax.Code
-			if !pricing.Spec.Tax.IsTaxable() {
-				line.TaxCode = billingv1alpha1.NontaxableTaxCode
-			}
+			line.TaxCode = pricingTaxCode(pricing.Spec.Tax)
 		}
 	}
 	if line.Period == nil {
@@ -242,22 +239,26 @@ func validateStaffLine(ctx context.Context, c client.Reader, line *billingv1alph
 		errs = append(errs, field.Forbidden(fldPath.Child("rate"), "only usage lines have a rate"))
 	}
 	errs = append(errs, validateStaffLineLocation(line.Location, pricing, fldPath.Child("location"))...)
-	if pricing != nil && pricing.Spec.Tax.AtFacility() && line.TaxCode != facilityTaxCode(pricing.Spec.Tax) {
+	if pricing != nil && pricing.Spec.Tax.AtFacility() && line.TaxCode != pricingTaxCode(pricing.Spec.Tax) {
 		// The invoicing provider taxes it at the facility through the
 		// catalog item, which brings its own code.
 		errs = append(errs, field.Invalid(fldPath.Child("taxCode"), line.TaxCode, fmt.Sprintf(
 			"%s is taxed where its facility is, with its own tax code; use a custom item for another", pricing.Name)))
 	}
 	if line.TaxCode == billingv1alpha1.NontaxableTaxCode && strings.TrimSpace(line.Note) == "" &&
-		(pricing == nil || pricing.Spec.Tax.IsTaxable()) {
+		(pricing == nil || pricingTaxCode(pricing.Spec.Tax) != billingv1alpha1.NontaxableTaxCode) {
 		errs = append(errs, field.Required(fldPath.Child("note"), "a line that isn't taxed needs a note saying why"))
 	}
 	return append(errs, validateStaffLinePeriod(line.Period, now, fldPath.Child("period"))...)
 }
 
-// facilityTaxCode is the tax code on a line for a catalog item.
-func facilityTaxCode(tax *billingv1alpha1.PricingTax) string {
-	if !tax.IsTaxable() {
+// pricingTaxCode is the tax code a catalog item's lines have, or empty for
+// the billing profile's default.
+func pricingTaxCode(tax *billingv1alpha1.PricingTax) string {
+	switch {
+	case tax == nil:
+		return ""
+	case !tax.IsTaxable():
 		return billingv1alpha1.NontaxableTaxCode
 	}
 	return tax.Code

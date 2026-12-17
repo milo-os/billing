@@ -191,7 +191,13 @@ func TestValidateStaffLines(t *testing.T) {
 			l.ServicePricing, l.TaxCode, l.Location = install.Name, "txcd_20020009", location
 		})
 	}
-	reader := staffLineReader(t, usage, theirs, untaxed, install)
+	taxed := staffLinePricing("remote-hands-v1", billingv1alpha1.ServicePricingSpec{
+		ChargeType: billingv1alpha1.ChargeTypeOneTime, Tax: &billingv1alpha1.PricingTax{Code: "txcd_20030000"},
+	})
+	crossConnect := staffLinePricing("cross-connect-v1", billingv1alpha1.ServicePricingSpec{
+		ChargeType: billingv1alpha1.ChargeTypeRecurring, Tax: &billingv1alpha1.PricingTax{Code: billingv1alpha1.NontaxableTaxCode},
+	})
+	reader := staffLineReader(t, usage, theirs, untaxed, install, taxed, crossConnect)
 	tests := []struct {
 		name    string
 		line    billingv1alpha1.InvoiceLine
@@ -210,6 +216,14 @@ func TestValidateStaffLines(t *testing.T) {
 		{name: "an item that's never taxed", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) {
 			l.TaxCode, l.ServicePricing = billingv1alpha1.NontaxableTaxCode, untaxed.Name
 		})},
+		{name: "an item whose own tax code is nontaxable", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) {
+			l.TaxCode, l.ServicePricing = billingv1alpha1.NontaxableTaxCode, crossConnect.Name
+		})},
+		{name: "a taxed item, untaxed without saying why", line: func() billingv1alpha1.InvoiceLine {
+			l := remoteHands()
+			l.TaxCode, l.ServicePricing = billingv1alpha1.NontaxableTaxCode, taxed.Name
+			return l
+		}(), wantErr: "needs a note saying why"},
 		{name: "an item sold at certain places, at one", line: at("chi-1")},
 		{name: "an item sold at certain places, nowhere", line: at(""), wantErr: "rack-setup-v1 is sold at chi-1, us-central-1; say which"},
 		{name: "an item sold at certain places, at another", line: at("us-east-1"), wantErr: "isn't sold there"},
