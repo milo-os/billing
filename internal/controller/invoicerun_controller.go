@@ -213,6 +213,12 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if run.voided, err = r.voidedDrafts(ctx, be.Namespace); err != nil {
 		return ctrl.Result{}, err
 	}
+	if err := r.setServices(ctx, run, drafts); err != nil {
+		if apierrors.IsConflict(err) {
+			return ctrl.Result{RequeueAfter: time.Second}, nil
+		}
+		return ctrl.Result{}, err
+	}
 	behind, err := r.rebuildHeld(ctx, run, drafts)
 	if err != nil {
 		if apierrors.IsConflict(err) {
@@ -481,6 +487,41 @@ func (r *InvoiceRunReconciler) setInvoiceSchedule(ctx context.Context, be *billi
 	be.Status.InvoiceSchedule = schedule
 	if err := r.client.Status().Update(ctx, be); err != nil {
 		return fmt.Errorf("updating the account's invoice schedule: %w", err)
+	}
+	return nil
+}
+
+// setServices records where billing has got to with each of the account's
+// recurring services.
+func (r *InvoiceRunReconciler) setServices(ctx context.Context, run *accountRun, drafts []billingv1alpha1.InvoiceDraft) error {
+	var services []billingv1alpha1.ServiceBillingStatus
+	for _, s := range invoicerun.ServiceStatuses(invoicerun.Input{
+		InvoiceDay:  int(run.be.Spec.InvoiceDay),
+		EarlierDays: earlierDays(run.be),
+		Services:    run.services,
+		Billed:      run.billed(drafts, time.Time{}),
+	}, run.now) {
+		starts := metav1.NewTime(s.StartsAt)
+		status := billingv1alpha1.ServiceBillingStatus{Key: s.Key, StartsAt: &starts}
+		if !s.EndsAt.IsZero() {
+			ends := metav1.NewTime(s.EndsAt)
+			status.EndsAt = &ends
+		}
+		if p := s.LastBilled; p != nil {
+			status.LastBilledPeriod = &billingv1alpha1.BilledPeriod{Start: metav1.NewTime(p.Start), End: metav1.NewTime(p.End)}
+		}
+		if !s.NextRenewal.IsZero() {
+			renews := metav1.NewTime(s.NextRenewal)
+			status.NextRenewalAt = &renews
+		}
+		services = append(services, status)
+	}
+	if apiequality.Semantic.DeepEqual(run.be.Status.Services, services) {
+		return nil
+	}
+	run.be.Status.Services = services
+	if err := r.client.Status().Update(ctx, run.be); err != nil {
+		return fmt.Errorf("updating the account's services: %w", err)
 	}
 	return nil
 }

@@ -17,11 +17,16 @@ import (
 type ServiceBillingStatusApplyConfiguration struct {
 	// Key is the service's Offer line key.
 	Key *string `json:"key,omitempty"`
+	// StartsAt is when the customer got the service, at midnight UTC.
+	StartsAt *v1.Time `json:"startsAt,omitempty"`
+	// EndsAt is when the last period the service is billed for ends, once
+	// it has an end: it's billed to the end of the period it ends in.
+	EndsAt *v1.Time `json:"endsAt,omitempty"`
 	// LastBilledPeriod is the last period billed for the service on an
 	// invoice that isn't voided. Unset until its first invoice.
 	LastBilledPeriod *BilledPeriodApplyConfiguration `json:"lastBilledPeriod,omitempty"`
-	// NextRenewalAt is when the service's next period starts. Unset once
-	// it has ended.
+	// NextRenewalAt is when the service's next period starts, or its first
+	// for one that hasn't started. Unset when it has no more periods.
 	NextRenewalAt *v1.Time `json:"nextRenewalAt,omitempty"`
 }
 
@@ -36,6 +41,22 @@ func ServiceBillingStatus() *ServiceBillingStatusApplyConfiguration {
 // If called multiple times, the Key field is set to the value of the last call.
 func (b *ServiceBillingStatusApplyConfiguration) WithKey(value string) *ServiceBillingStatusApplyConfiguration {
 	b.Key = &value
+	return b
+}
+
+// WithStartsAt sets the StartsAt field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the StartsAt field is set to the value of the last call.
+func (b *ServiceBillingStatusApplyConfiguration) WithStartsAt(value v1.Time) *ServiceBillingStatusApplyConfiguration {
+	b.StartsAt = &value
+	return b
+}
+
+// WithEndsAt sets the EndsAt field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the EndsAt field is set to the value of the last call.
+func (b *ServiceBillingStatusApplyConfiguration) WithEndsAt(value v1.Time) *ServiceBillingStatusApplyConfiguration {
+	b.EndsAt = &value
 	return b
 }
 
