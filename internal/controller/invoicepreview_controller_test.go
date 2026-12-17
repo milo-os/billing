@@ -186,7 +186,7 @@ func TestInvoicePreviewProblems(t *testing.T) {
 	fails := func(name string, spec billingv1alpha1.InvoiceRequestSpec, want string) {
 		t.Helper()
 		ir := previewed(t, cl, name, "2027-01-20T10:00:00Z", spec)
-		if ir.Status.Phase != billingv1alpha1.InvoiceRequestPhaseFailed || !strings.Contains(completed(ir).Message, want) || ir.Status.CompletedAt == nil {
+		if ir.Status.Phase != billingv1alpha1.InvoiceRequestPhaseFailed || completed(ir).Status != metav1.ConditionTrue || !strings.Contains(completed(ir).Message, want) || ir.Status.CompletedAt == nil {
 			t.Errorf("%s: %s, %q, want Failed saying %q", name, ir.Status.Phase, completed(ir).Message, want)
 		}
 	}

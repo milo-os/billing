@@ -196,11 +196,7 @@ func (r *InvoicePreviewReconciler) fail(ctx context.Context, ir *billingv1alpha1
 func (r *InvoicePreviewReconciler) finish(ctx context.Context, ir *billingv1alpha1.InvoiceRequest, phase billingv1alpha1.InvoiceRequestPhase, reason, msg string) error {
 	at := metav1.NewTime(nowFrom(r.Run.now))
 	ir.Status.CompletedAt = &at
-	status := metav1.ConditionTrue
-	if phase == billingv1alpha1.InvoiceRequestPhaseFailed {
-		status = metav1.ConditionFalse
-	}
-	return r.setStatus(ctx, ir, phase, status, reason, msg)
+	return r.setStatus(ctx, ir, phase, metav1.ConditionTrue, reason, msg)
 }
 
 func (r *InvoicePreviewReconciler) setStatus(ctx context.Context, ir *billingv1alpha1.InvoiceRequest, phase billingv1alpha1.InvoiceRequestPhase,
