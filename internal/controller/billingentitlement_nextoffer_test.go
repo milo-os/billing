@@ -4,6 +4,7 @@ package controller
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -80,15 +81,40 @@ func TestNextOfferMovesTheAccount(t *testing.T) {
 		t.Errorf("offers = %+v, want the next one from the 15th, not when it was moved", offers)
 	}
 
-	// Staff change it themselves later: that one is from when they do.
-	be = getEntitlement(t, cl)
-	be.Spec.OfferRef.Name = "acme-v1"
-	if err := cl.Update(context.Background(), be); err != nil {
-		t.Fatal(err)
+	// Staff change it themselves later, and then back to the one it had
+	// moved onto: each is from when they do, and the one in between keeps
+	// its days.
+	for _, change := range []struct{ offer, now string }{
+		{"acme-v1", "2027-02-03T10:00:00Z"},
+		{"support-only", "2027-02-20T10:00:00Z"},
+	} {
+		be = getEntitlement(t, cl)
+		be.Spec.OfferRef.Name = change.offer
+		if err := cl.Update(context.Background(), be); err != nil {
+			t.Fatal(err)
+		}
+		reconcileEntitlement(t, cl, change.now)
 	}
-	reconcileEntitlement(t, cl, "2027-02-03T10:00:00Z")
-	if offers = getEntitlement(t, cl).Status.Offers; len(offers) != 3 || !offers[2].From.Time.Equal(runDay("2027-02-03T10:00:00Z")) {
-		t.Errorf("offers = %+v, want the last from when it was changed", offers)
+	var got []string
+	for _, o := range getEntitlement(t, cl).Status.Offers {
+		got = append(got, o.Name+"@"+o.From.UTC().Format(time.RFC3339))
+	}
+	want := []string{"acme-v1@2026-12-15T00:00:00Z", "support-only@2027-01-15T00:00:00Z",
+		"acme-v1@2027-02-03T10:00:00Z", "support-only@2027-02-20T10:00:00Z"}
+	if !slices.Equal(got, want) {
+		t.Errorf("offers = %v, want %v", got, want)
+	}
+}
+
+// One from the same day as the Offer it replaces takes its place: that one
+// never applied.
+func TestNextOfferFromTheSameDay(t *testing.T) {
+	cl := accountWithNextOffer(t, "2026-12-15")
+	reconcileEntitlement(t, cl, "2026-12-20T10:00:00Z")
+	reconcileEntitlement(t, cl, "2026-12-20T10:00:01Z")
+	offers := getEntitlement(t, cl).Status.Offers
+	if len(offers) != 1 || offers[0].Name != "support-only" || !offers[0].From.Time.Equal(runDay("2026-12-15")) {
+		t.Errorf("offers = %+v, want only the next one, from the 15th", offers)
 	}
 }
 

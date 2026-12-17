@@ -264,7 +264,9 @@ func (r *BillingEntitlementReconciler) reconcileNextOffer(
 }
 
 // offerAppliesFrom is when the entitlement's Offer applies from, when
-// billing moved the account onto it as its nextOffer.
+// billing moved the account onto it as its nextOffer. Once the account has
+// been on another Offer since and come back to it, it's out of date: it's
+// before that one in status.offers.
 func offerAppliesFrom(be *billingv1alpha1.BillingEntitlement) (time.Time, bool) {
 	at, name, ok := strings.Cut(be.Annotations[billingv1alpha1.BillingEntitlementOfferAppliesFromAnnotation], "/")
 	if !ok || name != be.Spec.OfferRef.Name {
@@ -317,6 +319,12 @@ func recordOffer(status *billingv1alpha1.BillingEntitlementStatus, be *billingv1
 	contract := be.Spec.Contract
 	from := now
 	applies, moved := offerAppliesFrom(be)
+	if moved && n > 0 && applies.Before(status.Offers[n-1].From.Time) {
+		// From an earlier time on this Offer: it's been on another since, and
+		// staff have moved it back. nextOffer can't be from before the Offer
+		// the account was on.
+		moved = false
+	}
 	switch {
 	case moved:
 		from = applies
