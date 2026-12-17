@@ -772,6 +772,11 @@ func (r *InvoiceRunReconciler) offerHistory(ctx context.Context, be *billingv1al
 	if err != nil {
 		return nil, nil, err
 	}
+	if next == nil {
+		if next, err = r.nextOffer(ctx, be, now); err != nil {
+			return nil, nil, err
+		}
+	}
 	if next != nil {
 		out = append(out, *next)
 		for _, sp := range next.Offer.Spec.ServicePricings {
@@ -781,6 +786,46 @@ func (r *InvoiceRunReconciler) offerHistory(ctx context.Context, be *billingv1al
 		}
 	}
 	return out, pricings, nil
+}
+
+// nextOffer is the Offer the account is due to move onto, or has just moved
+// onto, from its date, while status.offers doesn't have it yet. A service it
+// drops is known to end then, so an invoice before the date doesn't charge
+// in advance for after it, and one due that moment doesn't depend on the
+// entitlement controller having moved the account first.
+//
+// It's nil when there's none, and for one the account can't move onto, or is
+// late to: the account stays on the Offer it has until it has moved.
+func (r *InvoiceRunReconciler) nextOffer(ctx context.Context, be *billingv1alpha1.BillingEntitlement, now time.Time) (*invoicerun.OfferAt, error) {
+	var name string
+	var from time.Time
+	if next := be.Spec.NextOffer; next != nil {
+		if !now.Before(next.From.Add(contractStopGrace)) {
+			return nil, nil
+		}
+		name, from = next.Name, next.From.UTC()
+	} else if at, moved := offerAppliesFrom(be); moved {
+		name, from = be.Spec.OfferRef.Name, at.UTC()
+	}
+	if last := be.Status.Offers[len(be.Status.Offers)-1]; name == "" || last.Name == name || !last.From.Time.Before(from) {
+		return nil, nil
+	}
+	var offer billingv1alpha1.Offer
+	if err := r.client.Get(ctx, types.NamespacedName{Name: name}, &offer); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reading offer %s, which the account moves onto next: %w", name, err)
+	}
+	if !validation.OfferIsAssignable(&offer) {
+		return nil, nil
+	}
+	// One that applies from a day gone by was made now.
+	madeAt := from
+	if today := now.UTC().Truncate(24 * time.Hour); today.After(madeAt) {
+		madeAt = today
+	}
+	return &invoicerun.OfferAt{Offer: &offer, From: from, MadeAt: madeAt}, nil
 }
 
 // offerAfterStop is the Offer the account's contract stops onto, from the

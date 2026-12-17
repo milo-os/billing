@@ -5,6 +5,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -79,6 +80,17 @@ func (r *BillingEntitlementReconciler) Reconcile(ctx context.Context, req reconc
 			return ctrl.Result{}, nil
 		}
 		stopRequeue = result
+
+		moved, nextRequeue, err := r.reconcileNextOffer(ctx, &be, newStatus)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if moved {
+			return ctrl.Result{}, nil
+		}
+		if after := nextRequeue.RequeueAfter; after > 0 && (stopRequeue.RequeueAfter == 0 || after < stopRequeue.RequeueAfter) {
+			stopRequeue = nextRequeue
+		}
 	}
 
 	baReady := accountErr == nil && account.DeletionTimestamp.IsZero()
@@ -199,6 +211,69 @@ func (r *BillingEntitlementReconciler) reconcileContractStop(
 	return true, ctrl.Result{}, nil
 }
 
+// reconcileNextOffer moves the account onto its nextOffer once it's due: it
+// sets offerRef to it, records when it applies from, and clears nextOffer,
+// in one write. Before then, it returns a result that requeues for it. It
+// reports whether it changed the entitlement.
+func (r *BillingEntitlementReconciler) reconcileNextOffer(
+	ctx context.Context,
+	be *billingv1alpha1.BillingEntitlement,
+	status *billingv1alpha1.BillingEntitlementStatus,
+) (bool, ctrl.Result, error) {
+	next := be.Spec.NextOffer
+	now := nowFrom(r.now)
+	if next == nil || !be.DeletionTimestamp.IsZero() {
+		apimeta.RemoveStatusCondition(&status.Conditions, billingv1alpha1.BillingEntitlementConditionNextOffer)
+		return false, ctrl.Result{}, nil
+	}
+	if now.Before(next.From.Time) {
+		apimeta.RemoveStatusCondition(&status.Conditions, billingv1alpha1.BillingEntitlementConditionNextOffer)
+		return false, requeueAt(next.From.Time, now), nil
+	}
+
+	moved := be.DeepCopy()
+	if moved.Annotations == nil {
+		moved.Annotations = map[string]string{}
+	}
+	moved.Annotations[billingv1alpha1.BillingEntitlementOfferAppliesFromAnnotation] =
+		next.From.UTC().Format(time.RFC3339) + "/" + next.Name
+	moved.Spec.OfferRef = billingv1alpha1.OfferReference{Name: next.Name}
+	moved.Spec.NextOffer = nil
+	if err := r.client.Patch(ctx, moved, client.MergeFromWithOptions(be, client.MergeFromWithOptimisticLock{})); err != nil {
+		if !apierrors.IsInvalid(err) && !apierrors.IsForbidden(err) {
+			return false, ctrl.Result{}, fmt.Errorf("moving the account onto offer %q: %w", next.Name, err)
+		}
+		// The webhook refused it, typically because the Offer was retired
+		// since. Trying again soon won't help: say so for staff, who pick
+		// another, and look again in an hour. The account stays on the
+		// Offer it has.
+		log.FromContext(ctx).Error(err, "next offer refused", "offer", next.Name)
+		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
+			Type:               billingv1alpha1.BillingEntitlementConditionNextOffer,
+			Status:             metav1.ConditionFalse,
+			ObservedGeneration: be.Generation,
+			Reason:             "Refused",
+			Message: fmt.Sprintf("The account was due to move onto Offer %q on %s, and can't: %s",
+				next.Name, formatEventDate(next.From.Time), err.Error()),
+		})
+		return false, ctrl.Result{RequeueAfter: contractStopRecheck}, nil
+	}
+	log.FromContext(ctx).Info("moved the account onto its next offer",
+		"billingAccount", be.Spec.BillingAccountRef.Name, "offer", next.Name, "from", next.From.UTC())
+	return true, ctrl.Result{}, nil
+}
+
+// offerAppliesFrom is when the entitlement's Offer applies from, when
+// billing moved the account onto it as its nextOffer.
+func offerAppliesFrom(be *billingv1alpha1.BillingEntitlement) (time.Time, bool) {
+	at, name, ok := strings.Cut(be.Annotations[billingv1alpha1.BillingEntitlementOfferAppliesFromAnnotation], "/")
+	if !ok || name != be.Spec.OfferRef.Name {
+		return time.Time{}, false
+	}
+	from, err := time.Parse(time.RFC3339, at)
+	return from, err == nil
+}
+
 func setBEConditions(status *billingv1alpha1.BillingEntitlementStatus, generation int64, ready bool, reason, msg string) {
 	readyStatus := metav1.ConditionFalse
 	if ready {
@@ -222,6 +297,8 @@ func setBEConditions(status *billingv1alpha1.BillingEntitlementStatus, generatio
 
 // recordOffer adds the entitlement's Offer to status.offers when it isn't
 // the last one there, from when it started applying:
+//   - one the account was moved onto as its nextOffer, from the date that
+//     gave;
 //   - the first, from the contract's start, or when the entitlement was
 //     made;
 //   - one that came with a contract, from the contract's start, before or
@@ -239,7 +316,10 @@ func recordOffer(status *billingv1alpha1.BillingEntitlementStatus, be *billingv1
 	}
 	contract := be.Spec.Contract
 	from := now
+	applies, moved := offerAppliesFrom(be)
 	switch {
+	case moved:
+		from = applies
 	case n == 0 && contract != nil:
 		from = contract.StartsAt.Time
 	case n == 0:

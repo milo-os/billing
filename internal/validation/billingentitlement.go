@@ -41,6 +41,7 @@ func ValidateBillingEntitlementCreate(
 	allErrs = append(allErrs, validateBackdatedContractFees(ctx, c, be, now)...)
 	allErrs = append(allErrs, validateContractTerm(ctx, c, nil, be, now)...)
 	allErrs = append(allErrs, validateInvoiceDay(0, be.Spec.InvoiceDay)...)
+	allErrs = append(allErrs, validateNextOffer(ctx, c, nil, be, now)...)
 
 	return allErrs
 }
@@ -64,6 +65,7 @@ func ValidateBillingEntitlementUpdate(
 	allErrs = append(allErrs, validateSingleBillingEntitlementPerAccount(ctx, c, newBE)...)
 	allErrs = append(allErrs, validateInvoiceDay(oldBE.Spec.InvoiceDay, newBE.Spec.InvoiceDay)...)
 	allErrs = append(allErrs, validateSwitching(oldBE, newBE, now)...)
+	allErrs = append(allErrs, validateNextOffer(ctx, c, oldBE, newBE, now)...)
 
 	oldContract, newContract := oldBE.Spec.Contract, newBE.Spec.Contract
 	switch {
@@ -107,6 +109,9 @@ func validateSwitching(oldBE, newBE *billingv1alpha1.BillingEntitlement, now tim
 	var errs field.ErrorList
 	if oldBE.Spec.OfferRef.Name != newBE.Spec.OfferRef.Name {
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "offerRef"), msg))
+	}
+	if next := newBE.Spec.NextOffer; next != nil && next.From.Time.Before(switchDate) && !apiequality.Semantic.DeepEqual(oldBE.Spec.NextOffer, next) {
+		errs = append(errs, field.Forbidden(field.NewPath("spec", "nextOffer", "from"), msg))
 	}
 	if !apiequality.Semantic.DeepEqual(oldBE.Spec.Contract, newBE.Spec.Contract) {
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "contract"), msg))
@@ -286,23 +291,89 @@ func validateBackdatedContractFees(
 	return allErrs
 }
 
+// validateNextOffer checks an account can move onto its nextOffer when it's
+// due. It's left alone once set and not changed, so one that's since been
+// retired doesn't block every other change. oldBE is nil on create.
+func validateNextOffer(ctx context.Context, c client.Client, oldBE, be *billingv1alpha1.BillingEntitlement, now time.Time) field.ErrorList {
+	next := be.Spec.NextOffer
+	if next == nil || (oldBE != nil && apiequality.Semantic.DeepEqual(oldBE.Spec.NextOffer, next)) {
+		return nil
+	}
+	fldPath := field.NewPath("spec", "nextOffer")
+	allErrs := validateAssignableOffer(ctx, c, next.Name, fldPath.Child("name"))
+	if next.Name == be.Spec.OfferRef.Name {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("name"), next.Name, "the account is on this offer already"))
+	}
+
+	fromPath := fldPath.Child("from")
+	from := next.From.UTC()
+	value := next.From.Format(time.RFC3339)
+	today := now.UTC().Truncate(24 * time.Hour)
+	switch {
+	case !from.Equal(from.Truncate(24 * time.Hour)):
+		allErrs = append(allErrs, field.Invalid(fromPath, value, "must be midnight UTC"))
+	case from.After(now.Add(MaxContractLeadTime)):
+		allErrs = append(allErrs, field.Invalid(fromPath, value, "must be no more than a year ahead"))
+	case from.Before(today):
+		earliest, ok := earliestNextOffer(oldBE, now)
+		if !ok {
+			allErrs = append(allErrs, field.Invalid(fromPath, value, "must be today or later, until billing invoices the account"))
+		} else if from.Before(earliest) {
+			allErrs = append(allErrs, field.Invalid(fromPath, value, fmt.Sprintf(
+				"must be %s or later: the account was invoiced for its usage before then, or was on another offer", formatDate(earliest))))
+		}
+	}
+	return allErrs
+}
+
+// earliestNextOffer is the earliest day before today an account's next Offer
+// can apply from: the start of the billing period that hasn't been invoiced,
+// or the day its Offer now started applying, if that's later. An account
+// billing doesn't invoice yet can't have one.
+func earliestNextOffer(be *billingv1alpha1.BillingEntitlement, now time.Time) (time.Time, bool) {
+	if be == nil || be.Status.InvoiceSchedule == nil || len(be.Status.Offers) == 0 {
+		return time.Time{}, false
+	}
+	earliest := be.Status.InvoiceSchedule.PeriodStart.UTC()
+	if v, err := time.Parse(time.DateOnly, be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]); err == nil {
+		if _, own := be.Annotations[billingv1alpha1.BillingEntitlementInvoicedSinceAnnotation]; !own && now.Before(v) {
+			return time.Time{}, false
+		}
+	}
+	for _, o := range be.Status.Offers {
+		// The day after a change made part way through one.
+		day := o.From.UTC().Truncate(24 * time.Hour)
+		if day.Before(o.From.Time) {
+			day = day.AddDate(0, 0, 1)
+		}
+		if day.After(earliest) {
+			earliest = day
+		}
+	}
+	return earliest, true
+}
+
 func validateBillingEntitlementOfferRef(
 	ctx context.Context,
 	c client.Client,
 	be *billingv1alpha1.BillingEntitlement,
 ) field.ErrorList {
-	var allErrs field.ErrorList
-	fldPath := field.NewPath("spec", "offerRef", "name")
+	return validateAssignableOffer(ctx, c, be.Spec.OfferRef.Name, field.NewPath("spec", "offerRef", "name"))
+}
 
-	if be.Spec.OfferRef.Name == "" {
-		allErrs = append(allErrs, field.Required(fldPath, "offerRef.name is required"))
+// validateAssignableOffer checks an account can be billed on an Offer: it's
+// published, with its rates.
+func validateAssignableOffer(ctx context.Context, c client.Client, name string, fldPath *field.Path) field.ErrorList {
+	var allErrs field.ErrorList
+	if name == "" {
+		allErrs = append(allErrs, field.Required(fldPath, "the offer's name is required"))
 		return allErrs
 	}
 
 	var offer billingv1alpha1.Offer
-	if err := c.Get(ctx, types.NamespacedName{Name: be.Spec.OfferRef.Name}, &offer); err != nil {
+	if err := c.Get(ctx, types.NamespacedName{Name: name}, &offer); err != nil {
 		if apierrors.IsNotFound(err) {
-			allErrs = append(allErrs, field.NotFound(fldPath, be.Spec.OfferRef.Name))
+			allErrs = append(allErrs, field.NotFound(fldPath, name))
 		} else {
 			allErrs = append(allErrs, field.InternalError(fldPath, fmt.Errorf("reading offer: %w", err)))
 		}
@@ -312,7 +383,7 @@ func validateBillingEntitlementOfferRef(
 	if offer.Spec.LaunchStage != billingv1alpha1.OfferLaunchStageGA {
 		allErrs = append(allErrs, field.Invalid(
 			fldPath,
-			be.Spec.OfferRef.Name,
+			name,
 			fmt.Sprintf("offer %q has launchStage %q; only GA Offers may be assigned", offer.Name, offer.Spec.LaunchStage),
 		))
 		return allErrs
@@ -321,7 +392,7 @@ func validateBillingEntitlementOfferRef(
 	if len(offer.Spec.ServicePricings) == 0 {
 		allErrs = append(allErrs, field.Invalid(
 			fldPath,
-			be.Spec.OfferRef.Name,
+			name,
 			fmt.Sprintf("offer %q is GA but has no servicePricings snapshot yet; wait for the Offer controller to publish rates", offer.Name),
 		))
 	}

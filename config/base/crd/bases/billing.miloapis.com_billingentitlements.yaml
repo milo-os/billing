@@ -257,8 +257,37 @@ spec:
                 maximum: 28
                 minimum: 1
                 type: integer
+              nextOffer:
+                description: |-
+                  NextOffer moves the account onto another Offer from a date. Billing
+                  sets offerRef to it then, and clears this. Until it has, it can be
+                  changed or removed, and the upcoming invoice already shows what it
+                  will bill.
+                properties:
+                  from:
+                    description: |-
+                      From is when the Offer applies from, at midnight UTC: usage from then
+                      is priced on it, and its services start then unless they give their
+                      own dates. It can be up to a year ahead. For an account billing
+                      invoices it can also be in the past, back to the start of the current
+                      billing period or when the account's Offer started applying,
+                      whichever is later: usage before that has been invoiced.
+                    format: date-time
+                    type: string
+                  name:
+                    description: Name of the Offer. It has to be published (GA).
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - from
+                - name
+                type: object
               offerRef:
-                description: OfferRef references a cluster-scoped published (GA) Offer.
+                description: |-
+                  OfferRef references a cluster-scoped published (GA) Offer: the one
+                  the account is billed on now. Changing it moves the account onto
+                  another straight away.
                 properties:
                   name:
                     description: Name of the Offer.
