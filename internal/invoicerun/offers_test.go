@@ -85,10 +85,10 @@ func TestServiceDatesFromTheLine(t *testing.T) {
 	}
 	rack, power := got[0], got[1]
 	// Activated on the 30th, it bills from the 1st, for twelve months.
-	if !rack.BillingStartsAt.Equal(d("2027-02-01")) || rack.EndsAt == nil || !rack.EndsAt.Equal(d("2028-02-01")) || !rack.InArrears {
+	if !rack.BillingStartsAt.Equal(d("2027-02-01")) || rack.EndsAt == nil || !rack.EndsAt.Equal(d("2028-02-01")) || !rack.Terms[0].InArrears {
 		t.Errorf("rack = %+v, want billing from 1 February to 1 February 2028, in arrears", rack)
 	}
-	if power.IntervalMonths != 3 || !power.AlignToInvoiceDate || !power.StartsAt.Equal(d("2027-01-01")) {
+	if power.Terms[0].IntervalMonths != 3 || !power.AlignToInvoiceDate || !power.StartsAt.Equal(d("2027-01-01")) {
 		t.Errorf("power = %+v, want quarterly, aligned, from the Offer's start", power)
 	}
 }
