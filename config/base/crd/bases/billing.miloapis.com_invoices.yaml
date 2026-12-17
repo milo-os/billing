@@ -190,6 +190,15 @@ spec:
                         works out discount from it, which must come to whole cents.
                       pattern: ^(100(\.0{1,2})?|[1-9]?[0-9](\.[0-9]{1,2})?)$
                       type: string
+                    location:
+                      description: |-
+                        Location is the Milo Location the line's service is supplied at, when
+                        it's at one. The description says where that is. A line whose
+                        servicePricing is taxed at the facility is taxed there. On a Staff
+                        line it's one of those the servicePricing is sold at, and required
+                        when it lists any.
+                      maxLength: 63
+                      type: string
                     note:
                       description: |-
                         Note is for staff only, such as why a Staff line was added. It

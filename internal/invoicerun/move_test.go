@@ -43,7 +43,7 @@ func TestUsagePeriodsAfterAMove(t *testing.T) {
 			dates = append([]time.Time{d("2027-02-15")}, invoiced...)
 		}
 		var got []string
-		for _, p := range UsagePeriods(d(date), d("2026-01-01"), dates) {
+		for _, p := range UsagePeriods(d(date), d("2026-01-01"), dates, nil) {
 			got = append(got, p.String())
 		}
 		if strings.Join(got, " ") != want {
@@ -57,13 +57,15 @@ func TestUsagePeriodsAfterAMove(t *testing.T) {
 // advance.
 func TestMovingTheDayBillsEachPeriodOnce(t *testing.T) {
 	made := d("2026-12-20")
-	terms := []Terms{{From: made, Quantity: 1, UnitAmount: big.NewRat(100, 1)}}
+	terms := func(months int, inArrears bool) []Terms {
+		return []Terms{{From: made, Quantity: 1, UnitAmount: big.NewRat(100, 1), IntervalMonths: months, InArrears: inArrears}}
+	}
 	services := []Service{
-		{Key: "first", IntervalMonths: 1, StartsAt: d("2027-01-01"), BillingStartsAt: d("2027-01-01"), Terms: terms},
-		{Key: "twentieth", IntervalMonths: 1, StartsAt: d("2027-01-20"), BillingStartsAt: d("2027-01-20"), Terms: terms},
-		{Key: "quarterly", IntervalMonths: 3, StartsAt: d("2027-01-10"), BillingStartsAt: d("2027-01-10"), Terms: terms},
-		{Key: "arrears", IntervalMonths: 1, InArrears: true, StartsAt: d("2027-01-01"), BillingStartsAt: d("2027-01-01"), Terms: terms},
-		{Key: "aligned", IntervalMonths: 1, AlignToInvoiceDate: true, StartsAt: d("2027-01-12"), BillingStartsAt: d("2027-01-12"), Terms: terms},
+		{Key: "first", StartsAt: d("2027-01-01"), BillingStartsAt: d("2027-01-01"), Terms: terms(1, false)},
+		{Key: "twentieth", StartsAt: d("2027-01-20"), BillingStartsAt: d("2027-01-20"), Terms: terms(1, false)},
+		{Key: "quarterly", StartsAt: d("2027-01-10"), BillingStartsAt: d("2027-01-10"), Terms: terms(3, false)},
+		{Key: "arrears", StartsAt: d("2027-01-01"), BillingStartsAt: d("2027-01-01"), Terms: terms(1, true)},
+		{Key: "aligned", AlignToInvoiceDate: true, StartsAt: d("2027-01-12"), BillingStartsAt: d("2027-01-12"), Terms: terms(1, false)},
 	}
 	for to := 1; to <= 28; to++ {
 		for moveAfter := 1; moveAfter <= 4; moveAfter++ {
@@ -118,8 +120,8 @@ func TestMovingTheDayBillsEachPeriodOnce(t *testing.T) {
 // under: the old one from before a move, the new one after it.
 func TestAlignedServiceKeepsItsDay(t *testing.T) {
 	aligned := func(key, made string) Service {
-		return Service{Key: key, IntervalMonths: 1, AlignToInvoiceDate: true, StartsAt: d("2027-03-10"), BillingStartsAt: d("2027-03-10"),
-			Terms: []Terms{{From: d("2027-03-10"), MadeAt: d(made), Quantity: 1, UnitAmount: rat("310")}}}
+		return Service{Key: key, AlignToInvoiceDate: true, StartsAt: d("2027-03-10"), BillingStartsAt: d("2027-03-10"),
+			Terms: []Terms{{From: d("2027-03-10"), MadeAt: d(made), Quantity: 1, UnitAmount: rat("310"), IntervalMonths: 1}}}
 	}
 	lines, err := Lines(Input{
 		Date: d("2027-03-15"), InvoiceDay: 15, EarlierDays: []EarlierDay{{Day: 1, Until: d("2027-03-05")}},
@@ -146,11 +148,39 @@ func TestAlignedServiceKeepsItsDay(t *testing.T) {
 // An account's first invoice has all its usage, however long ago.
 func TestUsagePeriodsOnAFirstInvoice(t *testing.T) {
 	var got []string
-	for _, p := range UsagePeriods(d("2026-12-10"), d("2026-08-20"), nil) {
+	for _, p := range UsagePeriods(d("2026-12-10"), d("2026-08-20"), nil, nil) {
 		got = append(got, p.String())
 	}
 	want := "2026-08-20/2026-09-10 2026-09-10/2026-10-10 2026-10-10/2026-11-10 2026-11-10/2026-12-10"
 	if strings.Join(got, " ") != want {
 		t.Errorf("periods = %v, want %s", got, want)
+	}
+}
+
+// Usage on a voided invoice is priced again long after its period closed to
+// late usage, without the ones in between.
+func TestUsagePeriodsReopened(t *testing.T) {
+	invoiced := []time.Time{d("2026-12-01"), d("2027-01-01"), d("2027-02-01"), d("2027-03-01"), d("2027-04-01")}
+	show := func(reopened ...Period) string {
+		var out []string
+		for _, p := range UsagePeriods(d("2027-05-01"), d("2026-10-01"), invoiced, reopened) {
+			out = append(out, p.String())
+		}
+		return strings.Join(out, " ")
+	}
+	usual := "2027-03-01/2027-04-01 2027-04-01/2027-05-01"
+	for _, tt := range []struct {
+		name     string
+		reopened []Period
+		want     string
+	}{
+		{"none", nil, usual},
+		{"January", []Period{{d("2027-01-01"), d("2027-02-01")}}, "2027-01-01/2027-02-01 " + usual},
+		{"part of January, on one Offer", []Period{{d("2027-01-10"), d("2027-01-20")}}, "2027-01-01/2027-02-01 " + usual},
+		{"one still open", []Period{{d("2027-03-01"), d("2027-04-01")}}, usual},
+	} {
+		if got := show(tt.reopened...); got != tt.want {
+			t.Errorf("%s: %s, want %s", tt.name, got, tt.want)
+		}
 	}
 }

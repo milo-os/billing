@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -95,8 +96,9 @@ func StaffLinePricing(ctx context.Context, c client.Reader, line *billingv1alpha
 // code. The service period defaults to defaultPeriod, the account's current
 // billing period (see StaffLineDefaultPeriod). Its amount and discount are
 // always worked out here; an error says why they couldn't be. pricing and
-// defaultPeriod may be nil.
-func CompleteStaffLine(line *billingv1alpha1.InvoiceLine, pricing *billingv1alpha1.ServicePricing,
+// defaultPeriod may be nil. place is what customers call the line's location
+// (see LocationDisplayName), if it has one.
+func CompleteStaffLine(line *billingv1alpha1.InvoiceLine, pricing *billingv1alpha1.ServicePricing, place string,
 	defaultPeriod *billingv1alpha1.BilledPeriod, fldPath *field.Path) field.ErrorList {
 	// Never staff's to set: it's the catalog item's, and internal.
 	line.SKU = ""
@@ -107,6 +109,7 @@ func CompleteStaffLine(line *billingv1alpha1.InvoiceLine, pricing *billingv1alph
 			if line.Description == "" {
 				line.Description = pricing.Name
 			}
+			line.Description = AtLocation(line.Description, place)
 		}
 		if line.UnitAmount == "" {
 			if amount, ok := UnitAmountString(pricing.Spec.Amount); ok {
@@ -117,10 +120,7 @@ func CompleteStaffLine(line *billingv1alpha1.InvoiceLine, pricing *billingv1alph
 			line.Unit = pricing.Spec.PricingUnit
 		}
 		if line.TaxCode == "" && pricing.Spec.Tax != nil {
-			line.TaxCode = pricing.Spec.Tax.Code
-			if !pricing.Spec.Tax.IsTaxable() {
-				line.TaxCode = billingv1alpha1.NontaxableTaxCode
-			}
+			line.TaxCode = pricingTaxCode(pricing.Spec.Tax)
 		}
 	}
 	if line.Period == nil {
@@ -238,11 +238,51 @@ func validateStaffLine(ctx context.Context, c client.Reader, line *billingv1alph
 	if line.Rate != "" {
 		errs = append(errs, field.Forbidden(fldPath.Child("rate"), "only usage lines have a rate"))
 	}
+	errs = append(errs, validateStaffLineLocation(line.Location, pricing, fldPath.Child("location"))...)
+	if pricing != nil && pricing.Spec.Tax.AtFacility() && line.TaxCode != pricingTaxCode(pricing.Spec.Tax) {
+		// The invoicing provider taxes it at the facility through the
+		// catalog item, which brings its own code.
+		errs = append(errs, field.Invalid(fldPath.Child("taxCode"), line.TaxCode, fmt.Sprintf(
+			"%s is taxed where its facility is, with its own tax code; use a custom item for another", pricing.Name)))
+	}
 	if line.TaxCode == billingv1alpha1.NontaxableTaxCode && strings.TrimSpace(line.Note) == "" &&
-		(pricing == nil || pricing.Spec.Tax.IsTaxable()) {
+		(pricing == nil || pricingTaxCode(pricing.Spec.Tax) != billingv1alpha1.NontaxableTaxCode) {
 		errs = append(errs, field.Required(fldPath.Child("note"), "a line that isn't taxed needs a note saying why"))
 	}
 	return append(errs, validateStaffLinePeriod(line.Period, now, fldPath.Child("period"))...)
+}
+
+// pricingTaxCode is the tax code a catalog item's lines have, or empty for
+// the billing profile's default.
+func pricingTaxCode(tax *billingv1alpha1.PricingTax) string {
+	switch {
+	case tax == nil:
+		return ""
+	case !tax.IsTaxable():
+		return billingv1alpha1.NontaxableTaxCode
+	}
+	return tax.Code
+}
+
+// validateStaffLineLocation checks where a line's catalog item is supplied:
+// one of the places it's sold at, when it lists any. It can decide the
+// line's tax, so it can't be left out.
+func validateStaffLineLocation(location string, pricing *billingv1alpha1.ServicePricing, fldPath *field.Path) field.ErrorList {
+	var sold []billingv1alpha1.PricingLocation
+	if pricing != nil {
+		sold = pricing.Spec.Locations
+	}
+	switch {
+	case location == "" && len(sold) == 0:
+		return nil
+	case len(sold) == 0:
+		return field.ErrorList{field.Forbidden(fldPath, "only a catalog item sold at certain locations has one")}
+	case location == "":
+		return field.ErrorList{field.Required(fldPath, fmt.Sprintf("%s is sold at %s; say which", pricing.Name, locationNames(sold)))}
+	case !slices.ContainsFunc(sold, func(l billingv1alpha1.PricingLocation) bool { return l.Name == location }):
+		return field.ErrorList{field.Invalid(fldPath, location, fmt.Sprintf("%s isn't sold there; it's sold at %s", pricing.Name, locationNames(sold)))}
+	}
+	return nil
 }
 
 // validateStaffLinePricing checks a line's catalog item: a OneTime or

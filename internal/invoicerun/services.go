@@ -14,6 +14,8 @@ import (
 type servicePeriod struct {
 	Period
 	kind Kind
+	// terms are the ones in force when the period starts.
+	terms Terms
 	// rateDays is what the service's amount for a whole period is divided
 	// by to get its daily rate: the period's own days, or for a stub, the
 	// days of the period just before the first whole one.
@@ -22,7 +24,9 @@ type servicePeriod struct {
 
 // periods returns the service's periods that start before until, oldest
 // first: its stub, if it has one, then whole periods, up to the period
-// it ends in.
+// it ends in. A change of interval takes effect from the first period it
+// reaches, and the ones after are counted from there, so no day is in two
+// periods or in none.
 func periods(svc Service, invoiceDay int, until time.Time) []servicePeriod {
 	if svc.OneTime {
 		p := svc.OncePeriod
@@ -32,7 +36,7 @@ func periods(svc Service, invoiceDay int, until time.Time) []servicePeriod {
 		if !p.Start.Before(until) {
 			return nil
 		}
-		return []servicePeriod{{Period: p, kind: KindOnce, rateDays: p.days()}}
+		return []servicePeriod{{Period: p, kind: KindOnce, terms: termsAt(svc, p.Start), rateDays: p.days()}}
 	}
 
 	first := svc.BillingStartsAt.UTC()
@@ -43,15 +47,23 @@ func periods(svc Service, invoiceDay int, until time.Time) []servicePeriod {
 
 	var out []servicePeriod
 	if start := svc.StartsAt.UTC(); start.Before(first) && start.Before(until) && !ended(start) {
-		before := Period{first.AddDate(0, -svc.IntervalMonths, 0), first}
-		out = append(out, servicePeriod{Period: Period{start, first}, kind: KindStub, rateDays: before.days()})
+		terms := termsAt(svc, start)
+		before := Period{first.AddDate(0, -terms.IntervalMonths, 0), first}
+		out = append(out, servicePeriod{Period: Period{start, first}, kind: KindStub, terms: terms, rateDays: before.days()})
 	}
-	for i := 0; ; i++ {
-		p := Period{first.AddDate(0, i*svc.IntervalMonths, 0), first.AddDate(0, (i+1)*svc.IntervalMonths, 0)}
-		if !p.Start.Before(until) || ended(p.Start) {
+	from, months, n := first, termsAt(svc, first).IntervalMonths, 0
+	for {
+		start := from.AddDate(0, n*months, 0)
+		if !start.Before(until) || ended(start) {
 			return out
 		}
-		out = append(out, servicePeriod{Period: p, kind: KindPeriod, rateDays: p.days()})
+		terms := termsAt(svc, start)
+		if terms.IntervalMonths != months {
+			from, months, n = start, terms.IntervalMonths, 0
+		}
+		n++
+		p := Period{start, from.AddDate(0, n*months, 0)}
+		out = append(out, servicePeriod{Period: p, kind: KindPeriod, terms: terms, rateDays: p.days()})
 	}
 }
 
@@ -78,15 +90,15 @@ func InvoiceDateOnOrAfter(t time.Time, invoiceDay int) time.Time {
 	return d
 }
 
-// due reports whether a period is billed on an invoice dated date: in
+// isDue reports whether a period is billed on an invoice dated date: in
 // advance, when it starts before next, the invoice date after it; in
 // arrears, once it has ended; a one-time fee, once its date has come.
-func due(svc Service, p servicePeriod, date, next time.Time) bool {
+func isDue(svc Service, p servicePeriod, date, next time.Time) bool {
 	switch {
 	case svc.OneTime:
 		// A one-time fee goes on the first invoice on or after its date.
 		return !p.Start.After(date)
-	case svc.InArrears:
+	case p.terms.InArrears:
 		return !p.End.After(date)
 	}
 	return p.Start.Before(next)
@@ -116,29 +128,34 @@ func madeAt(svc Service) time.Time {
 	return svc.Terms[0].MadeAt
 }
 
+// check reports a service that can't be billed.
+func (svc Service) check() error {
+	if len(svc.Terms) == 0 {
+		return errors.New("has no terms")
+	}
+	for _, t := range svc.Terms {
+		if !svc.OneTime && t.IntervalMonths <= 0 {
+			return errors.New("has no interval")
+		}
+	}
+	return nil
+}
+
 // serviceLines bills what's owed for each of the service's periods due on
 // date, less what's been billed for it, and credits periods billed that it
-// ended before.
-func serviceLines(svc Service, alignDay int, date, next time.Time, billed ledger, others map[ledgerKey]bool, billedBefore time.Time) ([]Line, error) {
-	if len(svc.Terms) == 0 {
-		return nil, errors.New("has no terms")
-	}
-	if !svc.OneTime && svc.IntervalMonths <= 0 {
-		return nil, errors.New("has no interval")
-	}
-
+// doesn't have any more. own is all its periods, and others those of other
+// services with its key.
+func serviceLines(svc Service, alignDay int, date, next time.Time, billed ledger, own, others map[ledgerKey]bool, billedBefore time.Time) []Line {
 	var lines []Line
-	seen := map[ledgerKey]bool{}
 	for _, p := range periods(svc, alignDay, next) {
-		if !due(svc, p, date, next) {
+		if !isDue(svc, p, date, next) {
 			continue
 		}
 		if billedByOpenMeter(svc, p, billedBefore) {
 			continue
 		}
-		seen[keyOf(false, svc.Key, p.Period)] = true
 		already, wasBilled := billed.billed(false, svc.Key, p.Period)
-		owed := roundMoney(owedFor(svc, p))
+		owed := roundMoney(owedFor(p))
 		diff := owed.sub(already)
 		if diff.isZero() {
 			continue
@@ -150,20 +167,47 @@ func serviceLines(svc Service, alignDay int, date, next time.Time, billed ledger
 		lines = append(lines, line(svc, p.Period, kind, diff))
 	}
 
-	// A period billed that the service no longer has, because it ended
-	// before the period started, owes nothing.
+	// A period billed that the service no longer has owes nothing: it ended
+	// before the period started, or a change of interval put another in its
+	// place.
+	rescheduled, changed := rescheduledFrom(svc)
 	for _, p := range billed.periodsBilled(false, svc.Key) {
 		k := keyOf(false, svc.Key, p)
-		if seen[k] || others[k] || svc.EndsAt == nil || p.Start.Before(*svc.EndsAt) {
+		if own[k] || others[k] {
+			continue
+		}
+		var kind Kind
+		switch {
+		case svc.EndsAt != nil && !p.Start.Before(*svc.EndsAt):
+			kind = KindEnded
+		case changed && !p.Start.Before(rescheduled):
+			kind = KindChange
+		default:
 			continue
 		}
 		already, _ := billed.billed(false, svc.Key, p)
 		if already.isZero() {
 			continue
 		}
-		lines = append(lines, line(svc, p, KindEnded, zero().sub(already)))
+		lines = append(lines, line(svc, p, kind, zero().sub(already)))
 	}
-	return lines, nil
+	return lines
+}
+
+// rescheduledFrom is the day the service's first change of interval takes
+// effect from, if it's had one. No period billed before then is replaced.
+func rescheduledFrom(svc Service) (time.Time, bool) {
+	var from time.Time
+	var changed bool
+	for i := 1; i < len(svc.Terms); i++ {
+		if svc.Terms[i].IntervalMonths == svc.Terms[i-1].IntervalMonths {
+			continue
+		}
+		if t := effectiveFrom(svc.Terms[i]); !changed || t.Before(from) {
+			from, changed = t, true
+		}
+	}
+	return from, changed
 }
 
 func line(svc Service, p Period, kind Kind, m money) Line {
@@ -185,13 +229,12 @@ func line(svc Service, p Period, kind Kind, m money) Line {
 // owedFor is what a period owes: the amount at the terms in force when it
 // starts. A change of terms takes effect from a period's start, never part
 // way through one. A stub is charged at the daily rate.
-func owedFor(svc Service, p servicePeriod) money {
-	t := termsAt(svc, p.Start)
-	amount := t.amount()
+func owedFor(p servicePeriod) money {
+	amount := p.terms.amount()
 	if p.kind == KindStub {
 		amount.Mul(amount, big.NewRat(p.days(), p.rateDays))
 	}
-	return withDiscount(amount, t)
+	return withDiscount(amount, p.terms)
 }
 
 func withDiscount(amount *big.Rat, t Terms) money {

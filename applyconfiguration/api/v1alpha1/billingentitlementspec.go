@@ -6,7 +6,9 @@ package v1alpha1
 
 // BillingEntitlementSpecApplyConfiguration represents a declarative configuration of the BillingEntitlementSpec type for use
 // with apply.
+//
 // BillingEntitlementSpec defines the desired state of a BillingEntitlement.
+//
 // Exactly one active BillingEntitlement exists per billing account. It
 // binds the account to a published Offer. Distinct from the per-project
 // ServiceEntitlement in service-catalog.
@@ -14,8 +16,15 @@ type BillingEntitlementSpecApplyConfiguration struct {
 	// BillingAccountRef references the BillingAccount in the same
 	// namespace.
 	BillingAccountRef *BillingAccountRefApplyConfiguration `json:"billingAccountRef,omitempty"`
-	// OfferRef references a cluster-scoped published (GA) Offer.
+	// OfferRef references a cluster-scoped published (GA) Offer: the one
+	// the account is billed on now. Changing it moves the account onto
+	// another straight away.
 	OfferRef *OfferReferenceApplyConfiguration `json:"offerRef,omitempty"`
+	// NextOffer moves the account onto another Offer from a date. Billing
+	// sets offerRef to it then, and clears this. Until it has, it can be
+	// changed or removed, and the upcoming invoice already shows what it
+	// will bill.
+	NextOffer *NextOfferApplyConfiguration `json:"nextOffer,omitempty"`
 	// Contract holds the terms of a negotiated contract, such as a bare
 	// metal customer's. Without it, the account's charges start when the
 	// entitlement is created and bill on the 1st of each month.
@@ -57,6 +66,14 @@ func (b *BillingEntitlementSpecApplyConfiguration) WithBillingAccountRef(value *
 // If called multiple times, the OfferRef field is set to the value of the last call.
 func (b *BillingEntitlementSpecApplyConfiguration) WithOfferRef(value *OfferReferenceApplyConfiguration) *BillingEntitlementSpecApplyConfiguration {
 	b.OfferRef = value
+	return b
+}
+
+// WithNextOffer sets the NextOffer field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the NextOffer field is set to the value of the last call.
+func (b *BillingEntitlementSpecApplyConfiguration) WithNextOffer(value *NextOfferApplyConfiguration) *BillingEntitlementSpecApplyConfiguration {
+	b.NextOffer = value
 	return b
 }
 

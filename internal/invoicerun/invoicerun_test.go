@@ -35,10 +35,9 @@ func rat(s string) *big.Rat {
 func monthly(key, start string, quantity int64, amount string) Service {
 	return Service{
 		Key:             key,
-		IntervalMonths:  1,
 		StartsAt:        d(start),
 		BillingStartsAt: d(start),
-		Terms:           []Terms{{From: d(start), Quantity: quantity, UnitAmount: rat(amount)}},
+		Terms:           []Terms{{From: d(start), Quantity: quantity, UnitAmount: rat(amount), IntervalMonths: 1}},
 	}
 }
 
@@ -153,9 +152,9 @@ func TestAlignedToTheInvoiceDate(t *testing.T) {
 // an annual one once a year.
 func TestQuarterlyAndAnnual(t *testing.T) {
 	power := monthly("power", "2027-01-01", 1, "900")
-	power.IntervalMonths = 3
+	power.Terms[0].IntervalMonths = 3
 	support := monthly("support", "2027-02-01", 1, "1200")
-	support.IntervalMonths = 12
+	support.Terms[0].IntervalMonths = 12
 	a := &account{t: t, invoiceDay: 1, services: []Service{power, support}}
 	a.expect("2027-01-01", "Service Period power 1 Jan 2027..31 Mar 2027 900.00")
 	a.expect("2027-02-01", "Service Period support 1 Feb 2027..31 Jan 2028 1200.00")
@@ -166,7 +165,7 @@ func TestQuarterlyAndAnnual(t *testing.T) {
 // In arrears, a period bills once it has ended.
 func TestInArrears(t *testing.T) {
 	svc := monthly("support", "2027-01-01", 1, "500")
-	svc.InArrears = true
+	svc.Terms[0].InArrears = true
 	a := &account{t: t, invoiceDay: 1, services: []Service{svc}}
 	a.expect("2027-01-01")
 	a.expect("2027-02-01", "Service Period support 1 Jan 2027..31 Jan 2027 500.00")
@@ -225,8 +224,9 @@ func TestChangeFromTheNextRenewal(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := monthly("rack", "2027-01-01", 2, "310")
-			svc.InArrears = tt.inArrears
-			svc.Terms = append(svc.Terms, Terms{From: d("2027-01-10"), Quantity: tt.quantity, UnitAmount: rat("310")})
+			svc.Terms[0].InArrears = tt.inArrears
+			svc.Terms = append(svc.Terms, Terms{From: d("2027-01-10"), Quantity: tt.quantity, UnitAmount: rat("310"),
+				IntervalMonths: 1, InArrears: tt.inArrears})
 			a := &account{t: t, invoiceDay: 1, services: []Service{svc}}
 			if !tt.inArrears {
 				a.billed = []BilledLine{{Key: "rack", Period: Period{d("2027-01-01"), d("2027-02-01")}, Amount: rat("620")}}
@@ -274,7 +274,7 @@ func TestChangeOnARenewalAlreadyInvoiced(t *testing.T) {
 				"Service Period rack 26 Dec 2026..25 Jan 2027 620.00",
 				"Service Period rack 26 Jan 2027..25 Feb 2027 620.00")
 			a.services[0].Terms = append(a.services[0].Terms,
-				Terms{From: tt.from, MadeAt: tt.madeAt, Quantity: tt.quantity, UnitAmount: rat("310")})
+				Terms{From: tt.from, MadeAt: tt.madeAt, Quantity: tt.quantity, UnitAmount: rat("310"), IntervalMonths: 1})
 			a.expect("2027-02-15", tt.want...)
 			a.expect("2027-02-15")
 		})
@@ -373,7 +373,7 @@ func TestUsagePeriods(t *testing.T) {
 			var got []string
 			// Invoiced monthly until then.
 			invoiced := []time.Time{d(tt.date).AddDate(0, -1, 0), d(tt.date).AddDate(0, -2, 0), d(tt.date).AddDate(0, -3, 0)}
-			for _, p := range UsagePeriods(d(tt.date), d(tt.startsAt), invoiced) {
+			for _, p := range UsagePeriods(d(tt.date), d(tt.startsAt), invoiced, nil) {
 				got = append(got, p.String())
 			}
 			if strings.Join(got, " ") != strings.Join(tt.want, " ") {

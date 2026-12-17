@@ -68,16 +68,22 @@ type UsagePricer interface {
 //  3. builds the lines due on it with internal/invoicerun, from the
 //     account's Offers over time, its usage priced by the usage provider,
 //     and the lines on its frozen drafts;
-//  4. writes them to the account's upcoming draft, named <account>-<date>,
+//  4. does the same for the separate invoices staff are making for some of
+//     its services now, and freezes the ones they've sent, so the account's
+//     own invoice skips what those bill;
+//  5. writes them to the account's upcoming draft, named <account>-<date>,
 //     keeping staff lines. When staff have moved the invoice day, the
 //     draft moves to the new date;
-//  5. on the date, once usage is complete, checks the invoice and freezes
+//  6. on the date, once usage is complete, checks the invoice and freezes
 //     the draft, or holds it for staff when it looks wrong, and moves on to
 //     the next. A draft still waiting for usage after a while is held too.
 //     One it holds is kept up to date until staff release it.
 type InvoiceRunReconciler struct {
 	client client.Client
-	Usage  UsagePricer
+	// live reads past the cache, which may not show yet that the last pass
+	// froze a draft.
+	live  client.Reader
+	Usage UsagePricer
 	// Rebuild and UsageWait default to defaultInvoiceRunRebuild and
 	// defaultInvoiceRunUsageWait.
 	Rebuild   time.Duration
@@ -94,6 +100,7 @@ type InvoiceRunReconciler struct {
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoicedrafts,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoicedrafts/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoicedrafts,verbs=writeBillingLines
+// +kubebuilder:rbac:groups=billing.miloapis.com,resources=invoices,verbs=get;list;watch
 // +kubebuilder:rbac:groups=usage.billing.miloapis.com,resources=usagequeries,verbs=create
 
 // Reconcile builds an account's upcoming invoice.
@@ -159,7 +166,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 	invoiceDay := int(be.Spec.InvoiceDay)
 
-	drafts, err := r.accountDrafts(ctx, be.Namespace, account)
+	drafts, separate, err := r.drafts(ctx, be.Namespace, account)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -201,7 +208,19 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 	run := &accountRun{
 		be: &be, now: now, own: own, since: since, billedBefore: billedBefore, usageStart: usageStart,
-		services: services, pricings: pricings,
+		services: services, pricings: pricings, separate: separate,
+	}
+	if run.voided, err = r.voidedDrafts(ctx, be.Namespace); err != nil {
+		return ctrl.Result{}, err
+	}
+	if run.places, err = r.places(ctx, services); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.setServices(ctx, run, drafts); err != nil {
+		if apierrors.IsConflict(err) {
+			return ctrl.Result{RequeueAfter: time.Second}, nil
+		}
+		return ctrl.Result{}, err
 	}
 	behind, err := r.rebuildHeld(ctx, run, drafts)
 	if err != nil {
@@ -210,6 +229,12 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		}
 		return ctrl.Result{}, err
 	}
+
+	// Whatever is wrong with one staff are preparing, the account's own
+	// invoice still goes out: it bills what they haven't. One being sent may
+	// have been frozen even so, and then it has billed its periods, so the
+	// account's waits until that's known.
+	separateErr := r.buildServiceInvoices(ctx, run, drafts, date)
 
 	inv, err := r.build(ctx, run, drafts, date)
 	if err != nil {
@@ -230,7 +255,7 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if behind != nil && result.RequeueAfter > behindRetry {
 		result.RequeueAfter = behindRetry
 	}
-	if !now.Before(date) {
+	if !now.Before(date) && !slices.ContainsFunc(run.separate, sendingServices) {
 		switch {
 		// With no usage period on it, such as the first invoice after the
 		// switch, there's no usage to wait for. Every invoice also waits for
@@ -266,6 +291,13 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 	logger.Info("built the upcoming invoice", "invoiceDraft", draft.Name, "phase", status.Phase,
 		"lines", len(draft.Spec.Lines), "total", status.Total)
+	if apierrors.IsConflict(separateErr) {
+		// Staff changed one while it was being built.
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+	if separateErr != nil {
+		return ctrl.Result{}, separateErr
+	}
 	return result, nil
 }
 
@@ -331,17 +363,45 @@ func openMeterStops(be *billingv1alpha1.BillingEntitlement) bool {
 		(c.Reason == openMeterReasonSwitchScheduled || c.Reason == openMeterReasonInvoicedByBilling || c.Reason == openMeterReasonNeverSubscribed)
 }
 
-// accountDrafts lists the account's invoice drafts that billing builds.
-// Separate invoices staff make aren't among them: they don't move its
-// invoice date.
-func (r *InvoiceRunReconciler) accountDrafts(ctx context.Context, namespace, account string) ([]billingv1alpha1.InvoiceDraft, error) {
-	var list billingv1alpha1.InvoiceDraftList
-	if err := r.client.List(ctx, &list, client.InNamespace(namespace), client.MatchingLabels{InvoiceRunAccountLabel: account}); err != nil {
-		return nil, fmt.Errorf("listing invoice drafts: %w", err)
+// drafts lists the account's invoice drafts, by date, and its separate
+// invoices that bill services, oldest first. Other separate invoices staff
+// make aren't among them: they bill none of its services, and don't move
+// its invoice date.
+//
+// A pass works out from these what's been billed, so while a separate
+// invoice is being sent they're read live: the cache may not show yet that
+// the pass before froze it, or the account's own invoice.
+func (r *InvoiceRunReconciler) drafts(ctx context.Context, namespace, account string) (own, separate []billingv1alpha1.InvoiceDraft, err error) {
+	own, separate, err = listDrafts(ctx, r.client, namespace, account)
+	if err == nil && r.live != nil && slices.ContainsFunc(separate, sendingServices) {
+		return listDrafts(ctx, r.live, namespace, account)
 	}
-	drafts := slices.DeleteFunc(list.Items, func(d billingv1alpha1.InvoiceDraft) bool { return validation.IsSeparateInvoice(&d) })
-	sort.Slice(drafts, func(i, j int) bool { return drafts[i].Spec.Date.Before(&drafts[j].Spec.Date) })
-	return drafts, nil
+	return own, separate, err
+}
+
+func listDrafts(ctx context.Context, c client.Reader, namespace, account string) (own, separate []billingv1alpha1.InvoiceDraft, err error) {
+	var list billingv1alpha1.InvoiceDraftList
+	if err := c.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+		return nil, nil, fmt.Errorf("listing invoice drafts: %w", err)
+	}
+	for _, d := range list.Items {
+		switch {
+		case validation.BillsServicesNow(&d):
+			if d.Spec.BillingAccountRef.Name == account {
+				separate = append(separate, d)
+			}
+		case !validation.IsSeparateInvoice(&d) && d.Labels[InvoiceRunAccountLabel] == account:
+			own = append(own, d)
+		}
+	}
+	sort.Slice(own, func(i, j int) bool { return own[i].Spec.Date.Before(&own[j].Spec.Date) })
+	sort.Slice(separate, func(i, j int) bool {
+		if a, b := &separate[i].CreationTimestamp, &separate[j].CreationTimestamp; !a.Equal(b) {
+			return a.Before(b)
+		}
+		return separate[i].Name < separate[j].Name
+	})
+	return own, separate, nil
 }
 
 // nextInvoiceDate is the date of the invoice to build: the account's
@@ -430,6 +490,41 @@ func (r *InvoiceRunReconciler) setInvoiceSchedule(ctx context.Context, be *billi
 	be.Status.InvoiceSchedule = schedule
 	if err := r.client.Status().Update(ctx, be); err != nil {
 		return fmt.Errorf("updating the account's invoice schedule: %w", err)
+	}
+	return nil
+}
+
+// setServices records where billing has got to with each of the account's
+// recurring services.
+func (r *InvoiceRunReconciler) setServices(ctx context.Context, run *accountRun, drafts []billingv1alpha1.InvoiceDraft) error {
+	var services []billingv1alpha1.ServiceBillingStatus
+	for _, s := range invoicerun.ServiceStatuses(invoicerun.Input{
+		InvoiceDay:  int(run.be.Spec.InvoiceDay),
+		EarlierDays: earlierDays(run.be),
+		Services:    run.services,
+		Billed:      run.billed(drafts, time.Time{}),
+	}, run.now) {
+		starts := metav1.NewTime(s.StartsAt)
+		status := billingv1alpha1.ServiceBillingStatus{Key: s.Key, StartsAt: &starts}
+		if !s.EndsAt.IsZero() {
+			ends := metav1.NewTime(s.EndsAt)
+			status.EndsAt = &ends
+		}
+		if p := s.LastBilled; p != nil {
+			status.LastBilledPeriod = &billingv1alpha1.BilledPeriod{Start: metav1.NewTime(p.Start), End: metav1.NewTime(p.End)}
+		}
+		if !s.NextRenewal.IsZero() {
+			renews := metav1.NewTime(s.NextRenewal)
+			status.NextRenewalAt = &renews
+		}
+		services = append(services, status)
+	}
+	if apiequality.Semantic.DeepEqual(run.be.Status.Services, services) {
+		return nil
+	}
+	run.be.Status.Services = services
+	if err := r.client.Status().Update(ctx, run.be); err != nil {
+		return fmt.Errorf("updating the account's services: %w", err)
 	}
 	return nil
 }
@@ -680,6 +775,11 @@ func (r *InvoiceRunReconciler) offerHistory(ctx context.Context, be *billingv1al
 	if err != nil {
 		return nil, nil, err
 	}
+	if next == nil {
+		if next, err = r.nextOffer(ctx, be, now); err != nil {
+			return nil, nil, err
+		}
+	}
 	if next != nil {
 		out = append(out, *next)
 		for _, sp := range next.Offer.Spec.ServicePricings {
@@ -689,6 +789,46 @@ func (r *InvoiceRunReconciler) offerHistory(ctx context.Context, be *billingv1al
 		}
 	}
 	return out, pricings, nil
+}
+
+// nextOffer is the Offer the account is due to move onto, or has just moved
+// onto, from its date, while status.offers doesn't have it yet. A service it
+// drops is known to end then, so an invoice before the date doesn't charge
+// in advance for after it, and one due that moment doesn't depend on the
+// entitlement controller having moved the account first.
+//
+// It's nil when there's none, and for one the account can't move onto, or is
+// late to: the account stays on the Offer it has until it has moved.
+func (r *InvoiceRunReconciler) nextOffer(ctx context.Context, be *billingv1alpha1.BillingEntitlement, now time.Time) (*invoicerun.OfferAt, error) {
+	var name string
+	var from time.Time
+	if next := be.Spec.NextOffer; next != nil {
+		if !now.Before(next.From.Add(contractStopGrace)) {
+			return nil, nil
+		}
+		name, from = next.Name, next.From.UTC()
+	} else if at, moved := offerAppliesFrom(be); moved {
+		name, from = be.Spec.OfferRef.Name, at.UTC()
+	}
+	if last := be.Status.Offers[len(be.Status.Offers)-1]; name == "" || last.Name == name || !last.From.Time.Before(from) {
+		return nil, nil
+	}
+	var offer billingv1alpha1.Offer
+	if err := r.client.Get(ctx, types.NamespacedName{Name: name}, &offer); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reading offer %s, which the account moves onto next: %w", name, err)
+	}
+	if !validation.OfferIsAssignable(&offer) {
+		return nil, nil
+	}
+	// One that applies from a day gone by was made now.
+	madeAt := from
+	if today := now.UTC().Truncate(24 * time.Hour); today.After(madeAt) {
+		madeAt = today
+	}
+	return &invoicerun.OfferAt{Offer: &offer, From: from, MadeAt: madeAt}, nil
 }
 
 // offerAfterStop is the Offer the account's contract stops onto, from the
@@ -814,11 +954,12 @@ func offersOver(history []billingv1alpha1.OfferPeriod, p invoicerun.Period) []us
 	return out
 }
 
-// billedLines is what the account's frozen drafts before date billed.
-func billedLines(drafts []billingv1alpha1.InvoiceDraft, date time.Time) []invoicerun.BilledLine {
+// billedLines is what the account's frozen drafts before date billed, or
+// all of them without a date, leaving out the voided ones, by name.
+func billedLines(drafts []billingv1alpha1.InvoiceDraft, date time.Time, voided map[string]bool) []invoicerun.BilledLine {
 	var out []invoicerun.BilledLine
 	for _, d := range drafts {
-		if !d.Spec.Date.Time.Before(date) || building(&d) {
+		if building(&d) || voided[d.Name] || (!date.IsZero() && !d.Spec.Date.Time.Before(date)) {
 			continue
 		}
 		for _, l := range d.Spec.Lines {
@@ -845,12 +986,32 @@ func billedLines(drafts []billingv1alpha1.InvoiceDraft, date time.Time) []invoic
 	return out
 }
 
-// invoiceLines turns the run's lines into the draft's.
-func invoiceLines(lines []invoicerun.Line, services []invoicerun.Service, pricings map[string]billingv1alpha1.ServicePricingSnapshot,
-	rates map[string]usageRate) []billingv1alpha1.InvoiceLine {
-	pricingOf := map[string]string{}
+// places is what customers call each Location the services are at.
+func (r *InvoiceRunReconciler) places(ctx context.Context, services []invoicerun.Service) (map[string]string, error) {
+	// Read live: billing only gets Locations, and few services are at one.
+	reader := r.live
+	if reader == nil {
+		reader = r.client
+	}
+	out := map[string]string{}
 	for _, s := range services {
-		pricingOf[s.Key] = s.Pricing
+		if _, ok := out[s.Location]; ok || s.Location == "" {
+			continue
+		}
+		place, err := validation.LocationDisplayName(ctx, reader, s.Location)
+		if err != nil {
+			return nil, err
+		}
+		out[s.Location] = place
+	}
+	return out, nil
+}
+
+// invoiceLines turns the run's lines into the draft's.
+func invoiceLines(lines []invoicerun.Line, run *accountRun, rates map[string]usageRate) []billingv1alpha1.InvoiceLine {
+	serviceOf := map[string]invoicerun.Service{}
+	for _, s := range run.services {
+		serviceOf[s.Key] = s
 	}
 	out := make([]billingv1alpha1.InvoiceLine, 0, len(lines))
 	for _, l := range lines {
@@ -866,13 +1027,13 @@ func invoiceLines(lines []invoicerun.Line, services []invoicerun.Service, pricin
 		if l.Discount.Sign() != 0 {
 			il.Discount = l.Discount.FloatString(2)
 		}
-		pricing := pricingOf[l.Key]
-		il.ServiceKey = l.Key
+		pricing := serviceOf[l.Key].Pricing
+		il.ServiceKey, il.Location = l.Key, serviceOf[l.Key].Location
 		if r, ok := rates[l.Key]; ok {
-			pricing, il.ServiceKey, il.Rate, il.Unit = r.pricing, r.serviceKey, r.rate, r.unit
+			pricing, il.ServiceKey, il.Rate, il.Unit, il.Location = r.pricing, r.serviceKey, r.rate, r.unit, ""
 		}
 		il.ServicePricing = pricing
-		sp, ok := pricings[pricing]
+		sp, ok := run.pricings[pricing]
 		name := pricing
 		if ok {
 			name = lineDescription(sp)
@@ -881,6 +1042,7 @@ func invoiceLines(lines []invoicerun.Line, services []invoicerun.Service, pricin
 				il.TaxCode = sp.Spec.Tax.Code
 			}
 		}
+		name = validation.AtLocation(name, run.places[il.Location])
 		if il.Rate != "" {
 			name += " (" + il.Rate[strings.Index(il.Rate, "=")+1:] + ")"
 		}
@@ -1018,6 +1180,7 @@ func (r *InvoiceRunReconciler) usageWait() time.Duration {
 // SetupWithManager sets up the controller with the Manager.
 func (r *InvoiceRunReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	r.client = mgr.GetClient()
+	r.live = mgr.GetAPIReader()
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("invoicerun").
 		For(&billingv1alpha1.BillingEntitlement{}).
@@ -1025,18 +1188,28 @@ func (r *InvoiceRunReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// it again: the run's own status updates don't.
 		Watches(&billingv1alpha1.InvoiceDraft{}, handler.EnqueueRequestsFromMapFunc(r.mapDraftToEntitlement),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&billingv1alpha1.Invoice{}, handler.EnqueueRequestsFromMapFunc(r.mapInvoiceToEntitlement),
+			builder.WithPredicates(voidedNow())).
 		Complete(r)
 }
 
 // mapDraftToEntitlement rebuilds an account's invoice when staff change a
-// draft, such as adding a line.
+// draft, such as adding a line, or make a separate invoice for services.
 func (r *InvoiceRunReconciler) mapDraftToEntitlement(ctx context.Context, obj client.Object) []reconcile.Request {
 	account := obj.GetLabels()[InvoiceRunAccountLabel]
+	if d, ok := obj.(*billingv1alpha1.InvoiceDraft); ok && validation.BillsServicesNow(d) {
+		account = d.Spec.BillingAccountRef.Name
+	}
 	if account == "" {
 		return nil
 	}
+	return r.entitlementsOf(ctx, obj.GetNamespace(), account)
+}
+
+// entitlementsOf is the requests for an account's entitlement.
+func (r *InvoiceRunReconciler) entitlementsOf(ctx context.Context, namespace, account string) []reconcile.Request {
 	var list billingv1alpha1.BillingEntitlementList
-	if err := r.client.List(ctx, &list, client.InNamespace(obj.GetNamespace())); err != nil {
+	if err := r.client.List(ctx, &list, client.InNamespace(namespace)); err != nil {
 		return nil
 	}
 	var out []reconcile.Request

@@ -189,6 +189,25 @@ account's Offer. A line keeps its identity, and with it its billing history,
 when the new version carries it over. That's what lets staff change one
 service without restarting the others.
 
+**Changing the Offer.** Every account is on an Offer. A custom one is the same
+thing as the default, with other services or prices: its services have their
+own dates and the account has its invoice day, so it needs no contract
+around it. Staff move an account onto another Offer straight away by
+changing `offerRef`, or from a date with `nextOffer`:
+
+- Usage has no start date of its own, so the date is when usage starts being
+  priced on the new Offer. Its services start then too, unless they have
+  dates of their own.
+- Billing sets `offerRef` to it on the date and clears `nextOffer`, so
+  `offerRef` is always the Offer the account is billed on now. Until then it
+  can be changed or removed.
+- The upcoming invoice shows the change as soon as it's set: services the
+  next Offer drops aren't charged in advance for after the date.
+- The date can be up to a year ahead, or back to the start of the billing
+  period, since usage before that has been invoiced.
+- If the Offer can't be used when it's due, say because it's been retired,
+  the account stays on the one it has, and the entitlement says why.
+
 **Proration** is off by default: services bill whole periods. Two cases
 charge a stub at the daily rate:
 
@@ -216,11 +235,35 @@ that has started keeps its terms, so there are no partial refunds and no
 catch-up charges. Moving a service to another location isn't a change: it
 ends the line and starts a new one.
 
+How often a service is charged, and whether in advance or in arrears, change
+the same way: from its next renewal. A new interval's periods are counted
+from there. The period it's in, and what that cost, stay as they were, so one
+paid for the year renews monthly once the year is up. For a monthly service
+on an account invoiced on the 1st, changed on 10 June:
+
+| Change | 1 June | 1 July | 1 August |
+|---|---|---|---|
+| To annual, in advance | June | July to next June | |
+| In arrears to in advance | May | June and July | August |
+| In advance to in arrears | June | | July |
+
+A renewal already invoiced under the old interval is given back on the next
+invoice, which bills the new period in its place.
+
+**How long it runs.** A service's end, or the number of periods it's charged
+for, is the latest Offer's. The number is always counted from when the
+service first started billing, at its latest interval. Making it less than
+the service has had already ends it from the change, and what it's had stays
+billed. A service that reached its end stays ended on the Offers that carry
+it over. Given a later end, it starts again from the change, and the time it
+was off isn't billed.
+
 **Ending a service.** Notice before the next renewal date ends the service at
 the end of its paid period, with no partial refund. Usage up to the end
 bills on the next invoice. When the period after the end has already been
 invoiced (because it renews before the next invoice date), the next invoice
-credits it.
+credits it. Put back before its paid period is over, it carries on as if it
+had never ended. Put back later, it's a new service from then.
 
 A contract set to stop ends its services on a date known ahead, so nothing
 after the stop is invoiced in the first place. If the account can't move onto
@@ -341,11 +384,36 @@ advance.
 On 15 January service 2 bills two periods, because the second starts before
 the next invoice date. After that it's billed one period ahead.
 
-**Invoicing now.** Staff can invoice a service's next period, or some lines,
-straight away: for a credit concern or a very large order. That builds a
-separate invoice for just those lines. Lines moved off the upcoming invoice
-leave it, and a service period billed this way is skipped by the next
-account invoice, because it's already billed.
+**Invoicing now.** Staff can invoice a service, or some lines of their own,
+straight away: for a credit concern or a very large order. That makes a
+[separate invoice](#one-time-fees-and-staff-lines) for just those. Staff
+name the services on it (`spec.services`), and billing writes their lines:
+
+- **What it bills:** every period of the service the account's next invoice
+  would bill for the first time. When that's none, because they're billed
+  already or not due yet, its next period that hasn't been billed. An annual
+  order can be invoiced months before it starts. The days before a service's
+  first whole period go with that period.
+- **In arrears too:** a fee billed in arrears can be invoiced before its
+  period ends, since its amount is known.
+- **Not usage, or corrections** to periods already billed. Those stay on the
+  account's own invoice.
+- **The next invoice skips it.** Until it's sent, the period is on both the
+  separate invoice and the upcoming one. Once it's sent, it's already billed.
+  One run builds both, so whichever goes first has the period and the other
+  moves on.
+- **What's sent is what staff saw.** Billing keeps the lines up to date, so
+  sending names the generation of the draft they looked at
+  (`spec.sendGeneration`), and is refused if it's changed. If what's owed
+  changes at the moment it's sent, or OpenMeter may still invoice the
+  account, billing makes it `Manual` again and says why.
+
+| Monthly rack on an account invoiced on the 1st | Lines |
+|---|---|
+| 1 January, account invoice | January |
+| 20 January, staff invoice the rack now | February |
+| 1 February, account invoice | none for the rack |
+| 1 March, account invoice | March |
 
 **Never twice, never skipped.** Every line billing writes names what it bills
 for: a service and one of its periods, or a usage price and a usage period.
@@ -364,6 +432,19 @@ started when its service [ended](#services) owes nothing, so everything
 billed for it comes back as a credit.
 What's owed for a usage period is its usage priced in full. A difference of
 zero bills nothing, so a repeated run bills nothing new.
+
+**Voided invoices.** An invoice that's voided billed nothing, so what was on
+it is owed again and goes on the account's next invoice: its service
+periods, and its usage, priced again however long ago it was. Nobody has to
+do anything.
+
+- **To let the customer off, don't void it.** Write it off as uncollectible,
+  or give a credit or a credit note. A written-off invoice was owed, so its
+  periods stay billed.
+- **One that was part paid stays billed.** Billing its periods again would
+  charge for them twice.
+- **Staff lines don't come back.** Staff add them again if they're still
+  wanted.
 
 Each account invoice is also named after its account and date. A run that's
 repeated, interrupted or retried finds the invoice it already made. Once an
@@ -552,13 +633,29 @@ location unless it's given one, so each place is its own service: changing
 or ending one leaves the others. The account's contract, prices and
 discounts list a fee once for each place.
 
-As [Pricing by Location][location-pricing] describes: every line for a
-service at a location says where it is ("Colocation Rack · Dallas"), with
-the note in its description and the SKU and location in metadata. A price
-taxed where it's delivered is written against the Stripe Product for that
-price and Location, which carries the facility's address as a performance
-location. Nothing here changes that design. It only means the invoice run
-writes those lines instead of OpenMeter.
+Every line for a service at a location says where it is, by its city
+("Colocation Rack · Dallas"), and carries the Location (`location`) with its
+SKU for the provider's metadata and reports. A Location without a city goes
+by its name. A line never says which facility. A [staff
+line](#one-time-fees-and-staff-lines) for a catalog item sold at certain
+places has to say which of them it's at.
+
+A price says whose address it's taxed at (`spec.tax.location`):
+
+| `tax.location` | Taxed at | For |
+|---|---|---|
+| `Customer`, the default | the customer's address | what's used from anywhere, such as compute |
+| `Facility` | the facility behind the line's Location | what's delivered at a place, such as rack space, power and installs |
+
+A price taxed at the facility has to list where it's sold, so every line for
+it has a Location. A customer's own price is taxed where its list price is.
+Usage can't be taxed there until its meter says where it was. The facility's
+address is the invoicing provider's: billing only names the Location.
+
+As [Pricing by Location][location-pricing] describes, the provider writes
+such a line against the Stripe Product for that price and Location, which
+carries the facility's address as a performance location. It refuses one it
+has no address for, rather than tax it somewhere else.
 
 ### Upcoming Invoices and Previews
 
@@ -619,8 +716,8 @@ This needs nothing beyond staff lines, and comes after the rest.
 | Resource | Change |
 |---|---|
 | Offer line (`ServicePricingRef`) | `key`: the line's identity across Offer versions, defaulting to the price and location. `startsAt` (activation), `billingStartsAt`, `endsAt`, `alignToInvoiceDate` and `parentKey` (for a child service). `location` and `note` come from [Pricing by Location][location-pricing]. `periods` stays, as another way to set `endsAt`. |
-| `BillingEntitlement` | `spec.invoiceDay` (1 to 28), set by billing at first use and changeable by staff. It replaces `contract.billingDay` and `billingDayOfMonth`. `status.services`: each line's last billed period and next renewal date. `status.offers`: every Offer the account has been on, from when it applied and when it was made, which gives each service its terms over time. `status.invoiceDays`: every invoice day it's had, and since when. `status.invoiceSchedule`: its day, current period and next invoice date, copied to the `BillingAccount`. `contract.term` stays: at its end, `Stop` ends the lines and moves the account to `offerAfterRef`, as today. |
-| `InvoiceDraft` (new) | An invoice before it's sent, which only staff can read. Billing keeps the account's upcoming one, and staff make separate ones. `spec.date`, `spec.send` (`OnDate` for the upcoming one; `Manual`, then `Now`, for a separate one) and `spec.release` (for a held draft). `spec.lines`, each with a `source` (`Service`, `Usage`, `Credit` or `Staff`), description, service key, location, period, quantity, unit amount, unit, amount, discount, `servicePricing`, SKU, tax code, and on a staff line its discount percentage, a note and who added it. Phases `Draft`, `Frozen`, `Held`, `Sent` and `Skipped` (frozen with no lines, so nothing was sent), with the hold reasons. `status.preview`: a separate invoice's tax and total, from the invoicing provider. Account drafts are named `<account>-<date>`. |
+| `BillingEntitlement` | `spec.nextOffer`: the Offer the account moves onto, and when. `spec.invoiceDay` (1 to 28), set by billing at first use and changeable by staff. It replaces `contract.billingDay` and `billingDayOfMonth`. `status.services`: when each recurring service started, its last billed period, its next renewal date and, once it has an end, when the last period it's billed for ends. `status.offers`: every Offer the account has been on, from when it applied and when it was made, which gives each service its terms over time. `status.invoiceDays`: every invoice day it's had, and since when. `status.invoiceSchedule`: its day, current period and next invoice date, copied to the `BillingAccount`. `contract.term` stays: at its end, `Stop` ends the lines and moves the account to `offerAfterRef`, as today. |
+| `InvoiceDraft` (new) | An invoice before it's sent, which only staff can read. Billing keeps the account's upcoming one, and staff make separate ones. `spec.date`, `spec.send` (`OnDate` for the upcoming one; `Manual`, then `Now`, for a separate one), `spec.services` (the services a separate one bills) with `spec.sendGeneration`, and `spec.release` (for a held draft). `spec.lines`, each with a `source` (`Service`, `Usage`, `Credit` or `Staff`), description, service key, location, period, quantity, unit amount, unit, amount, discount, `servicePricing`, SKU, tax code, and on a staff line its discount percentage, a note and who added it. Phases `Draft`, `Frozen`, `Held`, `Sent` and `Skipped` (frozen with no lines, so nothing was sent), with the hold reasons. `status.preview`: a separate invoice's tax and total, from the invoicing provider. Account drafts are named `<account>-<date>`. |
 | `Invoice` | `spec.lines`. Billing creates it from a draft when the draft is sent, with the same name and lines, without staff notes or who added them, and its lines never change. Its period is from the invoice before it up to the draft's date, the usage it bills, or the month from its date when it bills none, or the days its lines are for on a separate invoice. Customers read it as today. |
 | `Charge`, `ChargeDraft` | Removed. See [One-Time Fees and Staff Lines](#one-time-fees-and-staff-lines). |
 | `UsageQuery` | A priced mode: an account, a period split by Offer, and the start of the usage period for tiers. It returns one line per usage price, with metered quantity, amount before discounts and discount. |
@@ -646,6 +743,9 @@ An **invoice run controller** reconciles each `BillingEntitlement`:
    provider writes to Stripe, and mark the draft `Sent`. Fail: `Held`, and
    sent once staff release it. A draft with no lines is `Skipped`.
 7. Update `status.services`, and start the next upcoming invoice.
+
+It builds the service lines of the account's separate invoices in the same
+pass, before step 3, and freezes the ones staff have sent.
 
 A separate invoice staff made follows steps 6 and 7 when they send it. The
 same code serves dry runs for `InvoiceRequest` previews of Offer changes.
@@ -707,6 +807,10 @@ it twice.
 - Only billing makes an account's upcoming invoice. Staff make separate
   ones, for an account in USD whose invoices are written to Stripe, under a
   name no upcoming invoice or `Invoice` has, with at most 250 lines.
+- A separate invoice's services are recurring or one-time fees on an Offer
+  the account is or has been on, for an account whose invoices billing
+  builds. They can't change once it's sent, and one with nothing left to
+  invoice has to come off first.
 - A staff line has limits on what staff type: quantity, unit
   amount precision, USD only, a service period of whole days, and a tax
   code from the allowed list.
@@ -874,6 +978,8 @@ second invoice.
   second batch of late events, run on each invoice date and run again. Late
   usage is billed once, never credited, and nothing is priced after its 30
   days are up.
+- **Voided invoices:** their periods and usage are billed again once, however
+  old, and not when one was written off or part paid.
 - **The spike's comparison** kept as a staging check: usage priced by the
   priced `UsageQuery` against OpenMeter's invoices, until OpenMeter stops
   invoicing.
@@ -972,5 +1078,14 @@ billing to one invoicing provider. Rejected.
   can't change between switching and then.
 - 2026-12-15: A fee OpenMeter was billing keeps OpenMeter's periods, so a
   contract billed on a day other than its start can switch.
+- 2026-12-16: Invoicing a service now: staff name services on a separate
+  invoice, and billing writes their lines.
+- 2026-12-17: What a voided invoice billed is billed again on the next one.
+- 2026-12-17: A service's interval, timing and length can change on a later
+  Offer, from its next renewal.
+- 2026-12-17: An account can move onto another Offer from a date, without a
+  contract. The contract, its term and its stop go next.
+- 2026-12-17: Invoice lines say which Location they're at, and a price can be
+  taxed at its facility.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953

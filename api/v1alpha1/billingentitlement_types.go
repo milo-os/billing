@@ -46,6 +46,17 @@ const BillingEntitlementConditionInvoiceRun = "InvoiceRun"
 // stopped. Billing does it once, so staff may change offerRef after.
 const BillingEntitlementContractStoppedAtAnnotation = "billing.miloapis.com/contract-stopped-at"
 
+// BillingEntitlementOfferAppliesFromAnnotation records when the Offer billing
+// last moved an account onto applies from, as "<RFC 3339 time>/<Offer>": its
+// nextOffer's from. Billing sets it with offerRef. One for another Offer is
+// out of date: staff have changed offerRef since.
+const BillingEntitlementOfferAppliesFromAnnotation = "billing.miloapis.com/offer-applies-from"
+
+// BillingEntitlementConditionNextOffer is False while the account is due to
+// move onto its nextOffer and can't, with the reason. It isn't set
+// otherwise.
+const BillingEntitlementConditionNextOffer = "NextOffer"
+
 // BillingEntitlementSpec defines the desired state of a BillingEntitlement.
 //
 // Exactly one active BillingEntitlement exists per billing account. It
@@ -61,10 +72,20 @@ type BillingEntitlementSpec struct {
 	// +kubebuilder:validation:Required
 	BillingAccountRef BillingAccountRef `json:"billingAccountRef"`
 
-	// OfferRef references a cluster-scoped published (GA) Offer.
+	// OfferRef references a cluster-scoped published (GA) Offer: the one
+	// the account is billed on now. Changing it moves the account onto
+	// another straight away.
 	//
 	// +kubebuilder:validation:Required
 	OfferRef OfferReference `json:"offerRef"`
+
+	// NextOffer moves the account onto another Offer from a date. Billing
+	// sets offerRef to it then, and clears this. Until it has, it can be
+	// changed or removed, and the upcoming invoice already shows what it
+	// will bill.
+	//
+	// +kubebuilder:validation:Optional
+	NextOffer *NextOffer `json:"nextOffer,omitempty"`
 
 	// Contract holds the terms of a negotiated contract, such as a bare
 	// metal customer's. Without it, the account's charges start when the
@@ -95,6 +116,26 @@ type BillingEntitlementSpec struct {
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=28
 	InvoiceDay int32 `json:"invoiceDay,omitempty"`
+}
+
+// NextOffer is an Offer an account moves onto, and when.
+type NextOffer struct {
+	// Name of the Offer. It has to be published (GA).
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+
+	// From is when the Offer applies from, at midnight UTC: usage from then
+	// is priced on it, and its services start then unless they give their
+	// own dates. It can be up to a year ahead. For an account billing
+	// invoices it can also be in the past, back to the start of the current
+	// billing period or when the account's Offer started applying,
+	// whichever is later: usage before that has been invoiced.
+	//
+	// +kubebuilder:validation:Required
+	From metav1.Time `json:"from"`
 }
 
 // ContractBillingDay is the day of the month a contract bills on.
@@ -276,8 +317,9 @@ type BillingEntitlementStatus struct {
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 
 	// Services is where billing has got to with each of the account's
-	// services: the last period it billed and the next renewal. Written by
-	// billing's invoice run.
+	// recurring services: when it started, the last period billed, the next
+	// renewal and when it ends. Written by billing's invoice run. A service
+	// that ended more than a year ago is left out.
 	//
 	// +kubebuilder:validation:Optional
 	// +listType=map
@@ -387,14 +429,25 @@ type ServiceBillingStatus struct {
 	// +kubebuilder:validation:MaxLength=63
 	Key string `json:"key"`
 
+	// StartsAt is when the customer got the service, at midnight UTC.
+	//
+	// +kubebuilder:validation:Optional
+	StartsAt *metav1.Time `json:"startsAt,omitempty"`
+
+	// EndsAt is when the last period the service is billed for ends, once
+	// it has an end: it's billed to the end of the period it ends in.
+	//
+	// +kubebuilder:validation:Optional
+	EndsAt *metav1.Time `json:"endsAt,omitempty"`
+
 	// LastBilledPeriod is the last period billed for the service on an
 	// invoice that isn't voided. Unset until its first invoice.
 	//
 	// +kubebuilder:validation:Optional
 	LastBilledPeriod *BilledPeriod `json:"lastBilledPeriod,omitempty"`
 
-	// NextRenewalAt is when the service's next period starts. Unset once
-	// it has ended.
+	// NextRenewalAt is when the service's next period starts, or its first
+	// for one that hasn't started. Unset when it has no more periods.
 	//
 	// +kubebuilder:validation:Optional
 	NextRenewalAt *metav1.Time `json:"nextRenewalAt,omitempty"`

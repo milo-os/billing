@@ -95,11 +95,35 @@ type InvoiceDraftSpec struct {
 	// Send is when the draft is sent: OnDate, the default, on spec.date,
 	// for the upcoming invoice billing builds; Manual, not until staff
 	// change it to Now, for a separate invoice they're preparing; or Now, as
-	// soon as it passes its checks. Once it's Now it can't be changed back.
+	// soon as it passes its checks. Once it's Now staff can't change it
+	// back. Billing does, when what one with services bills changed as it
+	// was being sent.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default=OnDate
 	Send InvoiceDraftSend `json:"send,omitempty"`
+
+	// SendGeneration is the metadata.generation of the draft staff looked at
+	// when they sent it, for a separate invoice with services. Billing keeps
+	// those lines up to date, so sending it is refused if the draft has
+	// changed since: what's sent is what they saw.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	SendGeneration int64 `json:"sendGeneration,omitempty"`
+
+	// Services are services to invoice now, on a separate invoice, instead
+	// of on the account's next one: for a credit concern or a very large
+	// order. Billing writes their lines: the periods the account's next
+	// invoice would bill for the first time, or else the service's next
+	// period that hasn't been billed. Once this invoice is sent, the
+	// account's invoices skip those periods.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=50
+	// +listType=map
+	// +listMapKey=key
+	Services []InvoiceDraftService `json:"services,omitempty"`
 
 	// DaysUntilDue is how many days the customer has to pay a separate
 	// invoice, in place of the net days of the account's payment terms. Only
@@ -139,6 +163,17 @@ type InvoiceDraftSpec struct {
 	Lines []InvoiceLine `json:"lines,omitempty"`
 }
 
+// InvoiceDraftService is a service to invoice on a separate invoice.
+type InvoiceDraftService struct {
+	// Key is the service's key: its Offer line's. Only recurring and
+	// one-time fees can be invoiced this way, not usage.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Key string `json:"key"`
+}
+
 // InvoiceLine is one line of an invoice. Amounts are decimal strings in
 // the account's currency, rounded to the cent; negative for a credit.
 //
@@ -166,6 +201,16 @@ type InvoiceLine struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxLength=63
 	ServiceKey string `json:"serviceKey,omitempty"`
+
+	// Location is the Milo Location the line's service is supplied at, when
+	// it's at one. The description says where that is. A line whose
+	// servicePricing is taxed at the facility is taxed there. On a Staff
+	// line it's one of those the servicePricing is sold at, and required
+	// when it lists any.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	Location string `json:"location,omitempty"`
 
 	// Rate is the rate of a usage line's price, when the price has one per
 	// dimension value, as "<dimension>=<value>", such as "region=us-east".
@@ -277,6 +322,11 @@ const (
 	// account's may still use the credit this one would. It's sent as soon
 	// as the invoicing provider has settled that one.
 	InvoiceDraftReasonWaitingForCredit = "WaitingForCredit"
+
+	// InvoiceDraftReasonPutBack means a separate invoice wasn't sent when
+	// staff asked: what its services owe had changed, or OpenMeter may still
+	// invoice them. It's Manual again, for staff to look at.
+	InvoiceDraftReasonPutBack = "PutBack"
 )
 
 // InvoiceDraftHold is why a draft was held for staff.

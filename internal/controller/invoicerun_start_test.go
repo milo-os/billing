@@ -149,6 +149,17 @@ func TestInvoiceRunStartsFromAContract(t *testing.T) {
 	if got, want := showDraft(onlyUpcoming(t, cl, "2026-12-15")), "Service Colocation Rack 2000.00 2026-12-15/2027-01-15"; got != want {
 		t.Fatalf("draft:\n%s\nwant:\n%s", got, want)
 	}
+	service := func() billingv1alpha1.ServiceBillingStatus {
+		t.Helper()
+		services := getEntitlement(t, cl).Status.Services
+		if len(services) != 1 || services[0].StartsAt == nil || !services[0].StartsAt.Time.Equal(runDay("2026-12-15")) {
+			t.Fatalf("services = %+v, want the rack from 15 December", services)
+		}
+		return services[0]
+	}
+	if s := service(); s.LastBilledPeriod != nil || s.NextRenewalAt == nil || !s.NextRenewalAt.Time.Equal(runDay("2026-12-15")) || s.EndsAt != nil {
+		t.Errorf("service = %+v, want it to start on 15 December, not billed yet", s)
+	}
 	reconcileRun(t, cl, usage, "2026-12-15T01:00:00Z")
 	frozen := getDraft(t, cl, "acme-2026-12-15")
 	if frozen.Status.Phase != billingv1alpha1.InvoiceDraftPhaseFrozen {
@@ -157,6 +168,11 @@ func TestInvoiceRunStartsFromAContract(t *testing.T) {
 	// It bills no usage, so it's for the month ahead.
 	if p := invoicePeriod(frozen); !p.Start.Time.Equal(runDay("2026-12-15")) || !p.End.Time.Equal(runDay("2027-01-15").Add(-time.Second)) {
 		t.Errorf("the invoice covers %s to %s, want 15 December to 14 January", p.Start, p.End)
+	}
+	reconcileRun(t, cl, usage, "2026-12-15T01:00:01Z")
+	if s := service(); s.LastBilledPeriod == nil || !s.LastBilledPeriod.End.Time.Equal(runDay("2027-01-15")) ||
+		s.NextRenewalAt == nil || !s.NextRenewalAt.Time.Equal(runDay("2027-01-15")) {
+		t.Errorf("service = %+v, want it billed to 15 January and renewing then", s)
 	}
 }
 

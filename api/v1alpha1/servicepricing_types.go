@@ -202,9 +202,23 @@ type PricingLocation struct {
 	Name string `json:"name"`
 }
 
+// TaxLocation is whose address a price's charges are taxed at.
+//
+// +kubebuilder:validation:Enum=Customer;Facility
+type TaxLocation string
+
+const (
+	// TaxLocationCustomer taxes a charge at the customer's address.
+	TaxLocationCustomer TaxLocation = "Customer"
+	// TaxLocationFacility taxes a charge where it's delivered: at the
+	// address of the facility behind its Location.
+	TaxLocationFacility TaxLocation = "Facility"
+)
+
 // PricingTax is how a price's charges are taxed. Tax is calculated by the
-// invoicing provider's tax engine, from the customer's address, tax IDs and
-// exemptions; this says what kind of product is being sold.
+// invoicing provider's tax engine, from the customer's address, or the
+// facility's, and the customer's tax IDs and exemptions; this says what kind
+// of product is being sold.
 //
 // +kubebuilder:validation:XValidation:rule="!has(self.taxable) || self.taxable || !has(self.code)",message="code can't be set on a pricing that isn't taxable"
 // +kubebuilder:validation:MinProperties=1
@@ -224,6 +238,22 @@ type PricingTax struct {
 	//
 	// +kubebuilder:validation:Optional
 	Taxable *bool `json:"taxable,omitempty"`
+
+	// Location is whose address the charge is taxed at. Customer, the
+	// default, suits what's used from anywhere. Facility is for what's
+	// delivered at a place, such as rack space and power: each line is
+	// taxed at the facility behind its Location, whatever the customer's
+	// address. A fee taxed there has to list its locations. The facility's
+	// address is the invoicing provider's, and nobody else sees it.
+	//
+	// +kubebuilder:validation:Optional
+	Location TaxLocation `json:"location,omitempty"`
+}
+
+// AtFacility reports whether charges with this tax are taxed where they're
+// delivered, not at the customer's address.
+func (t *PricingTax) AtFacility() bool {
+	return t != nil && t.Location == TaxLocationFacility
 }
 
 // IsTaxable reports whether charges with this tax are taxed. Nil means the

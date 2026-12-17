@@ -48,7 +48,8 @@ const (
 	// KindOnce is a one-time fee.
 	KindOnce Kind = "Once"
 	// KindChange is the difference a later change makes to a period
-	// already billed, such as terms corrected back to before it.
+	// already billed, such as terms corrected back to before it, or all of
+	// it given back when a change of interval replaced it.
 	KindChange Kind = "Change"
 	// KindEnded gives back a period billed in advance that the service
 	// ended before.
@@ -85,15 +86,12 @@ type Service struct {
 	// Pricing is the name of the pricing on the service's latest Offer
 	// line, for the invoice line's description, SKU and tax code.
 	Pricing string
+	// Location is the Milo Location it's supplied at, if it's at one.
+	Location string
 	// OneTime is a fee charged once, for OncePeriod.
 	OneTime bool
 	// OncePeriod is the period a one-time fee is for: its supply date.
 	OncePeriod Period
-	// IntervalMonths is how often a recurring service renews: 1, 3 or 12.
-	IntervalMonths int
-	// InArrears bills each period once it has ended, instead of before it
-	// starts.
-	InArrears bool
 	// StartsAt is when the customer gets the service.
 	StartsAt time.Time
 	// BillingStartsAt is when its periods start counting. The days from
@@ -109,7 +107,8 @@ type Service struct {
 	AlignToInvoiceDate bool
 	// Terms is what the service charges over time, oldest first. The first
 	// applies from the start, and each change from the first period that
-	// starts on or after both the day it's for and the day it was made.
+	// starts on or after both the day it's for and the day it was made. A
+	// change of interval counts its periods from there.
 	Terms []Terms
 }
 
@@ -126,6 +125,11 @@ type Terms struct {
 	UnitAmount *big.Rat
 	// DiscountPercent comes off the amount, 0 to 100.
 	DiscountPercent int64
+	// IntervalMonths is how often a recurring service renews: 1, 3 or 12.
+	IntervalMonths int
+	// InArrears bills each period once it has ended, instead of before it
+	// starts.
+	InArrears bool
 }
 
 func (t Terms) amount() *big.Rat {
@@ -225,11 +229,21 @@ func Lines(in Input) ([]Line, error) {
 	billed := newLedger(in.Billed)
 
 	// A key can name more than one service: a line that ended and came
-	// back. Each one's periods are its own.
+	// back. Each one's periods are its own, as far ahead as any has been
+	// billed.
 	periodsOf := make([]map[ledgerKey]bool, len(in.Services))
 	for i, svc := range in.Services {
+		if err := svc.check(); err != nil {
+			return nil, fmt.Errorf("service %s: %w", svc.Key, err)
+		}
+		until := next
+		for _, p := range billed.periodsBilled(false, svc.Key) {
+			if p.End.After(until) {
+				until = p.End
+			}
+		}
 		periodsOf[i] = map[ledgerKey]bool{}
-		for _, p := range periods(svc, in.alignDay(svc), next) {
+		for _, p := range periods(svc, in.alignDay(svc), until) {
 			periodsOf[i][keyOf(false, svc.Key, p.Period)] = true
 		}
 	}
@@ -244,11 +258,7 @@ func Lines(in Input) ([]Line, error) {
 				}
 			}
 		}
-		got, err := serviceLines(svc, in.alignDay(svc), date, next, billed, others, in.BilledBefore)
-		if err != nil {
-			return nil, fmt.Errorf("service %s: %w", svc.Key, err)
-		}
-		lines = append(lines, got...)
+		lines = append(lines, serviceLines(svc, in.alignDay(svc), date, next, billed, periodsOf[i], others, in.BilledBefore)...)
 	}
 	lines = append(lines, usageLines(in.Usage, billed)...)
 

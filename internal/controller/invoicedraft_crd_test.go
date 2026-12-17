@@ -83,6 +83,17 @@ var _ = Describe("InvoiceDraft CRD", func() {
 		Expect(k8sClient.Create(ctx, d)).To(Succeed())
 	})
 
+	It("takes each service to invoice now once", func() {
+		d := draft("services")
+		d.Spec.Send = billingv1alpha1.InvoiceDraftSendManual
+		d.Spec.Lines = nil
+		d.Spec.Services = []billingv1alpha1.InvoiceDraftService{{Key: "rack-dfw"}, {Key: "power-dfw"}}
+		Expect(k8sClient.Create(ctx, d)).To(Succeed())
+		d.Spec.Services = append(d.Spec.Services, billingv1alpha1.InvoiceDraftService{Key: "rack-dfw"})
+		err := k8sClient.Update(ctx, d)
+		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+	})
+
 	// The staff portal lists held drafts across every organization, so the
 	// API server has to pick them out.
 	It("lists drafts by phase", func() {

@@ -4,6 +4,7 @@ package invoicerun
 
 import (
 	"math/big"
+	"slices"
 	"time"
 )
 
@@ -17,15 +18,23 @@ import (
 // after it ends. An account that has never been invoiced has every period
 // since its usage starts. Nothing before usageStartsAt, where billing's usage
 // starts, is priced.
-func UsagePeriods(date, usageStartsAt time.Time, invoiced []time.Time) []Period {
+//
+// reopened is usage to bill again, from voided invoices: the periods it falls
+// in are priced too, however long ago they were.
+func UsagePeriods(date, usageStartsAt time.Time, invoiced []time.Time, reopened []Period) []Period {
 	date = date.UTC()
 	previous := PreviousInvoiceDate(date, invoiced)
 	var out []Period
 	for end := date; end.After(usageStartsAt); end = PreviousInvoiceDate(end, invoiced) {
-		if len(invoiced) > 0 && end.Before(date) && !end.Add(LateUsageWindow).After(previous) {
-			break
-		}
 		start := PreviousInvoiceDate(end, invoiced)
+		if len(invoiced) > 0 && end.Before(date) && !end.Add(LateUsageWindow).After(previous) {
+			if !slices.ContainsFunc(reopened, func(p Period) bool { return p.Start.Before(end) }) {
+				break
+			}
+			if !slices.ContainsFunc(reopened, func(p Period) bool { return p.Start.Before(end) && p.End.After(start) }) {
+				continue
+			}
+		}
 		if start.Before(usageStartsAt) {
 			start = usageStartsAt
 		}
