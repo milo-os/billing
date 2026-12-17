@@ -447,14 +447,21 @@ spec:
               services:
                 description: |-
                   Services is where billing has got to with each of the account's
-                  services: the last period it billed and the next renewal. Written by
-                  billing's invoice run.
+                  recurring services: when it started, the last period billed, the next
+                  renewal and when it ends. Written by billing's invoice run. A service
+                  that ended more than a year ago is left out.
                 items:
                   description: |-
                     ServiceBillingStatus is where billing has got to with one service.
                     Periods start at midnight UTC and end before their end, at whole
                     seconds.
                   properties:
+                    endsAt:
+                      description: |-
+                        EndsAt is when the last period the service is billed for ends, once
+                        it has an end: it's billed to the end of the period it ends in.
+                      format: date-time
+                      type: string
                     key:
                       description: Key is the service's Offer line key.
                       maxLength: 63
@@ -482,8 +489,13 @@ spec:
                         rule: self.end > self.start
                     nextRenewalAt:
                       description: |-
-                        NextRenewalAt is when the service's next period starts. Unset once
-                        it has ended.
+                        NextRenewalAt is when the service's next period starts, or its first
+                        for one that hasn't started. Unset when it has no more periods.
+                      format: date-time
+                      type: string
+                    startsAt:
+                      description: StartsAt is when the customer got the service,
+                        at midnight UTC.
                       format: date-time
                       type: string
                   required:

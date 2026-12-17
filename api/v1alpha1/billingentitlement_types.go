@@ -276,8 +276,9 @@ type BillingEntitlementStatus struct {
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 
 	// Services is where billing has got to with each of the account's
-	// services: the last period it billed and the next renewal. Written by
-	// billing's invoice run.
+	// recurring services: when it started, the last period billed, the next
+	// renewal and when it ends. Written by billing's invoice run. A service
+	// that ended more than a year ago is left out.
 	//
 	// +kubebuilder:validation:Optional
 	// +listType=map
@@ -387,14 +388,25 @@ type ServiceBillingStatus struct {
 	// +kubebuilder:validation:MaxLength=63
 	Key string `json:"key"`
 
+	// StartsAt is when the customer got the service, at midnight UTC.
+	//
+	// +kubebuilder:validation:Optional
+	StartsAt *metav1.Time `json:"startsAt,omitempty"`
+
+	// EndsAt is when the last period the service is billed for ends, once
+	// it has an end: it's billed to the end of the period it ends in.
+	//
+	// +kubebuilder:validation:Optional
+	EndsAt *metav1.Time `json:"endsAt,omitempty"`
+
 	// LastBilledPeriod is the last period billed for the service on an
 	// invoice that isn't voided. Unset until its first invoice.
 	//
 	// +kubebuilder:validation:Optional
 	LastBilledPeriod *BilledPeriod `json:"lastBilledPeriod,omitempty"`
 
-	// NextRenewalAt is when the service's next period starts. Unset once
-	// it has ended.
+	// NextRenewalAt is when the service's next period starts, or its first
+	// for one that hasn't started. Unset when it has no more periods.
 	//
 	// +kubebuilder:validation:Optional
 	NextRenewalAt *metav1.Time `json:"nextRenewalAt,omitempty"`
