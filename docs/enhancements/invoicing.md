@@ -305,6 +305,10 @@ provider-prefixed annotations (for the provider's own reconciliation and
 support tooling) — the typed schema stays limited to what any reader needs,
 regardless of which provider is deployed.
 
+[Invoice Detail and the Account Ledger](invoice-detail-and-ledger.md) later
+adds lines, tax and payments to the status, in a form that isn't any one
+provider's. Vendor identifiers stay in annotations.
+
 ### BillingAccount Changes
 
 `BillingAccountStatus` gains two fields; there's no spec change, since

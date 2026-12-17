@@ -184,6 +184,37 @@ func TestAccountContract(t *testing.T) {
 	}
 }
 
+// A fee is published with its pricing's tax, as its own copy: the tax code
+// for what it sells, or that it's never taxed. A fee whose pricing says
+// nothing has none, and the billing profile's default applies.
+func TestAccountContract_FeeTax(t *testing.T) {
+	startsAt := time.Date(2026, time.May, 18, 0, 0, 0, 0, time.UTC)
+	coded := fee("colo-cabinet", "Cabinet", billingv1alpha1.ChargeTypeRecurring, "1200.00")
+	coded.Spec.Tax = &billingv1alpha1.PricingTax{Code: "txcd_10103001"}
+	untaxed := fee("deposit", "Deposit", billingv1alpha1.ChargeTypeOneTime, "500.00")
+	no := false
+	untaxed.Spec.Tax = &billingv1alpha1.PricingTax{Taxable: &no}
+	plain := fee("support", "Support", billingv1alpha1.ChargeTypeRecurring, "300.00")
+	offer := publishedOffer("acme-tax", billingv1alpha1.OfferLaunchStageGA, coded, untaxed, plain)
+
+	got := accountContract(contractEntitlement("acme-tax", startsAt), offer, 1, time.Now())
+	if got == nil || len(got.Fees) != 3 {
+		t.Fatalf("accountContract() = %+v, want three fees", got)
+	}
+	if tax := got.Fees[0].Tax; tax == nil || tax.Code != "txcd_10103001" || !tax.IsTaxable() {
+		t.Errorf("coded fee tax = %+v, want the pricing's code", tax)
+	}
+	if tax := got.Fees[1].Tax; tax == nil || tax.IsTaxable() {
+		t.Errorf("untaxed fee tax = %+v, want not taxable", tax)
+	}
+	if got.Fees[2].Tax != nil {
+		t.Errorf("fee without tax on its pricing = %+v, want none", got.Fees[2].Tax)
+	}
+	if got.Fees[0].Tax == offer.Spec.ServicePricings[0].Spec.Tax {
+		t.Error("the fee shares its tax with the Offer's snapshot, want a copy")
+	}
+}
+
 func TestReconcileContract(t *testing.T) {
 	startsAt := time.Date(2026, time.April, 18, 0, 0, 0, 0, time.UTC)
 

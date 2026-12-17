@@ -26,6 +26,10 @@ spec:
     - billing.miloapis.com/invoices.get
     - billing.miloapis.com/invoices/status.get
     - billing.miloapis.com/invoices.watch
+    # The ledger is worked out from the account's invoices, so whoever can
+    # read those can read it.
+    - usage.billing.miloapis.com/billingaccountledgers.get
+    - usage.billing.miloapis.com/billingaccountledgers.list
     - billing.miloapis.com/billingarrangementapplications.list
     - billing.miloapis.com/billingarrangementapplications.get
     - billing.miloapis.com/billingarrangementapplications/status.get
