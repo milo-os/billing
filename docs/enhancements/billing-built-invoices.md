@@ -633,13 +633,29 @@ location unless it's given one, so each place is its own service: changing
 or ending one leaves the others. The account's contract, prices and
 discounts list a fee once for each place.
 
-As [Pricing by Location][location-pricing] describes: every line for a
-service at a location says where it is ("Colocation Rack · Dallas"), with
-the note in its description and the SKU and location in metadata. A price
-taxed where it's delivered is written against the Stripe Product for that
-price and Location, which carries the facility's address as a performance
-location. Nothing here changes that design. It only means the invoice run
-writes those lines instead of OpenMeter.
+Every line for a service at a location says where it is, by its city
+("Colocation Rack · Dallas"), and carries the Location (`location`) with its
+SKU for the provider's metadata and reports. A Location without a city goes
+by its name. A line never says which facility. A [staff
+line](#one-time-fees-and-staff-lines) for a catalog item sold at certain
+places has to say which of them it's at.
+
+A price says whose address it's taxed at (`spec.tax.location`):
+
+| `tax.location` | Taxed at | For |
+|---|---|---|
+| `Customer`, the default | the customer's address | what's used from anywhere, such as compute |
+| `Facility` | the facility behind the line's Location | what's delivered at a place, such as rack space, power and installs |
+
+A price taxed at the facility has to list where it's sold, so every line for
+it has a Location. A customer's own price is taxed where its list price is.
+Usage can't be taxed there until its meter says where it was. The facility's
+address is the invoicing provider's: billing only names the Location.
+
+As [Pricing by Location][location-pricing] describes, the provider writes
+such a line against the Stripe Product for that price and Location, which
+carries the facility's address as a performance location. It refuses one it
+has no address for, rather than tax it somewhere else.
 
 ### Upcoming Invoices and Previews
 
@@ -1069,5 +1085,7 @@ billing to one invoicing provider. Rejected.
   Offer, from its next renewal.
 - 2026-12-17: An account can move onto another Offer from a date, without a
   contract. The contract, its term and its stop go next.
+- 2026-12-17: Invoice lines say which Location they're at, and a price can be
+  taxed at its facility.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953

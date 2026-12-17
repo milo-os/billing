@@ -86,6 +86,8 @@ type Service struct {
 	// Pricing is the name of the pricing on the service's latest Offer
 	// line, for the invoice line's description, SKU and tax code.
 	Pricing string
+	// Location is the Milo Location it's supplied at, if it's at one.
+	Location string
 	// OneTime is a fee charged once, for OncePeriod.
 	OneTime bool
 	// OncePeriod is the period a one-time fee is for: its supply date.

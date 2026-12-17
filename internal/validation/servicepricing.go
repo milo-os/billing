@@ -109,7 +109,7 @@ func validateBasedOnSpec(spec, list *billingv1alpha1.ServicePricingSpec, fldPath
 	same("pricingUnit", spec.PricingUnit, list.PricingUnit)
 	same("currency", spec.Currency, list.Currency)
 	same("sku", spec.SKU, list.SKU)
-	if taxCode(spec.Tax) != taxCode(list.Tax) || spec.Tax.IsTaxable() != list.Tax.IsTaxable() {
+	if taxCode(spec.Tax) != taxCode(list.Tax) || spec.Tax.IsTaxable() != list.Tax.IsTaxable() || spec.Tax.AtFacility() != list.Tax.AtFacility() {
 		allErrs = append(allErrs, field.Invalid(fldPath.Child("tax"), spec.Tax,
 			"must match tax of the pricing it's based on"))
 	}
@@ -286,6 +286,17 @@ func validateServicePricingSpec(spec *billingv1alpha1.ServicePricingSpec, fldPat
 		))
 	}
 
+	if spec.Tax.AtFacility() {
+		path := fldPath.Child("tax", "location")
+		switch {
+		case spec.ChargeType == billingv1alpha1.ChargeTypeUsage:
+			allErrs = append(allErrs, field.Invalid(path, spec.Tax.Location,
+				"only a OneTime or Recurring fee can be taxed at its facility; usage doesn't say where it was"))
+		case len(spec.Locations) == 0:
+			allErrs = append(allErrs, field.Required(fldPath.Child("locations"),
+				"a fee taxed at its facility has to list where it's sold"))
+		}
+	}
 	switch spec.ChargeType {
 	case billingv1alpha1.ChargeTypeUsage:
 		if spec.ServiceRef == "" {

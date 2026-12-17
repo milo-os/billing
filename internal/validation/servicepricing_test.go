@@ -713,6 +713,12 @@ func testLocation(name, class, project string) *unstructured.Unstructured {
 	return loc
 }
 
+// taxedThere is a pricing taxed at the facility, not the customer's address.
+func taxedThere(sp *billingv1alpha1.ServicePricing) *billingv1alpha1.ServicePricing {
+	sp.Spec.Tax = &billingv1alpha1.PricingTax{Code: "txcd_20030000", Location: billingv1alpha1.TaxLocationFacility}
+	return sp
+}
+
 func soldAt(names ...string) []billingv1alpha1.PricingLocation {
 	var out []billingv1alpha1.PricingLocation
 	for _, n := range names {
@@ -754,6 +760,9 @@ func TestValidateServicePricingCreate_Locations(t *testing.T) {
 			p.Spec.Locations = soldAt("us-central-1")
 			return p
 		}(), "only a OneTime or Recurring fee"},
+		{"taxed at its facility", taxedThere(rack("chi-1")), ""},
+		{"taxed at its facility, wherever that is", taxedThere(rack()), "spec.locations: Required value: a fee taxed at its facility"},
+		{"usage taxed at its facility", taxedThere(usagePricing("compute.datumapis.com", billingv1alpha1.PricingRate{Flat: "1"})), "usage doesn't say where it was"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ValidateServicePricingCreate(ctx, c, tc.pricing, sellFrom).ToAggregate()
@@ -792,6 +801,18 @@ func TestValidateBasedOnLocations(t *testing.T) {
 	path := field.NewPath("spec")
 	if errs := validateBasedOnSpec(spec("chi-1", "us-central-1"), spec("us-central-1", "chi-1"), path); len(errs) > 0 {
 		t.Errorf("the same places in another order: %v", errs)
+	}
+	// And taxed where its list price is.
+	list, own := spec("chi-1"), spec("chi-1")
+	list.Tax = &billingv1alpha1.PricingTax{Code: "txcd_20030000", Location: billingv1alpha1.TaxLocationFacility}
+	own.Tax = &billingv1alpha1.PricingTax{Code: "txcd_20030000"}
+	if errs := validateBasedOnSpec(own, list, path); len(errs) != 1 || errs[0].Field != "spec.tax" {
+		t.Errorf("taxed at the customer's address: errors = %v, want one on spec.tax", errs)
+	}
+	own.Tax.Location = billingv1alpha1.TaxLocationCustomer
+	list.Tax.Location = ""
+	if errs := validateBasedOnSpec(own, list, path); len(errs) > 0 {
+		t.Errorf("the default, said: %v", errs)
 	}
 	for name, got := range map[string]*billingv1alpha1.ServicePricingSpec{"fewer": spec("chi-1"), "none": spec()} {
 		if errs := validateBasedOnSpec(got, spec("us-central-1", "chi-1"), path); len(errs) != 1 || errs[0].Field != "spec.locations" {

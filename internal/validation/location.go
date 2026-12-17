@@ -25,6 +25,36 @@ var locationGVK = schema.GroupVersionKind{
 	Kind:    "Location",
 }
 
+// locationCityKey is the topology key with a Location's city.
+const locationCityKey = "topology.datum.net/city"
+
+// LocationDisplayName is what customers call a Location: its city, as in
+// "Colocation Rack · Dallas", or its name when it doesn't say. Never its
+// facility. One that's gone since goes by its name.
+func LocationDisplayName(ctx context.Context, c client.Reader, name string) (string, error) {
+	loc := &unstructured.Unstructured{}
+	loc.SetGroupVersionKind(locationGVK)
+	if err := c.Get(ctx, client.ObjectKey{Name: name}, loc); err != nil {
+		if apimeta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
+			return name, nil
+		}
+		return "", fmt.Errorf("reading Location %s: %w", name, err)
+	}
+	topology, _, _ := unstructured.NestedStringMap(loc.Object, "spec", "topology")
+	if city := topology[locationCityKey]; city != "" {
+		return city, nil
+	}
+	return name, nil
+}
+
+// AtLocation is an invoice line's name for a product supplied at a place.
+func AtLocation(product, place string) string {
+	if place == "" {
+		return product
+	}
+	return product + " · " + place
+}
+
 // validateSellLocation checks that billing sells from a Location: it's
 // declared on the platform control plane, where c reads, and its class is
 // one of classes. A customer's own Locations are declared in their project's

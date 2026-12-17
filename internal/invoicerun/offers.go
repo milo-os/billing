@@ -147,7 +147,7 @@ func ServicesFromOffers(offers []OfferAt, openMeter OpenMeterPeriods) ([]Service
 				// The same one-time fee is charged once, whichever Offers
 				// carry it.
 			default:
-				out[j].Pricing = sp.Name
+				out[j].Pricing, out[j].Location = sp.Name, sp.Location
 				out[j].Terms = append(out[j].Terms, terms)
 				if sp.EndsAt == nil && end != nil && end.Before(effective) {
 					// Fewer periods than it's had already: it ends now, and
@@ -178,7 +178,7 @@ func ServicesFromOffers(offers []OfferAt, openMeter OpenMeterPeriods) ([]Service
 func serviceOf(sp billingv1alpha1.ServicePricingSnapshot, key string, from time.Time, openMeter *OpenMeterPeriods) (Service, error) {
 	// Services bill whole days, and an Offer applies from the moment staff
 	// moved the account onto it.
-	svc := Service{Key: key, Pricing: sp.Name, StartsAt: from.Truncate(24 * time.Hour)}
+	svc := Service{Key: key, Pricing: sp.Name, Location: sp.Location, StartsAt: from.Truncate(24 * time.Hour)}
 	if sp.StartsAt != nil {
 		svc.StartsAt = sp.StartsAt.UTC()
 	}

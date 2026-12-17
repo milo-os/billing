@@ -68,7 +68,7 @@ func (r *InvoiceRunReconciler) buildServiceInvoice(ctx context.Context, run *acc
 	if err != nil {
 		return fmt.Errorf("working out separate invoice %s: %w", current.Name, err)
 	}
-	want := invoiceLines(lines, run.services, run.pricings, nil)
+	want := invoiceLines(lines, run, nil)
 
 	draft := current.DeepCopy()
 	if draft.Spec.Send == billingv1alpha1.InvoiceDraftSendNow {
