@@ -11,6 +11,7 @@ import (
 
 // BillingAccountStatusApplyConfiguration represents a declarative configuration of the BillingAccountStatus type for use
 // with apply.
+//
 // BillingAccountStatus defines the observed state of a BillingAccount.
 type BillingAccountStatusApplyConfiguration struct {
 	// Phase represents the current lifecycle phase of the billing account.
@@ -51,6 +52,12 @@ type BillingAccountStatusApplyConfiguration struct {
 	// without reading the Offer: usage rates and fixed fees, each before its
 	// discount, which is also given. Cleared when the account has no published Offer.
 	Prices []BillingAccountPriceApplyConfiguration `json:"prices,omitempty"`
+	// Services is what the account has, other than its usage: each Recurring
+	// or OneTime fee on its Offer, where it's supplied and when it renews, so
+	// customers can see it without reading the entitlement or the Offer. One
+	// taken off the Offer stays until the last period it's billed for ends.
+	// Cleared when the account has no published Offer.
+	Services []BillingAccountServiceApplyConfiguration `json:"services,omitempty"`
 	// ObservedGeneration is the most recent generation observed by the controller.
 	ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
 }
@@ -144,6 +151,19 @@ func (b *BillingAccountStatusApplyConfiguration) WithPrices(values ...*BillingAc
 			panic("nil value passed to WithPrices")
 		}
 		b.Prices = append(b.Prices, *values[i])
+	}
+	return b
+}
+
+// WithServices adds the given value to the Services field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Services field.
+func (b *BillingAccountStatusApplyConfiguration) WithServices(values ...*BillingAccountServiceApplyConfiguration) *BillingAccountStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithServices")
+		}
+		b.Services = append(b.Services, *values[i])
 	}
 	return b
 }

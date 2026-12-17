@@ -408,6 +408,17 @@ type BillingAccountStatus struct {
 	// +listType=atomic
 	Prices []BillingAccountPrice `json:"prices,omitempty"`
 
+	// Services is what the account has, other than its usage: each Recurring
+	// or OneTime fee on its Offer, where it's supplied and when it renews, so
+	// customers can see it without reading the entitlement or the Offer. One
+	// taken off the Offer stays until the last period it's billed for ends.
+	// Cleared when the account has no published Offer.
+	//
+	// +kubebuilder:validation:Optional
+	// +listType=map
+	// +listMapKey=key
+	Services []BillingAccountService `json:"services,omitempty"`
+
 	// ObservedGeneration is the most recent generation observed by the controller.
 	//
 	// +kubebuilder:validation:Optional
@@ -875,6 +886,147 @@ type BillingAccountPrice struct {
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=100
 	DiscountPercentage int32 `json:"discountPercentage,omitempty"`
+}
+
+// BillingAccountService is one service the account has. A change to its
+// quantity or price shows as soon as it's made, and is billed from its next
+// renewal. Its dates are unset until billing builds the account's invoices.
+// Like BillingAccountPrice, it doesn't name the Offer.
+type BillingAccountService struct {
+	// Key tells the service apart from the account's others. A changed
+	// service keeps it.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Key string `json:"key"`
+
+	// DisplayName is what the service is called (e.g. "Colocation Rack"),
+	// without its location.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=128
+	DisplayName string `json:"displayName,omitempty"`
+
+	// Description says what the service is for.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=1000
+	Description string `json:"description,omitempty"`
+
+	// ServiceRef is the platform service it belongs to (e.g.
+	// "colocation.datumapis.com"). Empty for one that isn't for any.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=253
+	ServiceRef string `json:"serviceRef,omitempty"`
+
+	// Location is where the service is supplied. Unset for one that isn't
+	// at any one place.
+	//
+	// +kubebuilder:validation:Optional
+	Location *ServiceLocation `json:"location,omitempty"`
+
+	// ChargeType is Recurring for a service charged every interval, or
+	// OneTime for one charged once.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Enum=OneTime;Recurring
+	ChargeType ChargeType `json:"chargeType"`
+
+	// Quantity is how many of the service the account has.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	Quantity int32 `json:"quantity,omitempty"`
+
+	// PricingUnit is what one of the quantity is (e.g. "rack"). Empty when
+	// the quantity is a count of the service.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=64
+	PricingUnit string `json:"pricingUnit,omitempty"`
+
+	// Currency is the ISO 4217 currency code of amount.
+	//
+	// +kubebuilder:validation:Required
+	Currency string `json:"currency"`
+
+	// Amount is the price of one, before discount, as a decimal string in
+	// currency (e.g. "2400.00"). The service is charged quantity times it,
+	// every interval for a Recurring one.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^(0|[1-9]\d*)(\.\d+)?$`
+	Amount string `json:"amount,omitempty"`
+
+	// DiscountPercentage is the discount off amount, a whole number up to
+	// 100. Empty when it has none.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=100
+	DiscountPercentage int32 `json:"discountPercentage,omitempty"`
+
+	// Interval is how often a Recurring service renews: monthly, quarterly
+	// or annual. Empty for a OneTime one.
+	//
+	// +kubebuilder:validation:Optional
+	Interval ChargeInterval `json:"interval,omitempty"`
+
+	// BillingTiming is whether a Recurring service is billed at the start of
+	// each period or at its end. Empty for a OneTime one.
+	//
+	// +kubebuilder:validation:Optional
+	BillingTiming BillingTiming `json:"billingTiming,omitempty"`
+
+	// ServicePeriod is when a OneTime service was, or will be, supplied,
+	// such as an install date. Unset when it's the day it's charged.
+	//
+	// +kubebuilder:validation:Optional
+	ServicePeriod *ServicePeriod `json:"servicePeriod,omitempty"`
+
+	// StartsAt is when the customer got a Recurring service, at midnight UTC.
+	//
+	// +kubebuilder:validation:Optional
+	StartsAt *metav1.Time `json:"startsAt,omitempty"`
+
+	// NextRenewalAt is when its next period starts, or its first for one
+	// that hasn't started. Unset when it has no more.
+	//
+	// +kubebuilder:validation:Optional
+	NextRenewalAt *metav1.Time `json:"nextRenewalAt,omitempty"`
+
+	// EndsAt is when the last period it's billed for ends, once it has an
+	// end.
+	//
+	// +kubebuilder:validation:Optional
+	EndsAt *metav1.Time `json:"endsAt,omitempty"`
+
+	// LastBilledPeriod is the last period billed for it. Unset until its
+	// first invoice.
+	//
+	// +kubebuilder:validation:Optional
+	LastBilledPeriod *BilledPeriod `json:"lastBilledPeriod,omitempty"`
+}
+
+// ServiceLocation is where a service is supplied, as customers know it. The
+// facility there, and its address, aren't part of it.
+type ServiceLocation struct {
+	// Name is the metadata.name of the Milo Location (e.g. "us-central-1").
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Name string `json:"name"`
+
+	// DisplayName is its city (e.g. "Dallas"), as invoices show it, or its
+	// name when it has none.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	DisplayName string `json:"displayName"`
 }
 
 // BillingAccount is the Schema for the billingaccounts API. It represents a

@@ -509,6 +509,18 @@ spec:
                               maxLength: 64
                               pattern: ^[A-Za-z0-9][A-Za-z0-9_.-]*$
                               type: string
+                            location:
+                              description: |-
+                                Location is whose address the charge is taxed at. Customer, the
+                                default, suits what's used from anywhere. Facility is for what's
+                                delivered at a place, such as rack space and power: each line is
+                                taxed at the facility behind its Location, whatever the customer's
+                                address. A fee taxed there has to list its locations. The facility's
+                                address is the invoicing provider's, and nobody else sees it.
+                              enum:
+                              - Customer
+                              - Facility
+                              type: string
                             taxable:
                               description: |-
                                 Taxable is false for a charge that's never taxed, wherever the
@@ -991,6 +1003,193 @@ spec:
                   type: object
                 type: array
                 x-kubernetes-list-type: atomic
+              services:
+                description: |-
+                  Services is what the account has, other than its usage: each Recurring
+                  or OneTime fee on its Offer, where it's supplied and when it renews, so
+                  customers can see it without reading the entitlement or the Offer. One
+                  taken off the Offer stays until the last period it's billed for ends.
+                  Cleared when the account has no published Offer.
+                items:
+                  description: |-
+                    BillingAccountService is one service the account has. A change to its
+                    quantity or price shows as soon as it's made, and is billed from its next
+                    renewal. Its dates are unset until billing builds the account's invoices.
+                    Like BillingAccountPrice, it doesn't name the Offer.
+                  properties:
+                    amount:
+                      description: |-
+                        Amount is the price of one, before discount, as a decimal string in
+                        currency (e.g. "2400.00"). The service is charged quantity times it,
+                        every interval for a Recurring one.
+                      pattern: ^(0|[1-9]\d*)(\.\d+)?$
+                      type: string
+                    billingTiming:
+                      description: |-
+                        BillingTiming is whether a Recurring service is billed at the start of
+                        each period or at its end. Empty for a OneTime one.
+                      enum:
+                      - InAdvance
+                      - InArrears
+                      type: string
+                    chargeType:
+                      allOf:
+                      - enum:
+                        - Usage
+                        - OneTime
+                        - Recurring
+                      - enum:
+                        - OneTime
+                        - Recurring
+                      description: |-
+                        ChargeType is Recurring for a service charged every interval, or
+                        OneTime for one charged once.
+                      type: string
+                    currency:
+                      description: Currency is the ISO 4217 currency code of amount.
+                      type: string
+                    description:
+                      description: Description says what the service is for.
+                      maxLength: 1000
+                      type: string
+                    discountPercentage:
+                      description: |-
+                        DiscountPercentage is the discount off amount, a whole number up to
+                        100. Empty when it has none.
+                      format: int32
+                      maximum: 100
+                      minimum: 0
+                      type: integer
+                    displayName:
+                      description: |-
+                        DisplayName is what the service is called (e.g. "Colocation Rack"),
+                        without its location.
+                      maxLength: 128
+                      type: string
+                    endsAt:
+                      description: |-
+                        EndsAt is when the last period it's billed for ends, once it has an
+                        end.
+                      format: date-time
+                      type: string
+                    interval:
+                      description: |-
+                        Interval is how often a Recurring service renews: monthly, quarterly
+                        or annual. Empty for a OneTime one.
+                      enum:
+                      - monthly
+                      - quarterly
+                      - annual
+                      type: string
+                    key:
+                      description: |-
+                        Key tells the service apart from the account's others. A changed
+                        service keeps it.
+                      maxLength: 63
+                      minLength: 1
+                      type: string
+                    lastBilledPeriod:
+                      description: |-
+                        LastBilledPeriod is the last period billed for it. Unset until its
+                        first invoice.
+                      properties:
+                        end:
+                          description: End is when the next period starts.
+                          format: date-time
+                          type: string
+                        start:
+                          description: Start is when the period starts.
+                          format: date-time
+                          type: string
+                      required:
+                      - end
+                      - start
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a period must end after it starts
+                        rule: self.end > self.start
+                    location:
+                      description: |-
+                        Location is where the service is supplied. Unset for one that isn't
+                        at any one place.
+                      properties:
+                        displayName:
+                          description: |-
+                            DisplayName is its city (e.g. "Dallas"), as invoices show it, or its
+                            name when it has none.
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                        name:
+                          description: Name is the metadata.name of the Milo Location
+                            (e.g. "us-central-1").
+                          maxLength: 63
+                          minLength: 1
+                          type: string
+                      required:
+                      - displayName
+                      - name
+                      type: object
+                    nextRenewalAt:
+                      description: |-
+                        NextRenewalAt is when its next period starts, or its first for one
+                        that hasn't started. Unset when it has no more.
+                      format: date-time
+                      type: string
+                    pricingUnit:
+                      description: |-
+                        PricingUnit is what one of the quantity is (e.g. "rack"). Empty when
+                        the quantity is a count of the service.
+                      maxLength: 64
+                      type: string
+                    quantity:
+                      description: Quantity is how many of the service the account
+                        has.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    servicePeriod:
+                      description: |-
+                        ServicePeriod is when a OneTime service was, or will be, supplied,
+                        such as an install date. Unset when it's the day it's charged.
+                      properties:
+                        end:
+                          description: End is the last day, as YYYY-MM-DD.
+                          maxLength: 10
+                          pattern: ^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$
+                          type: string
+                        start:
+                          description: Start is the first day, as YYYY-MM-DD.
+                          maxLength: 10
+                          pattern: ^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$
+                          type: string
+                      required:
+                      - end
+                      - start
+                      type: object
+                      x-kubernetes-validations:
+                      - message: the service period can't end before it starts
+                        rule: self.end >= self.start
+                    serviceRef:
+                      description: |-
+                        ServiceRef is the platform service it belongs to (e.g.
+                        "colocation.datumapis.com"). Empty for one that isn't for any.
+                      maxLength: 253
+                      type: string
+                    startsAt:
+                      description: StartsAt is when the customer got a Recurring service,
+                        at midnight UTC.
+                      format: date-time
+                      type: string
+                  required:
+                  - chargeType
+                  - currency
+                  - key
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - key
+                x-kubernetes-list-type: map
             type: object
         type: object
     served: true

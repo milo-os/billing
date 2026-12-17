@@ -43,7 +43,10 @@ const (
 
 // BillingAccountReconciler reconciles a BillingAccount object.
 type BillingAccountReconciler struct {
-	client   client.Client
+	client client.Client
+	// live reads Locations, which aren't worth a cache: few accounts have
+	// services at one, and they hardly change.
+	live     client.Reader
 	recorder record.EventRecorder
 	now      func() time.Time
 }
@@ -58,6 +61,7 @@ type BillingAccountReconciler struct {
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=billingarrangementapplications,verbs=get;list;watch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=billingentitlements,verbs=get;list;watch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=offers,verbs=get;list;watch
+// +kubebuilder:rbac:groups=locations.miloapis.com,resources=locations,verbs=get
 
 func (r *BillingAccountReconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
@@ -368,8 +372,8 @@ func (r *BillingAccountReconciler) reconcileDefaultPaymentMethodCondition(
 // reconcileEntitlementSummary publishes the prices and discounts of the
 // Offer the account is entitled to on status.prices and status.discounts,
 // its entitlement's contract on status.contract, with the
-// ContractRenewalDue condition, and when it's invoiced on
-// status.invoiceSchedule. An account without a BillingEntitlement, or
+// ContractRenewalDue condition, the services it has on status.services, and
+// when it's invoiced on status.invoiceSchedule. An account without a BillingEntitlement, or
 // whose Offer isn't published yet, has none of them. It returns the next
 // time the contract's term state changes, or the zero time.
 func (r *BillingAccountReconciler) reconcileEntitlementSummary(
@@ -392,6 +396,11 @@ func (r *BillingAccountReconciler) reconcileEntitlementSummary(
 	} else if be != nil {
 		account.Status.InvoiceSchedule = be.Status.InvoiceSchedule.DeepCopy()
 	}
+	services, servicesChange, err := r.accountServices(ctx, entitlement, offer, now)
+	if err != nil {
+		return time.Time{}, err
+	}
+	account.Status.Services = services
 
 	var contract *billingv1alpha1.BillingContract
 	if account.Status.Contract != nil {
@@ -412,6 +421,9 @@ func (r *BillingAccountReconciler) reconcileEntitlementSummary(
 			next = recheck
 		}
 	}
+	if !servicesChange.IsZero() && (next.IsZero() || servicesChange.Before(next)) {
+		next = servicesChange
+	}
 	if blocked != "" {
 		apimeta.SetStatusCondition(&account.Status.Conditions, metav1.Condition{
 			Type:               billingv1alpha1.BillingAccountConditionContractRenewalDue,
@@ -424,13 +436,14 @@ func (r *BillingAccountReconciler) reconcileEntitlementSummary(
 	return next, nil
 }
 
-// invoiceScheduleChanged passes an entitlement whose invoice schedule
-// changed, which is on its status.
-func invoiceScheduleChanged() predicate.Predicate {
+// invoicingChanged passes an entitlement whose invoice schedule or services
+// changed, which are on its status.
+func invoicingChanged() predicate.Predicate {
 	return predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
 		before, ok1 := e.ObjectOld.(*billingv1alpha1.BillingEntitlement)
 		after, ok2 := e.ObjectNew.(*billingv1alpha1.BillingEntitlement)
-		return ok1 && ok2 && !apiequality.Semantic.DeepEqual(before.Status.InvoiceSchedule, after.Status.InvoiceSchedule)
+		return ok1 && ok2 && (!apiequality.Semantic.DeepEqual(before.Status.InvoiceSchedule, after.Status.InvoiceSchedule) ||
+			!apiequality.Semantic.DeepEqual(before.Status.Services, after.Status.Services))
 	}}
 }
 
@@ -618,6 +631,122 @@ func accountPrices(offer *billingv1alpha1.Offer) []billingv1alpha1.BillingAccoun
 		prices = append(prices, price)
 	}
 	return prices
+}
+
+// accountServices lists what the account has, in its Offer's order, with the
+// dates billing has for each, then any taken off the Offer whose last billed
+// period hasn't ended. It returns the next time one of those ends, or the
+// zero time.
+func (r *BillingAccountReconciler) accountServices(
+	ctx context.Context,
+	entitlement *billingv1alpha1.BillingEntitlement,
+	offer *billingv1alpha1.Offer,
+	now time.Time,
+) ([]billingv1alpha1.BillingAccountService, time.Time, error) {
+	if entitlement == nil || offer == nil {
+		return nil, time.Time{}, nil
+	}
+	dates := map[string]billingv1alpha1.ServiceBillingStatus{}
+	for _, s := range entitlement.Status.Services {
+		dates[s.Key] = s
+	}
+	places := map[string]string{}
+	var out []billingv1alpha1.BillingAccountService
+	add := func(sp billingv1alpha1.ServicePricingSnapshot) error {
+		svc := accountService(sp)
+		if d, ok := dates[svc.Key]; ok && svc.ChargeType == billingv1alpha1.ChargeTypeRecurring {
+			svc.StartsAt, svc.NextRenewalAt = d.StartsAt.DeepCopy(), d.NextRenewalAt.DeepCopy()
+			svc.EndsAt, svc.LastBilledPeriod = d.EndsAt.DeepCopy(), d.LastBilledPeriod.DeepCopy()
+		}
+		if sp.Location != "" {
+			if _, ok := places[sp.Location]; !ok {
+				place, err := validation.LocationDisplayName(ctx, r.locationReader(), sp.Location)
+				if err != nil {
+					return err
+				}
+				places[sp.Location] = place
+			}
+			svc.Location = &billingv1alpha1.ServiceLocation{Name: sp.Location, DisplayName: places[sp.Location]}
+		}
+		out = append(out, svc)
+		delete(dates, svc.Key)
+		return nil
+	}
+
+	for _, sp := range offer.Spec.ServicePricings {
+		if sp.Spec.ChargeType == billingv1alpha1.ChargeTypeUsage {
+			continue
+		}
+		if err := add(sp); err != nil {
+			return nil, time.Time{}, err
+		}
+	}
+
+	// What's left was on an earlier Offer. Those still running are read from
+	// the latest that had them.
+	var next time.Time
+	for key, d := range dates {
+		if d.EndsAt == nil || !d.EndsAt.After(now) || (d.StartsAt != nil && !d.EndsAt.After(d.StartsAt.Time)) {
+			delete(dates, key)
+			continue
+		}
+		if next.IsZero() || d.EndsAt.Time.Before(next) {
+			next = d.EndsAt.Time
+		}
+	}
+	for i := len(entitlement.Status.Offers) - 1; i >= 0 && len(dates) > 0; i-- {
+		var earlier billingv1alpha1.Offer
+		if err := r.client.Get(ctx, types.NamespacedName{Name: entitlement.Status.Offers[i].Name}, &earlier); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, time.Time{}, fmt.Errorf("getting offer %q: %w", entitlement.Status.Offers[i].Name, err)
+		}
+		for _, sp := range earlier.Spec.ServicePricings {
+			if _, ok := dates[validation.SnapshotServiceKey(sp)]; !ok || sp.Spec.ChargeType != billingv1alpha1.ChargeTypeRecurring {
+				continue
+			}
+			if err := add(sp); err != nil {
+				return nil, time.Time{}, err
+			}
+		}
+	}
+	return out, next, nil
+}
+
+// locationReader reads Locations from the API server, or from the client
+// when there's no separate one, as in tests.
+func (r *BillingAccountReconciler) locationReader() client.Reader {
+	if r.live != nil {
+		return r.live
+	}
+	return r.client
+}
+
+// accountService is an Offer line's fee as a service, without its place and
+// dates.
+func accountService(sp billingv1alpha1.ServicePricingSnapshot) billingv1alpha1.BillingAccountService {
+	svc := billingv1alpha1.BillingAccountService{
+		Key:           validation.SnapshotServiceKey(sp),
+		DisplayName:   sp.Spec.DisplayName,
+		Description:   sp.Spec.Description,
+		ServiceRef:    sp.Spec.ServiceRef,
+		ChargeType:    sp.Spec.ChargeType,
+		Quantity:      validation.SnapshotQuantity(sp),
+		PricingUnit:   sp.Spec.PricingUnit,
+		Currency:      sp.Spec.Currency,
+		Amount:        sp.Spec.Amount,
+		BillingTiming: validation.SnapshotBillingTiming(sp),
+	}
+	if sp.Discount != nil {
+		svc.DiscountPercentage = sp.Discount.Percentage
+	}
+	if sp.Spec.ChargeType == billingv1alpha1.ChargeTypeRecurring {
+		svc.Interval = sp.Spec.Interval
+	} else {
+		svc.ServicePeriod = sp.ServicePeriod.DeepCopy()
+	}
+	return svc
 }
 
 // accountContract summarises the entitlement's contract with the fixed fees
@@ -1022,6 +1151,7 @@ func pickReadinessInvoice(invoices []billingv1alpha1.Invoice) *billingv1alpha1.I
 // SetupWithManager sets up the controller with the Manager.
 func (r *BillingAccountReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	r.client = mgr.GetClient()
+	r.live = mgr.GetAPIReader()
 	r.recorder = mgr.GetEventRecorderFor(eventRecorderName) //nolint:staticcheck // SA1019: the events/v1 recorder can't set annotations, which timeline events need.
 
 	return ctrl.NewControllerManagedBy(mgr).
@@ -1116,7 +1246,7 @@ func (r *BillingAccountReconciler) SetupWithManager(mgr ctrl.Manager) error {
 					}}
 				},
 			),
-			builder.WithPredicates(predicate.Or(predicate.GenerationChangedPredicate{}, invoiceScheduleChanged())),
+			builder.WithPredicates(predicate.Or(predicate.GenerationChangedPredicate{}, invoicingChanged())),
 		).
 		// Publishing an Offer writes its snapshot, discounts included.
 		Watches(&billingv1alpha1.Offer{},

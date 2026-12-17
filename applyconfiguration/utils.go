@@ -50,6 +50,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.BillingAccountPriceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccountRef"):
 		return &apiv1alpha1.BillingAccountRefApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccountService"):
+		return &apiv1alpha1.BillingAccountServiceApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccountSpec"):
 		return &apiv1alpha1.BillingAccountSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccountStatus"):
@@ -282,6 +284,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.ProjectRefApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ServiceBillingStatus"):
 		return &apiv1alpha1.ServiceBillingStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("ServiceLocation"):
+		return &apiv1alpha1.ServiceLocationApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ServicePeriod"):
 		return &apiv1alpha1.ServicePeriodApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ServicePricing"):
