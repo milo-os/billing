@@ -257,11 +257,15 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 					return fmt.Errorf("creating the usage query client: %w", err)
 				}
 				setupLog.Info("invoice run on: building, freezing and sending accounts' invoice drafts")
-				if err = (&controller.InvoiceRunReconciler{
+				run := &controller.InvoiceRunReconciler{
 					Usage:  &controller.UsageQueryPricer{Client: usageClient},
 					Limits: limits,
-				}).SetupWithManager(mgr); err != nil {
+				}
+				if err = run.SetupWithManager(mgr); err != nil {
 					return fmt.Errorf("creating invoice run controller: %w", err)
+				}
+				if err = (&controller.InvoicePreviewReconciler{Run: run}).SetupWithManager(mgr); err != nil {
+					return fmt.Errorf("creating invoice preview controller: %w", err)
 				}
 				if err = (&controller.InvoiceSendReconciler{}).SetupWithManager(mgr); err != nil {
 					return fmt.Errorf("creating invoice send controller: %w", err)

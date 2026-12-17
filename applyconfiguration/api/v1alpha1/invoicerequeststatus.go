@@ -14,13 +14,21 @@ import (
 // with apply.
 //
 // InvoiceRequestStatus defines the observed state of an InvoiceRequest.
-// Written only by the invoicing provider.
+// Written by the invoicing provider, and by billing for an account it
+// invoices.
 type InvoiceRequestStatusApplyConfiguration struct {
 	// Phase is Pending until the provider finishes the request, then
 	// Succeeded or Failed.
 	Phase *apiv1alpha1.InvoiceRequestPhase `json:"phase,omitempty"`
 	// CurrencyCode is the ISO 4217 currency of the amounts.
 	CurrencyCode *string `json:"currencyCode,omitempty"`
+	// InvoiceDate is the date of the invoice a Preview shows, for an account
+	// billing invoices.
+	InvoiceDate *v1.Time `json:"invoiceDate,omitempty"`
+	// InvoiceLines are the invoice's lines as billing builds them, staff's
+	// included, for an account it invoices. The invoicing provider works out
+	// their tax, and completes lines, tax and the totals from them.
+	InvoiceLines []InvoiceLineApplyConfiguration `json:"invoiceLines,omitempty"`
 	// Lines are the invoice's charges.
 	Lines []InvoiceRequestLineApplyConfiguration `json:"lines,omitempty"`
 	// Total is the sum of the lines, before tax, as a decimal string.
@@ -75,6 +83,27 @@ func (b *InvoiceRequestStatusApplyConfiguration) WithPhase(value apiv1alpha1.Inv
 // If called multiple times, the CurrencyCode field is set to the value of the last call.
 func (b *InvoiceRequestStatusApplyConfiguration) WithCurrencyCode(value string) *InvoiceRequestStatusApplyConfiguration {
 	b.CurrencyCode = &value
+	return b
+}
+
+// WithInvoiceDate sets the InvoiceDate field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the InvoiceDate field is set to the value of the last call.
+func (b *InvoiceRequestStatusApplyConfiguration) WithInvoiceDate(value v1.Time) *InvoiceRequestStatusApplyConfiguration {
+	b.InvoiceDate = &value
+	return b
+}
+
+// WithInvoiceLines adds the given value to the InvoiceLines field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the InvoiceLines field.
+func (b *InvoiceRequestStatusApplyConfiguration) WithInvoiceLines(values ...*InvoiceLineApplyConfiguration) *InvoiceRequestStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithInvoiceLines")
+		}
+		b.InvoiceLines = append(b.InvoiceLines, *values[i])
+	}
 	return b
 }
 

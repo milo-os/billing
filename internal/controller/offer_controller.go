@@ -65,7 +65,7 @@ func (r *OfferReconciler) Reconcile(ctx context.Context, req reconcile.Request) 
 
 	case billingv1alpha1.OfferLaunchStageGA:
 		if len(offer.Spec.ServicePricings) == 0 {
-			snapshots, err := r.buildSnapshots(ctx, &offer)
+			snapshots, err := offerSnapshots(ctx, r.client, &offer)
 			if err != nil {
 				apimeta.SetStatusCondition(&newStatus.Conditions, metav1.Condition{
 					Type:               ConditionTypeReady,
@@ -271,7 +271,9 @@ func (r *OfferReconciler) Reconcile(ctx context.Context, req reconcile.Request) 
 	return r.updateStatusIfNeeded(ctx, &offer, newStatus)
 }
 
-func (r *OfferReconciler) buildSnapshots(ctx context.Context, offer *billingv1alpha1.Offer) ([]billingv1alpha1.ServicePricingSnapshot, error) {
+// offerSnapshots is what an Offer's servicePricings are when it's published:
+// each pricing it refers to, with the reference's terms.
+func offerSnapshots(ctx context.Context, c client.Reader, offer *billingv1alpha1.Offer) ([]billingv1alpha1.ServicePricingSnapshot, error) {
 	if len(offer.Spec.ServicePricingRefs) == 0 {
 		return nil, fmt.Errorf("GA Offer has no servicePricingRefs to snapshot")
 	}
@@ -280,7 +282,7 @@ func (r *OfferReconciler) buildSnapshots(ctx context.Context, offer *billingv1al
 	for _, ref := range offer.Spec.ServicePricingRefs {
 		key := validation.ServicePricingRefKey(ref)
 		var sp billingv1alpha1.ServicePricing
-		if err := r.client.Get(ctx, key, &sp); err != nil {
+		if err := c.Get(ctx, key, &sp); err != nil {
 			return nil, fmt.Errorf("resolving servicePricingRef %s: %w", key, err)
 		}
 		var discount *billingv1alpha1.Discount

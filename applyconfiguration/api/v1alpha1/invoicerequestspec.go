@@ -31,6 +31,11 @@ type InvoiceRequestSpecApplyConfiguration struct {
 	// labelled with ContractBillingAccountLabel and
 	// ContractOrganizationLabel, usually still at launch stage Draft.
 	ContractDraft *InvoiceRequestContractDraftApplyConfiguration `json:"contractDraft,omitempty"`
+	// OfferChange, on a Preview, previews the account's next invoice as if
+	// it were moved onto another Offer, usually one still at launch stage
+	// Draft. Nothing changes for the account. Only for an account billing
+	// invoices.
+	OfferChange *InvoiceRequestOfferChangeApplyConfiguration `json:"offerChange,omitempty"`
 }
 
 // InvoiceRequestSpecApplyConfiguration constructs a declarative configuration of the InvoiceRequestSpec type for use with
@@ -68,5 +73,13 @@ func (b *InvoiceRequestSpecApplyConfiguration) WithDraft(value bool) *InvoiceReq
 // If called multiple times, the ContractDraft field is set to the value of the last call.
 func (b *InvoiceRequestSpecApplyConfiguration) WithContractDraft(value *InvoiceRequestContractDraftApplyConfiguration) *InvoiceRequestSpecApplyConfiguration {
 	b.ContractDraft = value
+	return b
+}
+
+// WithOfferChange sets the OfferChange field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the OfferChange field is set to the value of the last call.
+func (b *InvoiceRequestSpecApplyConfiguration) WithOfferChange(value *InvoiceRequestOfferChangeApplyConfiguration) *InvoiceRequestSpecApplyConfiguration {
+	b.OfferChange = value
 	return b
 }

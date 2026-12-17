@@ -154,6 +154,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.InvoiceRequestInvoiceRefApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRequestLine"):
 		return &apiv1alpha1.InvoiceRequestLineApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRequestOfferChange"):
+		return &apiv1alpha1.InvoiceRequestOfferChangeApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRequestSpec"):
 		return &apiv1alpha1.InvoiceRequestSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRequestStatus"):
