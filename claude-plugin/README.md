@@ -2,7 +2,7 @@
 
 A Claude Code plugin for billing on Datum Cloud. It teaches Claude to explain
 what you're spending and what drives it, and to answer questions about your
-invoices, payment problems, contract, prices and credits.
+invoices, payment problems, services, prices and credits.
 
 | Skill | Use it to |
 | --- | --- |
@@ -10,12 +10,12 @@ invoices, payment problems, contract, prices and credits.
 | `usage-spike` | Find the meter, the day and the project, region or load balancer behind a jump in usage. |
 | `billing-problems` | Work out why billing isn't working (a failed or expired card, an overdue invoice, a suspended account) and what fixes it. |
 | `invoices` | List invoices with their status, amount due and due date, and get the link to view or pay one. |
-| `contract` | Read a contract's fees, billing day and term, and when it renews or ends. |
+| `contract` | See what services you have, where they are, what they cost, and when each renews or ends. |
 | `prices-and-credits` | See what your account pays per unit, your discounts, and how much credit is left. |
 
 Claude picks the skill from what you ask, for example "what am I spending
 this month?", "why did my egress jump last week?", "is my last invoice
-paid?" or "when does our contract renew?".
+paid?" or "when do our racks renew?".
 
 Claude reads billing; it doesn't change it. You add payment methods, change
 the default one and pay invoices on your organization's **Billing** page in

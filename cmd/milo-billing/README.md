@@ -2,7 +2,7 @@
 
 The [datumctl](https://github.com/datum-cloud/datumctl) billing plugin. It
 shows metered usage and spend for an organization or project, and the billing
-account it is billed to: prices, discounts, contract, credits, invoices and
+account it is billed to: prices, discounts, services, credits, invoices and
 payment methods. It reads with your datumctl session, the same APIs the cloud
 portal's Usage and Billing pages use, and changes nothing.
 
@@ -14,7 +14,7 @@ datumctl plugin install billing
 | --- | --- |
 | `datumctl billing usage` | Usage and spend per meter, for a billing cycle or date range |
 | `datumctl billing meters` | The meters usage is reported for, with units and dimensions |
-| `datumctl billing account` | The billing account: status, payment terms, discounts and contract |
+| `datumctl billing account` | The billing account: status, payment terms, discounts and services |
 | `datumctl billing prices` | What the account is charged: usage rates, fees and discounts; `--public` for Datum's public price list |
 | `datumctl billing estimate` | What a month of expected usage costs, tier by tier, at the account's prices or the public ones |
 | `datumctl billing credits` | Credits and balance, and the current billing period so far |
@@ -92,7 +92,7 @@ Billing accounts belong to the organization, so these need an organization
 role (Viewer, Editor or Owner), even for a project you can see usage in.
 
 ```sh
-# Status, payment terms, default payment method, discounts and contract
+# Status, payment terms, default payment method, discounts and services
 datumctl billing account
 
 # What the account is charged; narrow a long list
@@ -133,12 +133,11 @@ Discounts:       Discounts on 2 of the account's 3 prices
   20% off ALB Egress
   10% off Dedicated server
 
-Contract
-  Contract since 18 April 2026, with 1 fixed fee, plus usage at the account's rates. 36-month term, until 18 April 2029. Then it renews for 12 months at a time, at the same prices.
-  Bills on the 18th of each month, the day it starts.
-
-FEE                PRICE                         DISCOUNT                  BILLED       ENDS
-Dedicated server   $2,400 / month (2 × $1,200)   10% off: $2,160 / month   In advance   —
+Services
+SERVICE               LOCATION   PRICE                                DISCOUNT                  RENEWS         ENDS
+Colocation Rack       Chicago    $1,000 / month (1 × $1,000 / rack)   —                         —              2027-01-01
+Colocation Rack       Dallas     $2,000 / month (2 × $1,000 / rack)   10% off: $1,800 / month   2027-01-01     —
+Rack Setup            Dallas     $500 (1 × $500)                      —                         charged once   —
 ```
 
 ```text
@@ -146,7 +145,7 @@ $ datumctl billing prices
 Prices for billing account acme-main (Acme), before discounts and taxes
 
 SERVICE      NAME               PRICE                                            STANDARD                DISCOUNT
-Contract     Dedicated server   $2,400 / month (2 × $1,200), billed in advance   —                       10% off: $2,160 / month
+Colocation   Colocation Rack · Dallas   $2,000 / month (2 × $1,000 / rack), billed in advance   —                10% off: $1,800 / month
 Compute      Compute vCPU       $0.036 per vCPU per hour                         —                       —
 Networking   ALB Egress         0 – 100 GB: Free                                 0 – 100 GB: Free        20% off
                                 100 GB+: $0.08 per GB                            100 GB+: $0.10 per GB
@@ -239,8 +238,8 @@ welcome   Promotional   $500.00   $420.00   $80.00      2027-01-01   Active   We
 ```
 
 - **Prices** are the account's own, which can differ from the public price
-  list, and are before discounts and taxes. Fees that are part of a contract
-  show under `Contract`. An account whose plan isn't published has no prices
+  list, and are before discounts and taxes. A fee at a location is
+  listed once for each. An account whose plan isn't published has no prices
   to list.
 - **STANDARD** appears beside any of the account's usage rates or plan fees
   that differ from the public price for the same meter or fee, whether the

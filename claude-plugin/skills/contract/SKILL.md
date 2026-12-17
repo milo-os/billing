@@ -1,12 +1,13 @@
 ---
 name: contract
-description: Use when someone asks about their Datum Cloud contract, such as its fixed fees, what day it bills on, how long the term is, when it renews or ends, or what happens after the term. Reads the contract on the billing account with datumctl billing account.
+description: Use when someone asks what services they have with Datum Cloud or about their contract, such as how many racks and where, what each costs, when it renews or ends, or what happens after a term. Reads the services on the billing account with datumctl billing account.
 ---
 
-# Contract terms
+# Services and contract
 
-An account with a contract pays fixed fees, with or without usage on top. An
-account without one pays only for usage at its plan's prices.
+Besides usage, an account can have services it pays for each period or once,
+such as racks, power, cross connects or support. Each has its own dates. An
+account without any pays only for usage at its plan's prices.
 
 ## Steps
 
@@ -14,7 +15,7 @@ account without one pays only for usage at its plan's prices.
 
    ```sh
    datumctl billing account
-   datumctl billing account -o json     # every contract field
+   datumctl billing account -o json     # every field
    ```
 
    If datumctl doesn't know `billing`, run `datumctl plugin install billing`;
@@ -22,59 +23,42 @@ account without one pays only for usage at its plan's prices.
    `--org` or `--project` for another scope, and `--account` when the
    organization has several billing accounts.
 
-2. If it shows no contract, say so: the account is billed for usage only.
-   Use `prices-and-credits` for what that costs.
+2. If it shows no services and no contract, say so: the account is billed for
+   usage only. Use `prices-and-credits` for what that costs.
 
-3. Otherwise answer from the contract, using the notes below. Give dates as
+3. Otherwise answer from what it shows, using the notes below. Give dates as
    dates, and amounts as shown.
+
+## Reading services
+
+- **Location** is the city the service is in. Group them by city when there
+  are several.
+- **Price** is for all of them each period, before any discount, with how it's
+  made up, such as 2 × $1,000 / rack.
+- **Renews** is when the next period starts. "starts" with a date means the
+  customer doesn't have it yet. "charged once" never renews.
+- **Ends** is the day it's gone, so its last day is the day before. Blank
+  means it carries on until it's changed. One that was cancelled stays listed
+  until the period it was billed for is over.
+
+Each service has its own dates, so don't give one renewal or end date for the
+whole account unless they're all the same. A change to how many or the price
+shows straight away, and is billed from the next renewal.
 
 ## Reading a contract
 
-**Start and billing day.** The contract bills on one day of the month; a
-month shorter than that bills on its last day. It is either the day the
-contract started, so every period is whole, or another day (the account's
-invoice day, or one agreed for the contract), so the first period runs from
-the start to the next billing date and is prorated. On another day,
-quarterly fees bill in January, April, July and October, and annual fees in
-January.
-
-**Fees.** Each fee is charged its amount times its quantity, sometimes per a
-unit such as a port.
-
-- A one-time fee is charged once, when the contract starts. After a contract
-  is amended, one-time fees already charged are no longer listed.
-- A recurring fee is charged every interval: monthly, quarterly or annual.
-  It is invoiced in advance, at the start of each period, or in arrears, at
-  the end with that period's usage.
-- A fee with a number of periods stops after them, on the date shown.
-- Fees are listed before discounts. Any discount is listed separately as a
-  percentage.
-
-**Usage.** The contract says whether usage is billed on top of the fees, at
-the account's own prices.
-
-**Term.** A contract may have no term. When it has one:
-
-| Field | Meaning |
-| --- | --- |
-| Length | The first term, in months. |
-| At the end | Renew for a set number of months, carry on month to month, or stop. |
-| Where it is now | In term, month to month, or stopped. |
-| Current term ends | When this term ends. Month to month, when the last term ended. |
-| Renewals | How many times it has renewed so far. |
-| Stops at | Set when the contract is due to stop. |
-
-So "when does it renew" is the current term's end when the contract is set
-to renew, and "when does it end" is the stop date, or the term's end when it
-is set to stop. A contract set to go month to month keeps billing after its
-term ends until someone stops it.
+Some accounts show a contract instead. Its summary says when it started, how
+long the term is and what happens at the end: it renews for a set number of
+months, carries on month to month, or stops. Its fees are listed under it.
+Until it starts, the account is billed as before. Once it has stopped, the
+account pays its plan's prices.
 
 ## Rules
 
-- A contract can't be changed from the terminal or the portal. To renew
-  early, change fees or stop a contract, the customer talks to their Datum
-  contact or support@datum.net.
-- Don't predict what a renewal will cost. The contract lists today's fees,
-  not the next term's.
+- Services can't be added, changed or cancelled from the terminal or the
+  portal. For that, the customer talks to their Datum contact or
+  support@datum.net.
+- Don't predict what a service will cost later. The account lists today's
+  prices.
 - Product codes (SKUs) are internal. If the JSON carries one, don't show or
   mention it; name a fee by its display name.

@@ -143,9 +143,13 @@ func runPrices(ctx context.Context, out io.Writer, client api, target billingAcc
 			if p.InContract {
 				service = "Contract"
 			}
+			name := p.Name
+			if p.Location != "" {
+				name += " · " + p.Location
+			}
 			if !withStandard {
 				lines := priceLines(p)
-				rows = append(rows, []string{dash(service), p.Name, lines[0], discountCell(p)})
+				rows = append(rows, []string{dash(service), name, lines[0], discountCell(p)})
 				for _, line := range lines[1:] {
 					rows = append(rows, []string{"", "", line, ""})
 				}
@@ -158,7 +162,7 @@ func runPrices(ctx context.Context, out io.Writer, client api, target billingAcc
 			if p.Standard == nil {
 				standard = dash(standard)
 			}
-			rows = append(rows, []string{dash(service), p.Name, lines[0][0], standard, discountCell(p)})
+			rows = append(rows, []string{dash(service), name, lines[0][0], standard, discountCell(p)})
 			for _, line := range lines[1:] {
 				rows = append(rows, []string{"", "", line[0], line[1], ""})
 			}

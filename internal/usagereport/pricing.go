@@ -17,8 +17,9 @@ import (
 )
 
 // Billing copies every pricing in the account's Offer onto
-// BillingAccount.status.prices, and the contract's fees onto
-// status.contract, because customers can't read the Offer. The summaries
+// BillingAccount.status.prices, and what's known of each fee onto
+// status.services (status.contract, before it had that), because customers
+// can't read the Offer. The summaries
 // here write them the way the cloud portal's Billing page and the public
 // pricing page do. A pricing's SKU is internal and is never copied into a
 // summary.
@@ -48,8 +49,9 @@ type PriceSummary struct {
 	// Name is the price's label, as invoices show it.
 	Name    string `json:"name"`
 	Service string `json:"service,omitempty"`
-	// Location is where a fee is supplied, as a Location's name. The same
-	// fee is listed once for each.
+	// Location is where a fee is supplied: its city, such as "Dallas", or a
+	// Location's name when billing doesn't say. The same fee is listed once
+	// for each.
 	Location string `json:"location,omitempty"`
 	// Type is Usage for metered usage billed at rates, OneTime for a fee
 	// charged once, or Recurring for a fee charged every interval.
@@ -136,7 +138,13 @@ func ComparePrices(a *billingv1alpha1.BillingAccount, filter PriceFilter, public
 	inContract := map[string]bool{}
 	var all []entry
 
-	if contract := a.Status.Contract; contract != nil {
+	services := map[string]billingv1alpha1.BillingAccountService{}
+	for _, svc := range a.Status.Services {
+		services[svc.Key] = svc
+	}
+	// Billing that lists the account's services says as much about each fee
+	// there as on the contract, and more.
+	if contract := a.Status.Contract; contract != nil && len(services) == 0 {
 		for _, fee := range contract.Fees {
 			key := lineKey(fee.Key, fee.Name)
 			inContract[key] = true
@@ -150,6 +158,11 @@ func ComparePrices(a *billingv1alpha1.BillingAccount, filter PriceFilter, public
 	for _, p := range a.Status.Prices {
 		if p.ChargeType != billingv1alpha1.ChargeTypeUsage && !inContract[lineKey(p.Key, p.Name)] {
 			e := entry{summary: planFeeSummary(p)}
+			if svc, ok := services[lineKey(p.Key, p.Name)]; ok {
+				e.summary = serviceSummary(svc).PriceSummary
+				// Having two of something isn't a different price.
+				p.Quantity = 0
+			}
 			e.summary.Standard, e.compared = public.standardFee(p)
 			all = append(all, e)
 		}
