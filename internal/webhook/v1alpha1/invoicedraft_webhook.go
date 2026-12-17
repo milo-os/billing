@@ -110,7 +110,13 @@ func (r *invoiceDraftWebhook) Default(ctx context.Context, draft *billingv1alpha
 	for _, i := range changed {
 		line := &draft.Spec.Lines[i]
 		line.AddedBy = req.UserInfo.Username
-		errs = append(errs, validation.CompleteStaffLine(line, validation.StaffLinePricing(ctx, r.reader, line), period,
+		var place string
+		if line.Location != "" {
+			if place, err = validation.LocationDisplayName(ctx, r.reader, line.Location); err != nil {
+				return errors.NewInternalError(err)
+			}
+		}
+		errs = append(errs, validation.CompleteStaffLine(line, validation.StaffLinePricing(ctx, r.reader, line), place, period,
 			field.NewPath("spec", "lines").Index(i))...)
 	}
 	// Refused here rather than in validation: without an amount, the CRD's

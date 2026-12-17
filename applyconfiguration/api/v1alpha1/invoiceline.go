@@ -27,6 +27,12 @@ type InvoiceLineApplyConfiguration struct {
 	// ServiceKey is the key of the Offer line the line bills, or the
 	// service its usage was under.
 	ServiceKey *string `json:"serviceKey,omitempty"`
+	// Location is the Milo Location the line's service is supplied at, when
+	// it's at one. The description says where that is. A line whose
+	// servicePricing is taxed at the facility is taxed there. On a Staff
+	// line it's one of those the servicePricing is sold at, and required
+	// when it lists any.
+	Location *string `json:"location,omitempty"`
 	// Rate is the rate of a usage line's price, when the price has one per
 	// dimension value, as "<dimension>=<value>", such as "region=us-east".
 	// Unset for the catch-all rate and a price with one rate.
@@ -99,6 +105,14 @@ func (b *InvoiceLineApplyConfiguration) WithDescription(value string) *InvoiceLi
 // If called multiple times, the ServiceKey field is set to the value of the last call.
 func (b *InvoiceLineApplyConfiguration) WithServiceKey(value string) *InvoiceLineApplyConfiguration {
 	b.ServiceKey = &value
+	return b
+}
+
+// WithLocation sets the Location field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Location field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithLocation(value string) *InvoiceLineApplyConfiguration {
+	b.Location = &value
 	return b
 }
 

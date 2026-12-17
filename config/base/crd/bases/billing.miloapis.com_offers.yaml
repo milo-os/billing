@@ -620,6 +620,18 @@ spec:
                               maxLength: 64
                               pattern: ^[A-Za-z0-9][A-Za-z0-9_.-]*$
                               type: string
+                            location:
+                              description: |-
+                                Location is whose address the charge is taxed at. Customer, the
+                                default, suits what's used from anywhere. Facility is for what's
+                                delivered at a place, such as rack space and power: each line is
+                                taxed at the facility behind its Location, whatever the customer's
+                                address. A fee taxed there has to list its locations. The facility's
+                                address is the invoicing provider's, and nobody else sees it.
+                              enum:
+                              - Customer
+                              - Facility
+                              type: string
                             taxable:
                               description: |-
                                 Taxable is false for a charge that's never taxed, wherever the

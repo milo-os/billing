@@ -4,12 +4,17 @@
 
 package v1alpha1
 
+import (
+	apiv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
+)
+
 // PricingTaxApplyConfiguration represents a declarative configuration of the PricingTax type for use
 // with apply.
 //
 // PricingTax is how a price's charges are taxed. Tax is calculated by the
-// invoicing provider's tax engine, from the customer's address, tax IDs and
-// exemptions; this says what kind of product is being sold.
+// invoicing provider's tax engine, from the customer's address, or the
+// facility's, and the customer's tax IDs and exemptions; this says what kind
+// of product is being sold.
 type PricingTaxApplyConfiguration struct {
 	// Code is the tax engine's code for what this price sells, which sets
 	// the rate it's taxed at. With Stripe Tax it's one of Stripe's tax
@@ -19,6 +24,13 @@ type PricingTaxApplyConfiguration struct {
 	// Taxable is false for a charge that's never taxed, wherever the
 	// customer is. Omitted, the charge is taxable.
 	Taxable *bool `json:"taxable,omitempty"`
+	// Location is whose address the charge is taxed at. Customer, the
+	// default, suits what's used from anywhere. Facility is for what's
+	// delivered at a place, such as rack space and power: each line is
+	// taxed at the facility behind its Location, whatever the customer's
+	// address. A fee taxed there has to list its locations. The facility's
+	// address is the invoicing provider's, and nobody else sees it.
+	Location *apiv1alpha1.TaxLocation `json:"location,omitempty"`
 }
 
 // PricingTaxApplyConfiguration constructs a declarative configuration of the PricingTax type for use with
@@ -40,5 +52,13 @@ func (b *PricingTaxApplyConfiguration) WithCode(value string) *PricingTaxApplyCo
 // If called multiple times, the Taxable field is set to the value of the last call.
 func (b *PricingTaxApplyConfiguration) WithTaxable(value bool) *PricingTaxApplyConfiguration {
 	b.Taxable = &value
+	return b
+}
+
+// WithLocation sets the Location field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Location field is set to the value of the last call.
+func (b *PricingTaxApplyConfiguration) WithLocation(value apiv1alpha1.TaxLocation) *PricingTaxApplyConfiguration {
+	b.Location = &value
 	return b
 }

@@ -94,7 +94,7 @@ func TestInvoiceRunBillsEachLocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileRun(t, cl, &fakeUsage{}, "2027-01-15T01:00:00Z")
-	want := "Service Colocation Rack 1000.00 2027-01-15/2027-02-15\nService Colocation Rack 2000.00 2027-01-15/2027-02-15"
+	want := "Service Colocation Rack · chi-1 1000.00 2027-01-15/2027-02-15\nService Colocation Rack · dal-1 2000.00 2027-01-15/2027-02-15"
 	if got := showDraft(getDraft(t, cl, "acme-2027-01-15")); got != want {
 		t.Fatalf("first invoice:\n%s\nwant:\n%s", got, want)
 	}

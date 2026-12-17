@@ -213,6 +213,9 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if run.voided, err = r.voidedDrafts(ctx, be.Namespace); err != nil {
 		return ctrl.Result{}, err
 	}
+	if run.places, err = r.places(ctx, services); err != nil {
+		return ctrl.Result{}, err
+	}
 	if err := r.setServices(ctx, run, drafts); err != nil {
 		if apierrors.IsConflict(err) {
 			return ctrl.Result{RequeueAfter: time.Second}, nil
@@ -983,12 +986,32 @@ func billedLines(drafts []billingv1alpha1.InvoiceDraft, date time.Time, voided m
 	return out
 }
 
-// invoiceLines turns the run's lines into the draft's.
-func invoiceLines(lines []invoicerun.Line, services []invoicerun.Service, pricings map[string]billingv1alpha1.ServicePricingSnapshot,
-	rates map[string]usageRate) []billingv1alpha1.InvoiceLine {
-	pricingOf := map[string]string{}
+// places is what customers call each Location the services are at.
+func (r *InvoiceRunReconciler) places(ctx context.Context, services []invoicerun.Service) (map[string]string, error) {
+	// Read live: billing only gets Locations, and few services are at one.
+	reader := r.live
+	if reader == nil {
+		reader = r.client
+	}
+	out := map[string]string{}
 	for _, s := range services {
-		pricingOf[s.Key] = s.Pricing
+		if _, ok := out[s.Location]; ok || s.Location == "" {
+			continue
+		}
+		place, err := validation.LocationDisplayName(ctx, reader, s.Location)
+		if err != nil {
+			return nil, err
+		}
+		out[s.Location] = place
+	}
+	return out, nil
+}
+
+// invoiceLines turns the run's lines into the draft's.
+func invoiceLines(lines []invoicerun.Line, run *accountRun, rates map[string]usageRate) []billingv1alpha1.InvoiceLine {
+	serviceOf := map[string]invoicerun.Service{}
+	for _, s := range run.services {
+		serviceOf[s.Key] = s
 	}
 	out := make([]billingv1alpha1.InvoiceLine, 0, len(lines))
 	for _, l := range lines {
@@ -1004,13 +1027,13 @@ func invoiceLines(lines []invoicerun.Line, services []invoicerun.Service, pricin
 		if l.Discount.Sign() != 0 {
 			il.Discount = l.Discount.FloatString(2)
 		}
-		pricing := pricingOf[l.Key]
-		il.ServiceKey = l.Key
+		pricing := serviceOf[l.Key].Pricing
+		il.ServiceKey, il.Location = l.Key, serviceOf[l.Key].Location
 		if r, ok := rates[l.Key]; ok {
-			pricing, il.ServiceKey, il.Rate, il.Unit = r.pricing, r.serviceKey, r.rate, r.unit
+			pricing, il.ServiceKey, il.Rate, il.Unit, il.Location = r.pricing, r.serviceKey, r.rate, r.unit, ""
 		}
 		il.ServicePricing = pricing
-		sp, ok := pricings[pricing]
+		sp, ok := run.pricings[pricing]
 		name := pricing
 		if ok {
 			name = lineDescription(sp)
@@ -1019,6 +1042,7 @@ func invoiceLines(lines []invoicerun.Line, services []invoicerun.Service, pricin
 				il.TaxCode = sp.Spec.Tax.Code
 			}
 		}
+		name = validation.AtLocation(name, run.places[il.Location])
 		if il.Rate != "" {
 			name += " (" + il.Rate[strings.Index(il.Rate, "=")+1:] + ")"
 		}

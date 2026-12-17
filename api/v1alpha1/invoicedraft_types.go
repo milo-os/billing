@@ -202,6 +202,16 @@ type InvoiceLine struct {
 	// +kubebuilder:validation:MaxLength=63
 	ServiceKey string `json:"serviceKey,omitempty"`
 
+	// Location is the Milo Location the line's service is supplied at, when
+	// it's at one. The description says where that is. A line whose
+	// servicePricing is taxed at the facility is taxed there. On a Staff
+	// line it's one of those the servicePricing is sold at, and required
+	// when it lists any.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	Location string `json:"location,omitempty"`
+
 	// Rate is the rate of a usage line's price, when the price has one per
 	// dimension value, as "<dimension>=<value>", such as "region=us-east".
 	// Unset for the catch-all rate and a price with one rate.

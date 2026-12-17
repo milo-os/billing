@@ -144,7 +144,7 @@ func TestCompleteStaffLine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := tt.line
-			errs := CompleteStaffLine(&got, tt.pricing, staffDays("2027-01-15", "2027-02-15"), field.NewPath("spec", "lines").Index(0))
+			errs := CompleteStaffLine(&got, tt.pricing, "", staffDays("2027-01-15", "2027-02-15"), field.NewPath("spec", "lines").Index(0))
 			assertErr(t, errs, tt.wantErr)
 			if tt.wantErr == "" && !sameStaffLine(got, tt.want) {
 				t.Errorf("line = %+v\nwant   %+v", got, tt.want)
@@ -182,7 +182,16 @@ func TestValidateStaffLines(t *testing.T) {
 	untaxed := staffLinePricing("deposit-v1", billingv1alpha1.ServicePricingSpec{
 		ChargeType: billingv1alpha1.ChargeTypeOneTime, Tax: &billingv1alpha1.PricingTax{Taxable: ptr.To(false)},
 	})
-	reader := staffLineReader(t, usage, theirs, untaxed)
+	install := staffLinePricing("rack-setup-v1", billingv1alpha1.ServicePricingSpec{
+		ChargeType: billingv1alpha1.ChargeTypeOneTime, Amount: "500", Locations: soldAt("chi-1", "us-central-1"),
+		Tax: &billingv1alpha1.PricingTax{Code: "txcd_20020009", Location: billingv1alpha1.TaxLocationFacility},
+	})
+	at := func(location string) billingv1alpha1.InvoiceLine {
+		return remoteHands(func(l *billingv1alpha1.InvoiceLine) {
+			l.ServicePricing, l.TaxCode, l.Location = install.Name, "txcd_20020009", location
+		})
+	}
+	reader := staffLineReader(t, usage, theirs, untaxed, install)
 	tests := []struct {
 		name    string
 		line    billingv1alpha1.InvoiceLine
@@ -201,6 +210,15 @@ func TestValidateStaffLines(t *testing.T) {
 		{name: "an item that's never taxed", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) {
 			l.TaxCode, l.ServicePricing = billingv1alpha1.NontaxableTaxCode, untaxed.Name
 		})},
+		{name: "an item sold at certain places, at one", line: at("chi-1")},
+		{name: "an item sold at certain places, nowhere", line: at(""), wantErr: "rack-setup-v1 is sold at chi-1, us-central-1; say which"},
+		{name: "an item sold at certain places, at another", line: at("us-east-1"), wantErr: "isn't sold there"},
+		{name: "a custom item at a place", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Location = "chi-1" }), wantErr: "only a catalog item sold at certain locations"},
+		{name: "taxed at its facility, with another code", line: func() billingv1alpha1.InvoiceLine {
+			l := at("chi-1")
+			l.TaxCode = "txcd_10000000"
+			return l
+		}(), wantErr: "with its own tax code"},
 		{name: "no service period", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Period = nil }), wantErr: "a service period is required"},
 		{name: "part of a day", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) {
 			l.Period.End = metav1.NewTime(l.Period.End.Add(time.Hour))
