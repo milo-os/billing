@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   pnpm-policy:
-    uses: datum-cloud/actions/.github/workflows/pnpm-policy.yaml@v1.32.0
+    uses: datum-cloud/actions/.github/workflows/pnpm-policy.yaml@v1.33.1
     with:
       path: ui/provider
       require-pnpm: true
