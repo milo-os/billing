@@ -50,11 +50,16 @@ func TestAccountInvoiceSchedule(t *testing.T) {
 	// a look at the account.
 	changed := be.DeepCopy()
 	changed.Status.ObservedGeneration++
-	if invoiceScheduleChanged().Update(event.UpdateEvent{ObjectOld: be, ObjectNew: changed}) {
+	if invoicingChanged().Update(event.UpdateEvent{ObjectOld: be, ObjectNew: changed}) {
 		t.Error("another status change: the account is reconciled")
 	}
 	changed.Status.InvoiceSchedule = schedule
-	if !invoiceScheduleChanged().Update(event.UpdateEvent{ObjectOld: be, ObjectNew: changed}) {
+	if !invoicingChanged().Update(event.UpdateEvent{ObjectOld: be, ObjectNew: changed}) {
 		t.Error("the schedule changed: the account isn't reconciled")
+	}
+	renewed := changed.DeepCopy()
+	renewed.Status.Services = []billingv1alpha1.ServiceBillingStatus{{Key: "rack"}}
+	if !invoicingChanged().Update(event.UpdateEvent{ObjectOld: changed, ObjectNew: renewed}) {
+		t.Error("a service changed: the account isn't reconciled")
 	}
 }
