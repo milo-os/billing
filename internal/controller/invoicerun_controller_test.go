@@ -108,7 +108,10 @@ func runWorld(t *testing.T, invoiceDay int32, contract ...*billingv1alpha1.Billi
 	}
 	return fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(offer, be, account).
-		WithStatusSubresource(&billingv1alpha1.BillingEntitlement{}, &billingv1alpha1.InvoiceDraft{}, &billingv1alpha1.Invoice{}, &billingv1alpha1.CreditGrant{}).
+		WithStatusSubresource(&billingv1alpha1.BillingEntitlement{}, &billingv1alpha1.InvoiceDraft{}, &billingv1alpha1.Invoice{}, &billingv1alpha1.CreditGrant{}, &billingv1alpha1.InvoiceRequest{}).
+		WithIndex(&billingv1alpha1.BillingEntitlement{}, BillingEntitlementBillingAccountRefField, func(obj client.Object) []string {
+			return []string{obj.(*billingv1alpha1.BillingEntitlement).Spec.BillingAccountRef.Name}
+		}).
 		WithIndex(&billingv1alpha1.Invoice{}, InvoiceBillingAccountRefField, func(obj client.Object) []string {
 			return []string{obj.(*billingv1alpha1.Invoice).Spec.BillingAccountRef.Name}
 		}).

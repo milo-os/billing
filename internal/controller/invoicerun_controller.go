@@ -183,38 +183,9 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		return ctrl.Result{}, err
 	}
 
-	offers, pricings, err := r.offerHistory(ctx, &be, now)
-	if err != nil {
-		return ctrl.Result{}, err
-	}
-	anchor, retry, err := r.periodAnchor(ctx, &be)
+	run, retry, err := r.accountRun(ctx, &be, now, accountStart{first: first, since: since, own: own}, separate, nil)
 	if err != nil || retry > 0 {
 		return ctrl.Result{RequeueAfter: retry}, err
-	}
-	counted, billedBefore := invoicerun.OpenMeterPeriods{Anchor: anchor, SwitchDate: first}, first
-	if own {
-		counted.SwitchDate, billedBefore = time.Time{}, time.Time{}
-	}
-	services, err := invoicerun.ServicesFromOffers(offers, counted)
-	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("building the account's services: %w", err)
-	}
-
-	// OpenMeter's last invoice, on the switch date, bills the usage
-	// before it.
-	usageStart := be.Status.Offers[0].From.Time
-	if !own && first.After(usageStart) {
-		usageStart = first
-	}
-	run := &accountRun{
-		be: &be, now: now, own: own, since: since, billedBefore: billedBefore, usageStart: usageStart,
-		services: services, pricings: pricings, separate: separate,
-	}
-	if run.voided, err = r.voidedDrafts(ctx, be.Namespace); err != nil {
-		return ctrl.Result{}, err
-	}
-	if run.places, err = r.places(ctx, services); err != nil {
-		return ctrl.Result{}, err
 	}
 	if err := r.setServices(ctx, run, drafts); err != nil {
 		if apierrors.IsConflict(err) {
@@ -299,6 +270,55 @@ func (r *InvoiceRunReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		return ctrl.Result{}, separateErr
 	}
 	return result, nil
+}
+
+// accountStart is when billing started invoicing an account: its first
+// invoice date, and, for one it has invoiced from the start, since when.
+type accountStart struct {
+	first, since time.Time
+	own          bool
+}
+
+// accountRun is what an account's invoices are worked out from: the services
+// and usage of every Offer it's been on, or due onto. With change, it's as if
+// the account were moved onto that Offer instead. retry is set when it has to
+// wait for something.
+func (r *InvoiceRunReconciler) accountRun(ctx context.Context, be *billingv1alpha1.BillingEntitlement, now time.Time, start accountStart,
+	separate []billingv1alpha1.InvoiceDraft, change *invoicerun.OfferAt) (run *accountRun, retry time.Duration, err error) {
+	offers, pricings, err := r.offerHistory(ctx, be, now, change)
+	if err != nil {
+		return nil, 0, err
+	}
+	anchor, retry, err := r.periodAnchor(ctx, be)
+	if err != nil || retry > 0 {
+		return nil, retry, err
+	}
+	counted, billedBefore := invoicerun.OpenMeterPeriods{Anchor: anchor, SwitchDate: start.first}, start.first
+	if start.own {
+		counted.SwitchDate, billedBefore = time.Time{}, time.Time{}
+	}
+	services, err := invoicerun.ServicesFromOffers(offers, counted)
+	if err != nil {
+		return nil, 0, fmt.Errorf("building the account's services: %w", err)
+	}
+
+	// OpenMeter's last invoice, on the switch date, bills the usage
+	// before it.
+	usageStart := be.Status.Offers[0].From.Time
+	if !start.own && start.first.After(usageStart) {
+		usageStart = start.first
+	}
+	run = &accountRun{
+		be: be, now: now, own: start.own, since: start.since, billedBefore: billedBefore, usageStart: usageStart,
+		services: services, pricings: pricings, separate: separate,
+	}
+	if run.voided, err = r.voidedDrafts(ctx, be.Namespace); err != nil {
+		return nil, 0, err
+	}
+	if run.places, err = r.places(ctx, services); err != nil {
+		return nil, 0, err
+	}
+	return run, 0, nil
 }
 
 const (
@@ -589,7 +609,7 @@ func (r *InvoiceRunReconciler) switchAccount(ctx context.Context, be *billingv1a
 	// The first billing day after today (on the billing day itself,
 	// OpenMeter may already have invoiced it) on which no service's period
 	// runs across it, so each period is wholly OpenMeter's or billing's.
-	offers, _, err := r.offerHistory(ctx, be, now)
+	offers, _, err := r.offerHistory(ctx, be, now, nil)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -751,9 +771,10 @@ func (r *InvoiceRunReconciler) setCondition(ctx context.Context, be *billingv1al
 	return nil
 }
 
-// offerHistory reads the Offers the account has been on, and every Offer
-// line among them by pricing name.
-func (r *InvoiceRunReconciler) offerHistory(ctx context.Context, be *billingv1alpha1.BillingEntitlement, now time.Time) (
+// offerHistory reads the Offers the account has been on, and the one it moves
+// onto next or, in its place, change, with every Offer line among them by
+// pricing name.
+func (r *InvoiceRunReconciler) offerHistory(ctx context.Context, be *billingv1alpha1.BillingEntitlement, now time.Time, change *invoicerun.OfferAt) (
 	[]invoicerun.OfferAt, map[string]billingv1alpha1.ServicePricingSnapshot, error) {
 	pricings := map[string]billingv1alpha1.ServicePricingSnapshot{}
 	var out []invoicerun.OfferAt
@@ -771,9 +792,12 @@ func (r *InvoiceRunReconciler) offerHistory(ctx context.Context, be *billingv1al
 			pricings[sp.Name] = sp
 		}
 	}
-	next, err := r.offerAfterStop(ctx, be, now)
-	if err != nil {
-		return nil, nil, err
+	next := change
+	var err error
+	if next == nil {
+		if next, err = r.offerAfterStop(ctx, be, now); err != nil {
+			return nil, nil, err
+		}
 	}
 	if next == nil {
 		if next, err = r.nextOffer(ctx, be, now); err != nil {

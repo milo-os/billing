@@ -66,6 +66,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec is immutable"
 // +kubebuilder:validation:XValidation:rule="!has(self.draft) || !self.draft || self.mode == 'Preview'",message="draft is only for a Preview"
 // +kubebuilder:validation:XValidation:rule="!has(self.contractDraft) || self.mode == 'Preview'",message="contractDraft is only for a Preview"
+// +kubebuilder:validation:XValidation:rule="!has(self.offerChange) || (self.mode == 'Preview' && !has(self.contractDraft))",message="offerChange is only for a Preview, and not with contractDraft"
 type InvoiceRequestSpec struct {
 	// BillingAccountRef references the BillingAccount to invoice, in the
 	// same namespace.
@@ -96,6 +97,29 @@ type InvoiceRequestSpec struct {
 	//
 	// +kubebuilder:validation:Optional
 	ContractDraft *InvoiceRequestContractDraft `json:"contractDraft,omitempty"`
+
+	// OfferChange, on a Preview, previews the account's next invoice as if
+	// it were moved onto another Offer, usually one still at launch stage
+	// Draft. Nothing changes for the account. Only for an account billing
+	// invoices.
+	//
+	// +kubebuilder:validation:Optional
+	OfferChange *InvoiceRequestOfferChange `json:"offerChange,omitempty"`
+}
+
+// InvoiceRequestOfferChange is a move onto another Offer to preview, as
+// BillingEntitlement.spec.offerRef or nextOffer would make it.
+type InvoiceRequestOfferChange struct {
+	// OfferRef names the Offer.
+	//
+	// +kubebuilder:validation:Required
+	OfferRef OfferReference `json:"offerRef"`
+
+	// From is the day it would apply from, at midnight UTC. Unset for
+	// straight away.
+	//
+	// +kubebuilder:validation:Optional
+	From *metav1.Time `json:"from,omitempty"`
 }
 
 // InvoiceRequestContractDraft is a contract to preview before it's
@@ -210,7 +234,8 @@ type InvoiceRequestInvoiceRef struct {
 }
 
 // InvoiceRequestStatus defines the observed state of an InvoiceRequest.
-// Written only by the invoicing provider.
+// Written by the invoicing provider, and by billing for an account it
+// invoices.
 type InvoiceRequestStatus struct {
 	// Phase is Pending until the provider finishes the request, then
 	// Succeeded or Failed.
@@ -224,10 +249,25 @@ type InvoiceRequestStatus struct {
 	// +kubebuilder:validation:Pattern=`^[A-Z]{3}$`
 	CurrencyCode string `json:"currencyCode,omitempty"`
 
+	// InvoiceDate is the date of the invoice a Preview shows, for an account
+	// billing invoices.
+	//
+	// +kubebuilder:validation:Optional
+	InvoiceDate *metav1.Time `json:"invoiceDate,omitempty"`
+
+	// InvoiceLines are the invoice's lines as billing builds them, staff's
+	// included, for an account it invoices. The invoicing provider works out
+	// their tax, and completes lines, tax and the totals from them.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=1000
+	// +listType=atomic
+	InvoiceLines []InvoiceLine `json:"invoiceLines,omitempty"`
+
 	// Lines are the invoice's charges.
 	//
 	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:MaxItems=100
+	// +kubebuilder:validation:MaxItems=1000
 	// +listType=atomic
 	Lines []InvoiceRequestLine `json:"lines,omitempty"`
 
@@ -309,6 +349,10 @@ type InvoiceRequestStatus struct {
 // the first invoice's lines without creating anything. An Issue asks the
 // provider to invoice the charges now, for providers that wait for the end
 // of the billing cycle.
+//
+// For an account billing invoices, a Preview is its upcoming invoice, usage
+// so far included, worked out by the code that builds the invoice itself,
+// with any spec.offerChange made.
 //
 // Invoices themselves stay provider-written: an Issue request leads the
 // provider to create one, which status.invoiceRef then names. Each

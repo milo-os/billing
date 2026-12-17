@@ -5,6 +5,7 @@ package validation
 import (
 	"context"
 
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -27,7 +28,7 @@ func ValidateInvoiceRequestCreate(
 // spec is immutable: a CEL rule on the CRD enforces it, and it's repeated
 // here for defence in depth.
 func ValidateInvoiceRequestUpdate(oldReq, newReq *billingv1alpha1.InvoiceRequest) field.ErrorList {
-	if oldReq.Spec != newReq.Spec {
+	if !apiequality.Semantic.DeepEqual(oldReq.Spec, newReq.Spec) {
 		return field.ErrorList{field.Forbidden(field.NewPath("spec"), "spec is immutable")}
 	}
 	return nil

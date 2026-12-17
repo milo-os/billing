@@ -665,8 +665,12 @@ and holds included. Customers don't see it. Until an invoice is sent, the
 cloud portal, datumctl and Patch show them their usage and spend so far, as
 they do today. Staff
 previewing an Offer change get a dry run of the same code with the draft
-Offer, written to Stripe as a preview draft for tax, as `InvoiceRequest`
-previews are today.
+Offer: an `InvoiceRequest` with `spec.offerChange`, naming the Offer and the
+day it would apply from. Billing writes the invoice's lines to the request,
+staff lines and usage so far included, and changes nothing else. The
+invoicing provider works out the tax on them, as for a separate invoice, and
+completes the request. Without `offerChange`, it's the upcoming invoice as it
+stands. Usage so far is shown at the prices it has now.
 
 A separate invoice previews itself while staff prepare it. The invoicing
 provider works out its tax, total and amount due, as Stripe would charge

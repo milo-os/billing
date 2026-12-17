@@ -318,7 +318,7 @@ func TestOfferReconciler_BuildSnapshots_Discounts(t *testing.T) {
 			},
 		}
 
-		snapshots, err := r.buildSnapshots(context.Background(), offer)
+		snapshots, err := offerSnapshots(context.Background(), r.client, offer)
 		if err != nil {
 			t.Fatalf("buildSnapshots: %v", err)
 		}
@@ -354,7 +354,7 @@ func TestOfferReconciler_BuildSnapshots_Discounts(t *testing.T) {
 			},
 		}
 
-		snapshots, err := r.buildSnapshots(context.Background(), offer)
+		snapshots, err := offerSnapshots(context.Background(), r.client, offer)
 		if err != nil {
 			t.Fatalf("buildSnapshots: %v", err)
 		}
@@ -385,7 +385,7 @@ func TestOfferReconciler_BuildSnapshots_Discounts(t *testing.T) {
 			},
 		}
 
-		snapshots, err := r.buildSnapshots(context.Background(), offer)
+		snapshots, err := offerSnapshots(context.Background(), r.client, offer)
 		if err != nil {
 			t.Fatalf("buildSnapshots: %v", err)
 		}
@@ -413,7 +413,7 @@ func TestOfferReconciler_BuildSnapshots_Discounts(t *testing.T) {
 			},
 		}
 
-		snapshots, err := r.buildSnapshots(context.Background(), offer)
+		snapshots, err := offerSnapshots(context.Background(), r.client, offer)
 		if err != nil {
 			t.Fatalf("buildSnapshots: %v", err)
 		}

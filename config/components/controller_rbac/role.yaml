@@ -63,6 +63,7 @@ rules:
   - billingentitlements/status
   - creditgrants/status
   - invoicedrafts/status
+  - invoicerequests/status
   - meterdefinitions/status
   - monitoredresourcetypes/status
   - offers/status
@@ -78,6 +79,7 @@ rules:
   - billingarrangementapplications
   - billingarrangementdeclines
   - billingarrangements
+  - invoicerequests
   - paymentmethodclasses
   - pricelists
   - servicepricings

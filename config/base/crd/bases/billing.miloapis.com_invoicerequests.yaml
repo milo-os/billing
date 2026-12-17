@@ -48,6 +48,10 @@ spec:
           provider to invoice the charges now, for providers that wait for the end
           of the billing cycle.
 
+          For an account billing invoices, a Preview is its upcoming invoice, usage
+          so far included, worked out by the code that builds the invoice itself,
+          with any spec.offerChange made.
+
           Invoices themselves stay provider-written: an Issue request leads the
           provider to create one, which status.invoiceRef then names. Each
           request is owned by its billing account and is done once its phase is
@@ -152,6 +156,33 @@ spec:
                 - Preview
                 - Issue
                 type: string
+              offerChange:
+                description: |-
+                  OfferChange, on a Preview, previews the account's next invoice as if
+                  it were moved onto another Offer, usually one still at launch stage
+                  Draft. Nothing changes for the account. Only for an account billing
+                  invoices.
+                properties:
+                  from:
+                    description: |-
+                      From is the day it would apply from, at midnight UTC. Unset for
+                      straight away.
+                    format: date-time
+                    type: string
+                  offerRef:
+                    description: OfferRef names the Offer.
+                    properties:
+                      name:
+                        description: Name of the Offer.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    type: object
+                required:
+                - offerRef
+                type: object
             required:
             - billingAccountRef
             - mode
@@ -163,10 +194,13 @@ spec:
               rule: '!has(self.draft) || !self.draft || self.mode == ''Preview'''
             - message: contractDraft is only for a Preview
               rule: '!has(self.contractDraft) || self.mode == ''Preview'''
+            - message: offerChange is only for a Preview, and not with contractDraft
+              rule: '!has(self.offerChange) || (self.mode == ''Preview'' && !has(self.contractDraft))'
           status:
             description: |-
               InvoiceRequestStatus defines the observed state of an InvoiceRequest.
-              Written only by the invoicing provider.
+              Written by the invoicing provider, and by billing for an account it
+              invoices.
             properties:
               amountDue:
                 description: |-
@@ -260,6 +294,162 @@ spec:
                 required:
                 - url
                 type: object
+              invoiceDate:
+                description: |-
+                  InvoiceDate is the date of the invoice a Preview shows, for an account
+                  billing invoices.
+                format: date-time
+                type: string
+              invoiceLines:
+                description: |-
+                  InvoiceLines are the invoice's lines as billing builds them, staff's
+                  included, for an account it invoices. The invoicing provider works out
+                  their tax, and completes lines, tax and the totals from them.
+                items:
+                  description: |-
+                    InvoiceLine is one line of an invoice. Amounts are decimal strings in
+                    the account's currency, rounded to the cent; negative for a credit.
+
+                    On a Staff line, staff give a quantity, and either a servicePricing from
+                    the price list or a description and unitAmount of their own. Billing
+                    fills in what they leave out from the price list when the line is added
+                    or changed, and always works out amount and discount, and sets sku and
+                    addedBy, itself.
+                  properties:
+                    addedBy:
+                      description: |-
+                        AddedBy is who added a Staff line, or last changed it. Billing sets
+                        it from the request. Like the note, it stays on the draft.
+                      type: string
+                    amount:
+                      description: |-
+                        Amount is the line's amount before its discount. On a Staff line it's
+                        quantity × unitAmount, which billing works out.
+                      maxLength: 32
+                      pattern: ^-?[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    description:
+                      description: Description is what the customer sees on the line.
+                      maxLength: 500
+                      minLength: 1
+                      type: string
+                    discount:
+                      description: |-
+                        Discount is what comes off Amount. Unset is none. On a Staff line
+                        it's worked out from discountPercent.
+                      maxLength: 32
+                      pattern: ^-?[0-9]+(\.[0-9]{1,2})?$
+                      type: string
+                    discountPercent:
+                      description: |-
+                        DiscountPercent, on a Staff line, is a percentage off it, more than 0
+                        and up to 100, with up to two decimal places (e.g. "10"). Billing
+                        works out discount from it, which must come to whole cents.
+                      pattern: ^(100(\.0{1,2})?|[1-9]?[0-9](\.[0-9]{1,2})?)$
+                      type: string
+                    location:
+                      description: |-
+                        Location is the Milo Location the line's service is supplied at, when
+                        it's at one. The description says where that is. A line whose
+                        servicePricing is taxed at the facility is taxed there. On a Staff
+                        line it's one of those the servicePricing is sold at, and required
+                        when it lists any.
+                      maxLength: 63
+                      type: string
+                    note:
+                      description: |-
+                        Note is for staff only, such as why a Staff line was added. It
+                        stays on the draft and isn't copied to the customer's Invoice.
+                      maxLength: 1000
+                      type: string
+                    period:
+                      description: |-
+                        Period is what the line bills for: a service's period, or a usage
+                        period. Every billing line has one. On a Staff line it's the service
+                        period, in whole UTC days, and defaults to the account's current
+                        billing period.
+                      properties:
+                        end:
+                          description: End is when the next period starts.
+                          format: date-time
+                          type: string
+                        start:
+                          description: Start is when the period starts.
+                          format: date-time
+                          type: string
+                      required:
+                      - end
+                      - start
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a period must end after it starts
+                        rule: self.end > self.start
+                    quantity:
+                      description: Quantity is how many, or how much was used, as
+                        a decimal string.
+                      maxLength: 32
+                      pattern: ^[0-9]+(\.[0-9]+)?$
+                      type: string
+                    rate:
+                      description: |-
+                        Rate is the rate of a usage line's price, when the price has one per
+                        dimension value, as "<dimension>=<value>", such as "region=us-east".
+                        Unset for the catch-all rate and a price with one rate.
+                      maxLength: 200
+                      type: string
+                    serviceKey:
+                      description: |-
+                        ServiceKey is the key of the Offer line the line bills, or the
+                        service its usage was under.
+                      maxLength: 63
+                      type: string
+                    servicePricing:
+                      description: |-
+                        ServicePricing is the name of the ServicePricing the line is priced
+                        from, when it is. On a Staff line, a OneTime or Recurring one from the
+                        price list; without it the line is a custom item.
+                      maxLength: 253
+                      type: string
+                    sku:
+                      description: |-
+                        SKU is the product's SKU, for reporting. Never shown to the
+                        customer.
+                      maxLength: 64
+                      type: string
+                    source:
+                      description: Source is where the line comes from.
+                      enum:
+                      - Service
+                      - Usage
+                      - Credit
+                      - Staff
+                      type: string
+                    taxCode:
+                      description: |-
+                        TaxCode is the line's tax code. On a Staff line it defaults to the
+                        servicePricing's, and NontaxableTaxCode, for a line that's never
+                        taxed, needs a note saying why unless the servicePricing has it.
+                      maxLength: 64
+                      type: string
+                    unit:
+                      description: Unit is what the quantity counts, such as "vcpu-hour".
+                      maxLength: 64
+                      type: string
+                    unitAmount:
+                      description: |-
+                        UnitAmount is the price of one unit, when the line has one. On a
+                        Staff line it defaults to the servicePricing's amount.
+                      maxLength: 32
+                      pattern: ^-?[0-9]+(\.[0-9]+)?$
+                      type: string
+                  required:
+                  - amount
+                  - description
+                  - source
+                  type: object
+                maxItems: 1000
+                type: array
+                x-kubernetes-list-type: atomic
               invoiceRef:
                 description: |-
                   InvoiceRef references the Invoice an Issue request created, once the
@@ -336,7 +526,7 @@ spec:
                   - amount
                   - description
                   type: object
-                maxItems: 100
+                maxItems: 1000
                 type: array
                 x-kubernetes-list-type: atomic
               observedGeneration:
