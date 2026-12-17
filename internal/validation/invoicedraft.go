@@ -51,17 +51,32 @@ func IsSeparateInvoice(d *billingv1alpha1.InvoiceDraft) bool {
 	return d.Spec.Send == billingv1alpha1.InvoiceDraftSendManual || d.Spec.Send == billingv1alpha1.InvoiceDraftSendNow
 }
 
+// BillsServicesNow reports whether a separate invoice bills services, or did
+// until staff took the last one off and billing hasn't taken its lines off
+// yet. Billing's invoice run builds and freezes those.
+func BillsServicesNow(d *billingv1alpha1.InvoiceDraft) bool {
+	return IsSeparateInvoice(d) && (len(d.Spec.Services) > 0 || len(BillingLines(d.Spec.Lines)) > 0)
+}
+
+// PutBack reports whether an update makes a separate invoice that was being
+// sent Manual again, which only billing does.
+func PutBack(oldDraft, newDraft *billingv1alpha1.InvoiceDraft) bool {
+	return oldDraft != nil && oldDraft.Spec.Send == billingv1alpha1.InvoiceDraftSendNow &&
+		newDraft.Spec.Send == billingv1alpha1.InvoiceDraftSendManual
+}
+
 // BillingLinesChanged reports whether an update adds, changes, removes or
 // reorders billing's lines, which only billing's controller may do.
 func BillingLinesChanged(oldDraft, newDraft *billingv1alpha1.InvoiceDraft) bool {
 	var oldLines []billingv1alpha1.InvoiceLine
 	if oldDraft != nil {
-		oldLines = billingLines(oldDraft.Spec.Lines)
+		oldLines = BillingLines(oldDraft.Spec.Lines)
 	}
-	return !apiequality.Semantic.DeepEqual(oldLines, billingLines(newDraft.Spec.Lines))
+	return !apiequality.Semantic.DeepEqual(oldLines, BillingLines(newDraft.Spec.Lines))
 }
 
-func billingLines(lines []billingv1alpha1.InvoiceLine) []billingv1alpha1.InvoiceLine {
+// BillingLines is the lines billing writes, in order.
+func BillingLines(lines []billingv1alpha1.InvoiceLine) []billingv1alpha1.InvoiceLine {
 	var out []billingv1alpha1.InvoiceLine
 	for _, l := range lines {
 		if IsBillingLine(l) {
@@ -84,6 +99,13 @@ func ValidateInvoiceDraftCreate(d *billingv1alpha1.InvoiceDraft, opts InvoiceDra
 	}
 	if d.Spec.Release || d.Spec.ReleaseGeneration != 0 {
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "release"), "only a held draft can be released"))
+	}
+	if d.Spec.SendGeneration != 0 {
+		errs = append(errs, field.Forbidden(field.NewPath("spec", "sendGeneration"), "it's set when a draft that bills services is sent"))
+	}
+	if len(d.Spec.Services) > 0 && d.Spec.Send != billingv1alpha1.InvoiceDraftSendManual {
+		errs = append(errs, field.Forbidden(field.NewPath("spec", "services"),
+			"services are invoiced now on a separate invoice: make it Manual, look at the lines billing adds, then change it to Now"))
 	}
 	if !IsSeparateInvoice(d) {
 		if d.Spec.DaysUntilDue != nil {
@@ -167,11 +189,15 @@ func ValidateInvoiceDraftUpdate(oldDraft, newDraft *billingv1alpha1.InvoiceDraft
 			"only a separate invoice that hasn't been sent can have its due date changed"))
 	}
 
-	if from, to := invoiceDraftSend(oldDraft), invoiceDraftSend(newDraft); from != to &&
+	putBack := PutBack(oldDraft, newDraft) && opts.CanWriteBillingLines && BillsServicesNow(oldDraft) &&
+		(oldDraft.Status.Phase == "" || oldDraft.Status.Phase == billingv1alpha1.InvoiceDraftPhaseDraft)
+	if from, to := invoiceDraftSend(oldDraft), invoiceDraftSend(newDraft); from != to && !putBack &&
 		(from != billingv1alpha1.InvoiceDraftSendManual || to != billingv1alpha1.InvoiceDraftSendNow) {
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "send"),
 			fmt.Sprintf("can't change from %s to %s: only a Manual invoice changes, to Now, to send it", from, to)))
 	}
+
+	errs = append(errs, validateInvoiceDraftServices(oldDraft, newDraft, putBack)...)
 
 	if newDraft.Spec.Release && !oldDraft.Spec.Release && oldDraft.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld {
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "release"), "only a held draft can be released"))
@@ -209,6 +235,100 @@ func validateInvoiceDraftRelease(oldDraft, newDraft *billingv1alpha1.InvoiceDraf
 	if n := len(newDraft.Spec.Lines); n > MaxInvoiceLines {
 		errs = append(errs, field.Forbidden(release,
 			fmt.Sprintf("it has %d lines and an invoice takes %d; take lines off it first", n, MaxInvoiceLines)))
+	}
+	return errs
+}
+
+// validateInvoiceDraftServices checks a change to the services a separate
+// invoice bills, and that one that bills services is sent as staff saw it:
+// billing keeps its lines up to date, so without sendGeneration another
+// period, or another amount, could go out.
+func validateInvoiceDraftServices(oldDraft, newDraft *billingv1alpha1.InvoiceDraft, putBack bool) field.ErrorList {
+	var errs field.ErrorList
+	services, generation := field.NewPath("spec", "services"), field.NewPath("spec", "sendGeneration")
+	changed := !apiequality.Semantic.DeepEqual(oldDraft.Spec.Services, newDraft.Spec.Services)
+	sending := oldDraft.Spec.Send == billingv1alpha1.InvoiceDraftSendManual && newDraft.Spec.Send == billingv1alpha1.InvoiceDraftSendNow
+	switch {
+	case !changed:
+	case !IsSeparateInvoice(oldDraft):
+		errs = append(errs, field.Forbidden(services, "the upcoming invoice bills every service already; only a separate invoice names them"))
+	case sending:
+		errs = append(errs, field.Forbidden(services, "billing hasn't written the lines of these services yet; look at them first, then send it"))
+	case oldDraft.Spec.Send != billingv1alpha1.InvoiceDraftSendManual:
+		errs = append(errs, field.Forbidden(services, "the invoice is being sent, or has been, so its services can't change"))
+	}
+
+	if !sending || !BillsServicesNow(newDraft) {
+		if newDraft.Spec.SendGeneration != oldDraft.Spec.SendGeneration && (!putBack || newDraft.Spec.SendGeneration != 0) {
+			errs = append(errs, field.Forbidden(generation, "it's set once, when a draft that bills services is sent"))
+		}
+		return errs
+	}
+	switch {
+	case newDraft.Spec.SendGeneration == 0:
+		errs = append(errs, field.Required(generation, "sending an invoice that bills services names the metadata.generation of the draft it's for"))
+	case newDraft.Spec.SendGeneration != oldDraft.Generation:
+		errs = append(errs, field.Invalid(generation, newDraft.Spec.SendGeneration,
+			fmt.Sprintf("the invoice has changed since: it's at generation %d; look at it again, then send it", oldDraft.Generation)))
+	case oldDraft.Status.ObservedGeneration != oldDraft.Generation:
+		errs = append(errs, field.Forbidden(field.NewPath("spec", "send"), "billing is still writing the invoice's lines; send it once it has"))
+	default:
+		billed := map[string]bool{}
+		for _, l := range BillingLines(newDraft.Spec.Lines) {
+			billed[l.ServiceKey] = true
+		}
+		for i, s := range newDraft.Spec.Services {
+			if !billed[s.Key] {
+				errs = append(errs, field.Invalid(services.Index(i).Child("key"), s.Key, "has nothing left to invoice; take it off the invoice first"))
+			}
+		}
+	}
+	return errs
+}
+
+// ValidateInvoiceDraftServiceKeys checks the services a separate invoice
+// bills are the account's: fees on an Offer it's on or has been on, for an
+// account whose invoices billing builds.
+func ValidateInvoiceDraftServiceKeys(ctx context.Context, c client.Reader, d *billingv1alpha1.InvoiceDraft) field.ErrorList {
+	services := field.NewPath("spec", "services")
+	var entitlements billingv1alpha1.BillingEntitlementList
+	if err := c.List(ctx, &entitlements, client.InNamespace(d.Namespace)); err != nil {
+		return field.ErrorList{field.InternalError(services, fmt.Errorf("listing billing entitlements: %w", err))}
+	}
+	var be *billingv1alpha1.BillingEntitlement
+	for i := range entitlements.Items {
+		if e := &entitlements.Items[i]; e.Spec.BillingAccountRef.Name == d.Spec.BillingAccountRef.Name && e.DeletionTimestamp.IsZero() {
+			be = e
+		}
+	}
+	if be == nil || !apimeta.IsStatusConditionTrue(be.Status.Conditions, billingv1alpha1.BillingEntitlementConditionInvoiceRun) {
+		return field.ErrorList{field.Forbidden(services, fmt.Sprintf(
+			"billing doesn't build billing account %q's invoices yet (condition %s on its entitlement), so it can't invoice its services",
+			d.Spec.BillingAccountRef.Name, billingv1alpha1.BillingEntitlementConditionInvoiceRun))}
+	}
+
+	// The latest Offer first: it nearly always has them all.
+	missing := map[string]bool{}
+	for _, s := range d.Spec.Services {
+		missing[s.Key] = true
+	}
+	for i := len(be.Status.Offers) - 1; i >= 0 && len(missing) > 0; i-- {
+		var offer billingv1alpha1.Offer
+		if err := c.Get(ctx, types.NamespacedName{Name: be.Status.Offers[i].Name}, &offer); err != nil {
+			return field.ErrorList{field.InternalError(services, fmt.Errorf("reading offer %s: %w", be.Status.Offers[i].Name, err))}
+		}
+		for _, sp := range offer.Spec.ServicePricings {
+			if sp.Spec.ChargeType != billingv1alpha1.ChargeTypeUsage {
+				delete(missing, SnapshotServiceKey(sp))
+			}
+		}
+	}
+	var errs field.ErrorList
+	for i, s := range d.Spec.Services {
+		if missing[s.Key] {
+			errs = append(errs, field.Invalid(services.Index(i).Child("key"), s.Key,
+				fmt.Sprintf("isn't a recurring or one-time fee of billing account %q's; usage is invoiced on its own invoice", d.Spec.BillingAccountRef.Name)))
+		}
 	}
 	return errs
 }

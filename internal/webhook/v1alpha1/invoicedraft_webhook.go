@@ -188,6 +188,9 @@ func (r *invoiceDraftWebhook) ValidateCreate(ctx context.Context, obj *billingv1
 	} else {
 		account = r.account(ctx, obj)
 	}
+	if len(obj.Spec.Services) > 0 {
+		errs = append(errs, validation.ValidateInvoiceDraftServiceKeys(ctx, r.reader, obj)...)
+	}
 	errs = append(errs, validation.ValidateStaffLines(ctx, r.reader, nil, obj, account, r.clock())...)
 	return nil, invalidInvoiceDraft(obj, errs)
 }
@@ -199,6 +202,9 @@ func (r *invoiceDraftWebhook) ValidateUpdate(ctx context.Context, oldObj, newObj
 		return nil, err
 	}
 	errs := validation.ValidateInvoiceDraftUpdate(oldObj, newObj, opts)
+	if len(newObj.Spec.Services) > 0 && !reflect.DeepEqual(oldObj.Spec.Services, newObj.Spec.Services) {
+		errs = append(errs, validation.ValidateInvoiceDraftServiceKeys(ctx, r.reader, newObj)...)
+	}
 	staffLines := len(validation.ChangedStaffLines(oldObj, newObj)) > 0
 	dueDate := newObj.Spec.DaysUntilDue != nil && !reflect.DeepEqual(oldObj.Spec.DaysUntilDue, newObj.Spec.DaysUntilDue)
 	if staffLines || dueDate {
@@ -225,13 +231,13 @@ func invalidInvoiceDraft(d *billingv1alpha1.InvoiceDraft, errs field.ErrorList) 
 }
 
 // options asks IAM whether the caller may write billing's lines, only when
-// the request changes them, or makes or moves an upcoming invoice, which
-// only billing does.
+// the request changes them, makes or moves an upcoming invoice, or puts back
+// one being sent, which only billing does.
 func (r *invoiceDraftWebhook) options(ctx context.Context, oldObj, newObj *billingv1alpha1.InvoiceDraft) (validation.InvoiceDraftOptions, error) {
 	var opts validation.InvoiceDraftOptions
 	upcoming := oldObj == nil && !validation.IsSeparateInvoice(newObj)
 	moved := oldObj != nil && !oldObj.Spec.Date.Equal(&newObj.Spec.Date)
-	if !upcoming && !moved && !validation.BillingLinesChanged(oldObj, newObj) {
+	if !upcoming && !moved && !validation.PutBack(oldObj, newObj) && !validation.BillingLinesChanged(oldObj, newObj) {
 		return opts, nil
 	}
 	req, err := admission.RequestFromContext(ctx)

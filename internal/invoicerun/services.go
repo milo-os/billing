@@ -78,10 +78,10 @@ func InvoiceDateOnOrAfter(t time.Time, invoiceDay int) time.Time {
 	return d
 }
 
-// due reports whether a period is billed on an invoice dated date: in
+// isDue reports whether a period is billed on an invoice dated date: in
 // advance, when it starts before next, the invoice date after it; in
 // arrears, once it has ended; a one-time fee, once its date has come.
-func due(svc Service, p servicePeriod, date, next time.Time) bool {
+func isDue(svc Service, p servicePeriod, date, next time.Time) bool {
 	switch {
 	case svc.OneTime:
 		// A one-time fee goes on the first invoice on or after its date.
@@ -116,21 +116,29 @@ func madeAt(svc Service) time.Time {
 	return svc.Terms[0].MadeAt
 }
 
+// check reports a service that can't be billed.
+func (svc Service) check() error {
+	if len(svc.Terms) == 0 {
+		return errors.New("has no terms")
+	}
+	if !svc.OneTime && svc.IntervalMonths <= 0 {
+		return errors.New("has no interval")
+	}
+	return nil
+}
+
 // serviceLines bills what's owed for each of the service's periods due on
 // date, less what's been billed for it, and credits periods billed that it
 // ended before.
 func serviceLines(svc Service, alignDay int, date, next time.Time, billed ledger, others map[ledgerKey]bool, billedBefore time.Time) ([]Line, error) {
-	if len(svc.Terms) == 0 {
-		return nil, errors.New("has no terms")
-	}
-	if !svc.OneTime && svc.IntervalMonths <= 0 {
-		return nil, errors.New("has no interval")
+	if err := svc.check(); err != nil {
+		return nil, err
 	}
 
 	var lines []Line
 	seen := map[ledgerKey]bool{}
 	for _, p := range periods(svc, alignDay, next) {
-		if !due(svc, p, date, next) {
+		if !isDue(svc, p, date, next) {
 			continue
 		}
 		if billedByOpenMeter(svc, p, billedBefore) {

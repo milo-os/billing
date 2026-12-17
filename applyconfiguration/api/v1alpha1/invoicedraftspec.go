@@ -25,8 +25,22 @@ type InvoiceDraftSpecApplyConfiguration struct {
 	// Send is when the draft is sent: OnDate, the default, on spec.date,
 	// for the upcoming invoice billing builds; Manual, not until staff
 	// change it to Now, for a separate invoice they're preparing; or Now, as
-	// soon as it passes its checks. Once it's Now it can't be changed back.
+	// soon as it passes its checks. Once it's Now staff can't change it
+	// back. Billing does, when what one with services bills changed as it
+	// was being sent.
 	Send *apiv1alpha1.InvoiceDraftSend `json:"send,omitempty"`
+	// SendGeneration is the metadata.generation of the draft staff looked at
+	// when they sent it, for a separate invoice with services. Billing keeps
+	// those lines up to date, so sending it is refused if the draft has
+	// changed since: what's sent is what they saw.
+	SendGeneration *int64 `json:"sendGeneration,omitempty"`
+	// Services are services to invoice now, on a separate invoice, instead
+	// of on the account's next one: for a credit concern or a very large
+	// order. Billing writes their lines: the periods the account's next
+	// invoice would bill for the first time, or else the service's next
+	// period that hasn't been billed. Once this invoice is sent, the
+	// account's invoices skip those periods.
+	Services []InvoiceDraftServiceApplyConfiguration `json:"services,omitempty"`
 	// DaysUntilDue is how many days the customer has to pay a separate
 	// invoice, in place of the net days of the account's payment terms. Only
 	// for an account on payment terms, whose invoices are sent rather than
@@ -76,6 +90,27 @@ func (b *InvoiceDraftSpecApplyConfiguration) WithDate(value v1.Time) *InvoiceDra
 // If called multiple times, the Send field is set to the value of the last call.
 func (b *InvoiceDraftSpecApplyConfiguration) WithSend(value apiv1alpha1.InvoiceDraftSend) *InvoiceDraftSpecApplyConfiguration {
 	b.Send = &value
+	return b
+}
+
+// WithSendGeneration sets the SendGeneration field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the SendGeneration field is set to the value of the last call.
+func (b *InvoiceDraftSpecApplyConfiguration) WithSendGeneration(value int64) *InvoiceDraftSpecApplyConfiguration {
+	b.SendGeneration = &value
+	return b
+}
+
+// WithServices adds the given value to the Services field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Services field.
+func (b *InvoiceDraftSpecApplyConfiguration) WithServices(values ...*InvoiceDraftServiceApplyConfiguration) *InvoiceDraftSpecApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithServices")
+		}
+		b.Services = append(b.Services, *values[i])
+	}
 	return b
 }
 

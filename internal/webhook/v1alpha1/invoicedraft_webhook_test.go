@@ -100,6 +100,25 @@ func TestInvoiceDraftWebhook_BillingLines(t *testing.T) {
 		t.Errorf("billing moving a frozen invoice: err = %v, want Invalid", err)
 	}
 
+	// Only billing puts back a separate invoice that's being sent.
+	sending := draft(service)
+	sending.Spec.Send, sending.Spec.SendGeneration = billingv1alpha1.InvoiceDraftSendNow, 1
+	putBack := draft(service)
+	putBack.Spec.Send = billingv1alpha1.InvoiceDraftSendManual
+	if _, err := w.ValidateUpdate(as(controller), sending, putBack); err != nil {
+		t.Errorf("billing putting back an invoice being sent: %v", err)
+	}
+	if _, err := w.ValidateUpdate(as("staff@example.com"), sending, putBack); !apierrors.IsInvalid(err) {
+		t.Errorf("staff putting back an invoice being sent: err = %v, want Invalid", err)
+	}
+
+	// The services on a separate invoice are checked against the account's.
+	unknown := draft(service)
+	unknown.Spec.Send, unknown.Spec.Services = billingv1alpha1.InvoiceDraftSendManual, []billingv1alpha1.InvoiceDraftService{{Key: "rack"}}
+	if _, err := w.ValidateUpdate(as("staff@example.com"), putBack, unknown); !apierrors.IsInvalid(err) || !strings.Contains(err.Error(), "spec.services") {
+		t.Errorf("naming a service of an account billing doesn't invoice: err = %v, want Invalid", err)
+	}
+
 	// Whoever asks is who added the line, whatever they say.
 	claimed := draft(staff)
 	claimed.Spec.Lines[0].Quantity, claimed.Spec.Lines[0].UnitAmount, claimed.Spec.Lines[0].AddedBy = "1", "150.00", "sam@example.com"
