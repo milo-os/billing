@@ -35,7 +35,7 @@ func TestSummarizeServices(t *testing.T) {
 	}
 	rack, setup := got[0], got[1]
 	if rack.Price != "$2,000 / month" || rack.Billed != "In arrears" || rack.StartsAt != "2026-09-01" || rack.RenewsAt != "" ||
-		rack.EndsAt != "2026-12-31" || rack.LastBilledPeriod != "2026-11-01 to 2026-11-30" {
+		rack.LastDay != "2026-12-30" || rack.LastBilledPeriod != "2026-11-01 to 2026-11-30" {
 		t.Errorf("rack = %+v", rack)
 	}
 	if setup.Billed != "Once" || setup.ServicePeriod != "2026-12-20 to 2026-12-21" || setup.StartsAt != "" {

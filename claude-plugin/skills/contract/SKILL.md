@@ -37,8 +37,8 @@ account without any pays only for usage at its plan's prices.
   made up, such as 2 × $1,000 / rack.
 - **Renews** is when the next period starts. "starts" with a date means the
   customer doesn't have it yet. "charged once" never renews.
-- **Ends** is the day it's gone, so its last day is the day before. Blank
-  means it carries on until it's changed. One that was cancelled stays listed
+- **Last day** is the last day the customer has it. A dash means it carries on
+  until it's changed. One that was cancelled stays listed
   until the period it was billed for is over.
 
 Each service has its own dates, so don't give one renewal or end date for the

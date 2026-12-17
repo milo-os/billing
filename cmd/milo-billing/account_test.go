@@ -322,7 +322,7 @@ func TestAccountCommandShowsServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, services, _ := strings.Cut(out.String(), "\nServices\n")
-	want := `SERVICE           LOCATION   PRICE                                DISCOUNT                  RENEWS              ENDS
+	want := `SERVICE           LOCATION   PRICE                                DISCOUNT                  RENEWS              LAST DAY
 Colocation Rack   Chicago    $1,000 / month (1 × $1,000 / rack)   —                         starts 2027-02-10   —
 Colocation Rack   Dallas     $2,000 / month (2 × $1,000 / rack)   10% off: $1,800 / month   2027-01-01          —
 Rack Setup        —          $500                                 —                         charged once        —

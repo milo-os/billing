@@ -134,8 +134,8 @@ Discounts:       Discounts on 2 of the account's 3 prices
   10% off Dedicated server
 
 Services
-SERVICE               LOCATION   PRICE                                DISCOUNT                  RENEWS         ENDS
-Colocation Rack       Chicago    $1,000 / month (1 × $1,000 / rack)   —                         —              2027-01-01
+SERVICE               LOCATION   PRICE                                DISCOUNT                  RENEWS         LAST DAY
+Colocation Rack       Chicago    $1,000 / month (1 × $1,000 / rack)   —                         —              2026-12-31
 Colocation Rack       Dallas     $2,000 / month (2 × $1,000 / rack)   10% off: $1,800 / month   2027-01-01     —
 Rack Setup            Dallas     $500 (1 × $500)                      —                         charged once   —
 ```

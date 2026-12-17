@@ -13,10 +13,10 @@ committed to, when something renews or ends, or what is in their contract.
    its price, and group them by city when there are several places.
    - renewsAt is the day its next period starts, so that's when it renews.
      When it's the same day as startsAt, the service hasn't started yet.
-   - endsAt is the day it's gone: its last day is the day before. No endsAt
-     means it carries on until it's changed.
-   - No renewsAt and an endsAt: it's been cancelled or has run its course, and
-     stays until endsAt. It isn't billed for again after that.
+   - lastDay is the last day the account has it. Without one, it carries on
+     until it's changed.
+   - No renewsAt and a lastDay: it's been cancelled or has run its course, and
+     stays until then. It doesn't renew.
    - type OneTime: it's charged once and doesn't renew. servicePeriod is when
      the work is done, when that isn't the day it's charged.
    - billed says when each period is invoiced: in advance, at its start, or in

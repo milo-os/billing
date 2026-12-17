@@ -6,6 +6,8 @@ import (
 	"sort"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 )
 
@@ -17,9 +19,10 @@ type ServiceSummary struct {
 	// StartsAt is the day a recurring service started, or will.
 	StartsAt string `json:"startsAt,omitempty"`
 	// RenewsAt is the day its next period starts, or its first for one that
-	// hasn't started. Unset when it has no more. EndsAt is then the day
-	// after its last.
+	// hasn't started. Unset when it has no more.
 	RenewsAt string `json:"renewsAt,omitempty"`
+	// LastDay is the last day the account has it, once it has an end.
+	LastDay string `json:"lastDay,omitempty"`
 	// LastBilledPeriod is the last period billed for it, e.g. "2026-12-01 to
 	// 2026-12-31". Unset until its first invoice.
 	LastBilledPeriod string `json:"lastBilledPeriod,omitempty"`
@@ -53,7 +56,10 @@ func serviceSummary(svc billingv1alpha1.BillingAccountService) ServiceSummary {
 		StartsAt: dateOf(svc.StartsAt),
 		RenewsAt: dateOf(svc.NextRenewalAt),
 	}
-	s.Description, s.EndsAt = svc.Description, dateOf(svc.EndsAt)
+	s.Description = svc.Description
+	if svc.EndsAt != nil {
+		s.LastDay = dayBefore(*svc.EndsAt)
+	}
 	if svc.Location != nil {
 		s.Location = svc.Location.DisplayName
 	}
@@ -67,8 +73,13 @@ func serviceSummary(svc billingv1alpha1.BillingAccountService) ServiceSummary {
 		s.ServicePeriod = p.Start + " to " + p.End
 	}
 	if p := svc.LastBilledPeriod; p != nil {
-		// The period's end is the start of the next.
-		s.LastBilledPeriod = p.Start.UTC().Format(time.DateOnly) + " to " + p.End.UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+		s.LastBilledPeriod = p.Start.UTC().Format(time.DateOnly) + " to " + dayBefore(p.End)
 	}
 	return s
+}
+
+// dayBefore is the last day of something that ends at end, which billing
+// gives as the start of the day after.
+func dayBefore(end metav1.Time) string {
+	return end.UTC().AddDate(0, 0, -1).Format(time.DateOnly)
 }

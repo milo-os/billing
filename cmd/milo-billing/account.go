@@ -243,10 +243,10 @@ func renderServices(out io.Writer, services []usagereport.ServiceSummary) error 
 	rows := make([][]string, 0, len(services))
 	for _, svc := range services {
 		rows = append(rows, []string{
-			svc.Name, dash(svc.Location), feePrice(svc.PriceSummary), discountCell(svc.PriceSummary), renews(svc), dash(svc.EndsAt),
+			svc.Name, dash(svc.Location), feePrice(svc.PriceSummary), discountCell(svc.PriceSummary), renews(svc), dash(svc.LastDay),
 		})
 	}
-	return printTable(out, []string{"SERVICE", "LOCATION", "PRICE", "DISCOUNT", "RENEWS", "ENDS"}, rows)
+	return printTable(out, []string{"SERVICE", "LOCATION", "PRICE", "DISCOUNT", "RENEWS", "LAST DAY"}, rows)
 }
 
 // renews is when a service's next period starts, or that it's charged once.

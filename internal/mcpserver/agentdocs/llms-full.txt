@@ -190,9 +190,9 @@ support and so on. get_billing_account lists each under services:
 - type and billed: Recurring services are billed "In advance" (at the start
   of each period) or "In arrears" (at its end). A OneTime one is charged once,
   and servicePeriod is when the work is done.
-- startsAt, renewsAt and endsAt: each service has its own. renewsAt is when
-  its next period starts. endsAt is the day it's gone, once it has an end; one
-  that was cancelled stays until then.
+- startsAt, renewsAt and lastDay: each service has its own. renewsAt is when
+  its next period starts. lastDay is the last day the account has it, once it
+  has an end; one that was cancelled stays until then.
 - lastBilledPeriod: the last period invoiced.
 
 Services are agreed with Datum through the customer's account manager. They
