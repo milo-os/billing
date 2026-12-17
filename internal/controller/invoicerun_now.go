@@ -62,7 +62,7 @@ func (r *InvoiceRunReconciler) buildServiceInvoice(ctx context.Context, run *acc
 		InvoiceDay:   int(run.be.Spec.InvoiceDay),
 		EarlierDays:  earlierDays(run.be),
 		Services:     run.services,
-		Billed:       append(billedLines(drafts, time.Time{}), billedLines(run.separate, time.Time{})...),
+		Billed:       run.billed(drafts, time.Time{}),
 		BilledBefore: run.billedBefore,
 	}, keys)
 	if err != nil {

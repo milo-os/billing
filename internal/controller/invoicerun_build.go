@@ -35,6 +35,8 @@ type accountRun struct {
 	// separate is the account's separate invoices that bill services. What
 	// the frozen ones bill, its own invoices don't.
 	separate []billingv1alpha1.InvoiceDraft
+	// voided is the names of the drafts whose Invoice was voided.
+	voided map[string]bool
 }
 
 // builtInvoice is an account's invoice for a date, as a run works it out.
@@ -89,7 +91,7 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 	if inv.first && run.since.Before(date) {
 		inv.periodStart = run.since
 	}
-	inv.periods = invoicerun.UsagePeriods(date, run.usageStart, invoiced)
+	inv.periods = invoicerun.UsagePeriods(date, run.usageStart, invoiced, run.reopened(drafts, date))
 	account := types.NamespacedName{Namespace: run.be.Namespace, Name: run.be.Spec.BillingAccountRef.Name}
 	var rates map[string]usageRate
 	inv.usage, rates, inv.usageThrough, inv.usageErr = r.priceUsage(ctx, account, inv.periods, run.be.Status.Offers, run.pricings)
@@ -101,7 +103,7 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 		EarlierDays:  earlierDays(run.be),
 		Services:     run.services,
 		Usage:        usageToBill(inv.usage, drafts, date),
-		Billed:       append(billedLines(drafts, date), billedLines(run.separate, time.Time{})...),
+		Billed:       run.billed(drafts, date),
 		BilledBefore: run.billedBefore,
 	})
 	if err != nil {
