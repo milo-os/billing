@@ -62,7 +62,7 @@ func TestNowBillsWhatTheNextInvoiceWould(t *testing.T) {
 // A large annual order can be invoiced months before it starts.
 func TestNowBeforeItStarts(t *testing.T) {
 	svc := monthly("order", "2027-06-01", 1, "120000")
-	svc.IntervalMonths = 12
+	svc.Terms[0].IntervalMonths = 12
 	a := &account{t: t, invoiceDay: 1, services: []Service{svc}}
 	a.now("2027-02-01", []string{"order"}, "Service Period order 1 Jun 2027..31 May 2028 120000.00")
 	a.expect("2027-06-01")
@@ -85,7 +85,7 @@ func TestNowBillsAPartPeriodWithTheNext(t *testing.T) {
 // again when it does.
 func TestNowInArrears(t *testing.T) {
 	svc := monthly("support", "2027-01-01", 1, "500")
-	svc.InArrears = true
+	svc.Terms[0].InArrears = true
 	a := &account{t: t, invoiceDay: 1, services: []Service{svc}}
 	a.now("2027-01-01", []string{"support"}, "Service Period support 1 Jan 2027..31 Jan 2027 500.00")
 	a.expect("2027-02-01")
@@ -124,7 +124,7 @@ func TestNowThenEnded(t *testing.T) {
 func TestNowDiscounts(t *testing.T) {
 	svc := monthly("rack", "2027-01-01", 1, "100")
 	svc.Terms[0].DiscountPercent = 100
-	svc.Terms = append(svc.Terms, Terms{From: d("2027-02-01"), Quantity: 1, UnitAmount: rat("100"), DiscountPercent: 10})
+	svc.Terms = append(svc.Terms, Terms{From: d("2027-02-01"), Quantity: 1, UnitAmount: rat("100"), DiscountPercent: 10, IntervalMonths: 1})
 	a := &account{t: t, invoiceDay: 1, services: []Service{svc}}
 	a.now("2027-02-01", []string{"rack"}, "Service Period rack 1 Feb 2027..28 Feb 2027 100.00-10.00")
 }

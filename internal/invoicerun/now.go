@@ -65,16 +65,19 @@ func unbilled(svc Service, in Input, date, next time.Time, billed ledger) (due, 
 	if err := svc.check(); err != nil {
 		return nil, nil, err
 	}
-	// Past everything billed, and the start of a service that's still to
-	// start, there's a whole period and the days before it within two
-	// intervals.
-	until := next
+	// Past everything billed, every change, and the start of a service
+	// that's still to start, there's a whole period and the days before it
+	// within two intervals.
+	until, months := next, 0
+	for _, t := range svc.Terms {
+		months = max(months, t.IntervalMonths)
+	}
 	for _, t := range append(periodEnds(billed.periodsBilled(false, svc.Key)), svc.StartsAt, svc.BillingStartsAt, svc.OncePeriod.Start, in.BilledBefore) {
 		if t.After(until) {
 			until = t
 		}
 	}
-	until = until.AddDate(0, 2*svc.IntervalMonths+1, 0)
+	until = until.AddDate(0, 2*months+1, 0)
 
 	for _, p := range periods(svc, in.alignDay(svc), until) {
 		if billedByOpenMeter(svc, p, in.BilledBefore) {
@@ -83,7 +86,7 @@ func unbilled(svc Service, in Input, date, next time.Time, billed ledger) (due, 
 		if _, was := billed.billed(false, svc.Key, p.Period); was {
 			continue
 		}
-		owed := roundMoney(owedFor(svc, p))
+		owed := roundMoney(owedFor(p))
 		if owed.net().Sign() == 0 {
 			continue
 		}

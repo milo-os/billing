@@ -44,10 +44,10 @@ func TestBilledByOpenMeter(t *testing.T) {
 func TestLinesBackdatedAfterTheSwitch(t *testing.T) {
 	for _, arrears := range []bool{false, true} {
 		svc := Service{
-			Key: "colo", IntervalMonths: 1, InArrears: arrears, AlignToInvoiceDate: true,
+			Key: "colo", AlignToInvoiceDate: true,
 			StartsAt: d("2027-01-01"), BillingStartsAt: d("2027-01-01"),
 			Terms: []Terms{{From: d("2027-01-01"), MadeAt: time.Date(2027, time.January, 20, 9, 0, 0, 0, time.UTC),
-				Quantity: 1, UnitAmount: big.NewRat(620, 1)}},
+				Quantity: 1, UnitAmount: big.NewRat(620, 1), IntervalMonths: 1, InArrears: arrears}},
 		}
 		in := Input{InvoiceDay: 15, Services: []Service{svc}, BilledBefore: d("2027-01-15"), Date: d("2027-02-15")}
 		lines, err := Lines(in)
@@ -67,14 +67,14 @@ func TestLinesBackdatedAfterTheSwitch(t *testing.T) {
 }
 
 func TestNoPeriodAcross(t *testing.T) {
-	monthly := Service{Key: "rack", IntervalMonths: 1, StartsAt: d("2026-06-15"), BillingStartsAt: d("2026-06-15")}
+	monthly := Service{Key: "rack", StartsAt: d("2026-06-15"), BillingStartsAt: d("2026-06-15"), Terms: []Terms{{IntervalMonths: 1}}}
 	// A quarterly fee on the invoice day, Nov to Feb to May.
-	quarterly := Service{Key: "power", IntervalMonths: 3, InArrears: true, StartsAt: d("2026-11-15"), BillingStartsAt: d("2026-11-15")}
+	quarterly := Service{Key: "power", StartsAt: d("2026-11-15"), BillingStartsAt: d("2026-11-15"), Terms: []Terms{{IntervalMonths: 3, InArrears: true}}}
 	// A monthly fee renewing on its own anniversary, the 5th.
-	anniversary := Service{Key: "xc", IntervalMonths: 1, StartsAt: d("2026-10-05"), BillingStartsAt: d("2026-10-05")}
+	anniversary := Service{Key: "xc", StartsAt: d("2026-10-05"), BillingStartsAt: d("2026-10-05"), Terms: []Terms{{IntervalMonths: 1}}}
 	// A monthly fee starting after the date.
-	later := Service{Key: "ip", IntervalMonths: 1, StartsAt: d("2027-03-01"), BillingStartsAt: d("2027-03-01")}
-	oneTime := Service{Key: "setup", OneTime: true, StartsAt: d("2026-12-20")}
+	later := Service{Key: "ip", StartsAt: d("2027-03-01"), BillingStartsAt: d("2027-03-01"), Terms: []Terms{{IntervalMonths: 1}}}
+	oneTime := Service{Key: "setup", OneTime: true, StartsAt: d("2026-12-20"), Terms: []Terms{{}}}
 	for _, tc := range []struct {
 		svc  Service
 		date string
@@ -98,13 +98,13 @@ func TestNoPeriodAcross(t *testing.T) {
 // period is billed once: before the switch date by OpenMeter, from it by
 // billing.
 func TestLinesFromTheSwitch(t *testing.T) {
-	terms := func(amount int64) []Terms {
-		return []Terms{{From: d("2026-11-15"), Quantity: 1, UnitAmount: big.NewRat(amount, 1)}}
+	terms := func(amount int64, months int) []Terms {
+		return []Terms{{From: d("2026-11-15"), Quantity: 1, UnitAmount: big.NewRat(amount, 1), IntervalMonths: months, InArrears: true}}
 	}
-	monthly := Service{Key: "remote-hands", IntervalMonths: 1, InArrears: true,
-		StartsAt: d("2026-11-15"), BillingStartsAt: d("2026-11-15"), Terms: terms(500)}
-	quarterly := Service{Key: "power", IntervalMonths: 3, InArrears: true,
-		StartsAt: d("2026-11-15"), BillingStartsAt: d("2026-11-15"), Terms: terms(900)}
+	monthly := Service{Key: "remote-hands",
+		StartsAt: d("2026-11-15"), BillingStartsAt: d("2026-11-15"), Terms: terms(500, 1)}
+	quarterly := Service{Key: "power",
+		StartsAt: d("2026-11-15"), BillingStartsAt: d("2026-11-15"), Terms: terms(900, 3)}
 	in := Input{InvoiceDay: 15, Services: []Service{monthly, quarterly}, BilledBefore: d("2027-02-15")}
 
 	in.Date = d("2027-02-15")

@@ -62,14 +62,18 @@ func (o OpenMeterPeriods) counts(sp billingv1alpha1.ServicePricingSnapshot, made
 
 // ServicesFromOffers returns an account's services from the Offers it has
 // been on, oldest first. An Offer line is a service, and a line with the
-// same key on a later Offer is the same service: its quantity, amount and
-// discount there are a change from that Offer, and its dates the latest.
+// same key on a later Offer is the same service: its quantity, amount,
+// discount, interval and timing there are a change from that Offer, and its
+// end is the latest one's. Its start never changes.
 // A line dropped from a later Offer ends when that Offer takes effect: the
 // later of when it applies and when it was made, as for a change of terms,
 // so a backdated Offer never ends a period that had already started. A
 // line that comes back after it ended is a new service from that Offer,
-// so the time it was off isn't billed. Usage lines aren't services: the
-// usage provider prices them.
+// so the time it was off isn't billed. Back before the period it ended in
+// is over, it was never off, and carries on. One that reached its own end
+// stays ended on the Offers that carry it over, unless they give it a later
+// end.
+// Usage lines aren't services: the usage provider prices them.
 //
 // A recurring line OpenMeter was billing, with no dates of its own, keeps
 // the periods OpenMeter counted for it (see OpenMeterPeriods), so billing's
@@ -77,6 +81,7 @@ func (o OpenMeterPeriods) counts(sp billingv1alpha1.ServicePricingSnapshot, made
 // from its own start.
 func ServicesFromOffers(offers []OfferAt, openMeter OpenMeterPeriods) ([]Service, error) {
 	byKey := map[string]int{}
+	var before map[string]bool
 	var out []Service
 	for i, at := range offers {
 		from := at.From.UTC()
@@ -106,8 +111,17 @@ func ServicesFromOffers(offers []OfferAt, openMeter OpenMeterPeriods) ([]Service
 			}
 			j, seen := byKey[id]
 			back := seen && !out[j].OneTime && out[j].EndsAt != nil && !out[j].EndsAt.After(effective)
+			// The Offer before has the line too, so it wasn't dropped: it
+			// reached its own end.
+			finished := back && before[key]
+			var end *time.Time
+			if seen && !out[j].OneTime {
+				end = endOf(sp, out[j].BillingStartsAt, terms.IntervalMonths)
+			}
 			switch {
-			case !seen || back:
+			case finished && end != nil && !end.After(*out[j].EndsAt):
+				// Carried over as it was.
+			case !seen || back && !effective.Before(billedTo(out[j])):
 				// A line that ended and is back starts a new service from
 				// this Offer, never before the old one ended.
 				start := from
@@ -123,6 +137,10 @@ func ServicesFromOffers(offers []OfferAt, openMeter OpenMeterPeriods) ([]Service
 					return nil, fmt.Errorf("offer %s line %s: %w", at.Offer.Name, key, err)
 				}
 				svc.Terms = []Terms{terms}
+				if finished {
+					// Its periods are still counted from when it first started.
+					svc.EndsAt = end
+				}
 				byKey[id] = len(out)
 				out = append(out, svc)
 			case out[j].OneTime:
@@ -131,12 +149,15 @@ func ServicesFromOffers(offers []OfferAt, openMeter OpenMeterPeriods) ([]Service
 			default:
 				out[j].Pricing = sp.Name
 				out[j].Terms = append(out[j].Terms, terms)
-				if sp.EndsAt != nil {
-					end := sp.EndsAt.UTC()
-					out[j].EndsAt = &end
+				if sp.EndsAt == nil && end != nil && end.Before(effective) {
+					// Fewer periods than it's had already: it ends now, and
+					// what it's had stays billed.
+					end = &effective
 				}
+				out[j].EndsAt = end
 			}
 		}
+		before = on
 		if i == 0 {
 			continue
 		}
@@ -179,8 +200,6 @@ func serviceOf(sp billingv1alpha1.ServicePricingSnapshot, key string, from time.
 	if err != nil {
 		return Service{}, err
 	}
-	svc.IntervalMonths = months
-	svc.InArrears = validation.SnapshotBillingTiming(sp) == billingv1alpha1.BillingTimingInArrears
 	svc.AlignToInvoiceDate = sp.AlignToInvoiceDate
 	svc.BillingStartsAt = validation.ServiceBillingStart(svc.StartsAt)
 	switch {
@@ -189,15 +208,38 @@ func serviceOf(sp billingv1alpha1.ServicePricingSnapshot, key string, from time.
 	case openMeter != nil:
 		svc.BillingStartsAt = openMeter.billingStart(svc.StartsAt, months)
 	}
+	svc.EndsAt = endOf(sp, svc.BillingStartsAt, months)
+	return svc, nil
+}
+
+// billedTo is the end of the period a service that ends is billed to: the
+// one its end falls in. A service lined up with the invoice date is taken
+// to be billed to its end, since the day it renews on isn't known here.
+func billedTo(svc Service) time.Time {
+	if svc.AlignToInvoiceDate {
+		return *svc.EndsAt
+	}
+	ps := periods(svc, 1, *svc.EndsAt)
+	if len(ps) == 0 {
+		return *svc.EndsAt
+	}
+	return ps[len(ps)-1].End
+}
+
+// endOf is when a line ends a recurring service that started billing at
+// billingStart: the date it gives, or after its number of periods, counted
+// from there at its interval. Nil when it has no end.
+func endOf(sp billingv1alpha1.ServicePricingSnapshot, billingStart time.Time, months int) *time.Time {
+	var end time.Time
 	switch {
 	case sp.EndsAt != nil:
-		end := sp.EndsAt.UTC()
-		svc.EndsAt = &end
+		end = sp.EndsAt.UTC()
 	case sp.Periods > 0:
-		end := svc.BillingStartsAt.AddDate(0, months*int(sp.Periods), 0)
-		svc.EndsAt = &end
+		end = billingStart.AddDate(0, months*int(sp.Periods), 0)
+	default:
+		return nil
 	}
-	return svc, nil
+	return &end
 }
 
 // oneTimeDate is the date a one-time line gives its fee, its supply date
@@ -229,7 +271,16 @@ func termsOf(sp billingv1alpha1.ServicePricingSnapshot, from, madeAt time.Time) 
 	if sp.Discount != nil {
 		discount = int64(sp.Discount.Percentage)
 	}
-	return Terms{From: from, MadeAt: madeAt, Quantity: quantity, UnitAmount: amount, DiscountPercent: discount}, nil
+	terms := Terms{From: from, MadeAt: madeAt, Quantity: quantity, UnitAmount: amount, DiscountPercent: discount}
+	if sp.Spec.ChargeType == billingv1alpha1.ChargeTypeRecurring {
+		months, err := intervalMonths(sp.Spec.Interval)
+		if err != nil {
+			return Terms{}, err
+		}
+		terms.IntervalMonths = months
+		terms.InArrears = validation.SnapshotBillingTiming(sp) == billingv1alpha1.BillingTimingInArrears
+	}
+	return terms, nil
 }
 
 func intervalMonths(i billingv1alpha1.ChargeInterval) (int, error) {

@@ -216,11 +216,35 @@ that has started keeps its terms, so there are no partial refunds and no
 catch-up charges. Moving a service to another location isn't a change: it
 ends the line and starts a new one.
 
+How often a service is charged, and whether in advance or in arrears, change
+the same way: from its next renewal. A new interval's periods are counted
+from there. The period it's in, and what that cost, stay as they were, so one
+paid for the year renews monthly once the year is up. For a monthly service
+on an account invoiced on the 1st, changed on 10 June:
+
+| Change | 1 June | 1 July | 1 August |
+|---|---|---|---|
+| To annual, in advance | June | July to next June | |
+| In arrears to in advance | May | June and July | August |
+| In advance to in arrears | June | | July |
+
+A renewal already invoiced under the old interval is given back on the next
+invoice, which bills the new period in its place.
+
+**How long it runs.** A service's end, or the number of periods it's charged
+for, is the latest Offer's. The number is always counted from when the
+service first started billing, at its latest interval. Making it less than
+the service has had already ends it from the change, and what it's had stays
+billed. A service that reached its end stays ended on the Offers that carry
+it over. Given a later end, it starts again from the change, and the time it
+was off isn't billed.
+
 **Ending a service.** Notice before the next renewal date ends the service at
 the end of its paid period, with no partial refund. Usage up to the end
 bills on the next invoice. When the period after the end has already been
 invoiced (because it renews before the next invoice date), the next invoice
-credits it.
+credits it. Put back before its paid period is over, it carries on as if it
+had never ended. Put back later, it's a new service from then.
 
 A contract set to stop ends its services on a date known ahead, so nothing
 after the stop is invoiced in the first place. If the account can't move onto
@@ -1022,5 +1046,7 @@ billing to one invoicing provider. Rejected.
 - 2026-12-16: Invoicing a service now: staff name services on a separate
   invoice, and billing writes their lines.
 - 2026-12-17: What a voided invoice billed is billed again on the next one.
+- 2026-12-17: A service's interval, timing and length can change on a later
+  Offer, from its next renewal.
 
 [location-pricing]: https://github.com/datum-cloud/enhancements/pull/953

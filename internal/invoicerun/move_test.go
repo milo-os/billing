@@ -57,13 +57,15 @@ func TestUsagePeriodsAfterAMove(t *testing.T) {
 // advance.
 func TestMovingTheDayBillsEachPeriodOnce(t *testing.T) {
 	made := d("2026-12-20")
-	terms := []Terms{{From: made, Quantity: 1, UnitAmount: big.NewRat(100, 1)}}
+	terms := func(months int, inArrears bool) []Terms {
+		return []Terms{{From: made, Quantity: 1, UnitAmount: big.NewRat(100, 1), IntervalMonths: months, InArrears: inArrears}}
+	}
 	services := []Service{
-		{Key: "first", IntervalMonths: 1, StartsAt: d("2027-01-01"), BillingStartsAt: d("2027-01-01"), Terms: terms},
-		{Key: "twentieth", IntervalMonths: 1, StartsAt: d("2027-01-20"), BillingStartsAt: d("2027-01-20"), Terms: terms},
-		{Key: "quarterly", IntervalMonths: 3, StartsAt: d("2027-01-10"), BillingStartsAt: d("2027-01-10"), Terms: terms},
-		{Key: "arrears", IntervalMonths: 1, InArrears: true, StartsAt: d("2027-01-01"), BillingStartsAt: d("2027-01-01"), Terms: terms},
-		{Key: "aligned", IntervalMonths: 1, AlignToInvoiceDate: true, StartsAt: d("2027-01-12"), BillingStartsAt: d("2027-01-12"), Terms: terms},
+		{Key: "first", StartsAt: d("2027-01-01"), BillingStartsAt: d("2027-01-01"), Terms: terms(1, false)},
+		{Key: "twentieth", StartsAt: d("2027-01-20"), BillingStartsAt: d("2027-01-20"), Terms: terms(1, false)},
+		{Key: "quarterly", StartsAt: d("2027-01-10"), BillingStartsAt: d("2027-01-10"), Terms: terms(3, false)},
+		{Key: "arrears", StartsAt: d("2027-01-01"), BillingStartsAt: d("2027-01-01"), Terms: terms(1, true)},
+		{Key: "aligned", AlignToInvoiceDate: true, StartsAt: d("2027-01-12"), BillingStartsAt: d("2027-01-12"), Terms: terms(1, false)},
 	}
 	for to := 1; to <= 28; to++ {
 		for moveAfter := 1; moveAfter <= 4; moveAfter++ {
@@ -118,8 +120,8 @@ func TestMovingTheDayBillsEachPeriodOnce(t *testing.T) {
 // under: the old one from before a move, the new one after it.
 func TestAlignedServiceKeepsItsDay(t *testing.T) {
 	aligned := func(key, made string) Service {
-		return Service{Key: key, IntervalMonths: 1, AlignToInvoiceDate: true, StartsAt: d("2027-03-10"), BillingStartsAt: d("2027-03-10"),
-			Terms: []Terms{{From: d("2027-03-10"), MadeAt: d(made), Quantity: 1, UnitAmount: rat("310")}}}
+		return Service{Key: key, AlignToInvoiceDate: true, StartsAt: d("2027-03-10"), BillingStartsAt: d("2027-03-10"),
+			Terms: []Terms{{From: d("2027-03-10"), MadeAt: d(made), Quantity: 1, UnitAmount: rat("310"), IntervalMonths: 1}}}
 	}
 	lines, err := Lines(Input{
 		Date: d("2027-03-15"), InvoiceDay: 15, EarlierDays: []EarlierDay{{Day: 1, Until: d("2027-03-05")}},
