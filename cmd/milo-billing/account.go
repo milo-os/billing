@@ -123,11 +123,11 @@ func accountCommand(cmd *cobra.Command, newAPI func() (api, error), name string,
 func newAccountCommand(out io.Writer, newAPI func() (api, error)) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "account",
-		Short: "Show the billing account: status, payment terms, discounts and contract",
+		Short: "Show the billing account: status, payment terms, discounts and services",
 		Long: `Show the billing account your organization or project is billed to: whether
 it is ready, its currency, billing cycle and payment terms, the payment method
-invoices are charged to, its discounts, and its contract when it has one, with
-the contract's fees, its term and what happens when the term ends.
+invoices are charged to, its discounts, and its services: what you have besides
+usage, where it is, its price, and when it renews or ends.
 
 With a project selected (in your context or with --project), this is the
 account the project is billed to. Otherwise it is the organization's account;
@@ -213,6 +213,9 @@ func renderAccount(out io.Writer, target billingAccount, s usagereport.AccountSu
 		}
 	}
 
+	if len(s.Services) > 0 {
+		return renderServices(out, s.Services)
+	}
 	c := s.Contract
 	if c == nil {
 		return nil
@@ -233,6 +236,28 @@ func renderAccount(out io.Writer, target billingAccount, s usagereport.AccountSu
 		rows = append(rows, []string{fee.Name, feePrice(fee), discountCell(fee), dash(fee.Billed), dash(fee.EndsAt)})
 	}
 	return printTable(out, []string{"FEE", "PRICE", "DISCOUNT", "BILLED", "ENDS"}, rows)
+}
+
+func renderServices(out io.Writer, services []usagereport.ServiceSummary) error {
+	_, _ = fmt.Fprintln(out, "\nServices")
+	rows := make([][]string, 0, len(services))
+	for _, svc := range services {
+		rows = append(rows, []string{
+			svc.Name, dash(svc.Location), feePrice(svc.PriceSummary), discountCell(svc.PriceSummary), renews(svc), dash(svc.LastDay),
+		})
+	}
+	return printTable(out, []string{"SERVICE", "LOCATION", "PRICE", "DISCOUNT", "RENEWS", "LAST DAY"}, rows)
+}
+
+// renews is when a service's next period starts, or that it's charged once.
+func renews(svc usagereport.ServiceSummary) string {
+	if svc.Type == string(billingv1alpha1.ChargeTypeOneTime) {
+		return "charged once"
+	}
+	if svc.RenewsAt != "" && svc.RenewsAt == svc.StartsAt {
+		return "starts " + svc.RenewsAt
+	}
+	return dash(svc.RenewsAt)
 }
 
 // paymentTerms reads "Invoiced monthly on the 1st, due in 30 days".

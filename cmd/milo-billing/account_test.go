@@ -295,6 +295,47 @@ func TestAccountCommand(t *testing.T) {
 	wantAll(t, out.String(), "contact your account manager")
 }
 
+func TestAccountCommandShowsServices(t *testing.T) {
+	client := billingAPI()
+	target, err := resolveAccount(context.Background(), client, usagereport.Scope{Org: "acme", Project: "web"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(y int, m time.Month, d int) *metav1.Time { return &metav1.Time{Time: date(y, m, d)} }
+	rack := billingv1alpha1.BillingAccountService{
+		Key: "rack-dallas", DisplayName: "Colocation Rack", ServiceRef: "colocation.datumapis.com", ChargeType: billingv1alpha1.ChargeTypeRecurring,
+		Quantity: 2, PricingUnit: "rack", Currency: "USD", Amount: "1000.00", Interval: billingv1alpha1.ChargeIntervalMonthly,
+		Location: &billingv1alpha1.ServiceLocation{Name: "us-central-1", DisplayName: "Dallas"},
+		StartsAt: at(2026, time.September, 1), NextRenewalAt: at(2027, time.January, 1), DiscountPercentage: 10,
+	}
+	third := *rack.DeepCopy()
+	third.Key, third.Quantity, third.DiscountPercentage = "rack-chicago", 1, 0
+	third.Location = &billingv1alpha1.ServiceLocation{Name: "us-central-2", DisplayName: "Chicago"}
+	third.StartsAt, third.NextRenewalAt = at(2027, time.February, 10), at(2027, time.February, 10)
+	setup := billingv1alpha1.BillingAccountService{Key: "setup", DisplayName: "Rack Setup", ChargeType: billingv1alpha1.ChargeTypeOneTime, Currency: "USD", Amount: "500.00"}
+	account := target.account.DeepCopy()
+	account.Status.Services = []billingv1alpha1.BillingAccountService{setup, rack, third}
+	target.account = account
+
+	var out bytes.Buffer
+	if err := runAccount(context.Background(), &out, client, target, "table", testNow); err != nil {
+		t.Fatal(err)
+	}
+	_, services, _ := strings.Cut(out.String(), "\nServices\n")
+	want := `SERVICE           LOCATION   PRICE                                DISCOUNT                  RENEWS              LAST DAY
+Colocation Rack   Chicago    $1,000 / month (1 × $1,000 / rack)   —                         starts 2027-02-10   —
+Colocation Rack   Dallas     $2,000 / month (2 × $1,000 / rack)   10% off: $1,800 / month   2027-01-01          —
+Rack Setup        —          $500                                 —                         charged once        —
+`
+	if services != want {
+		t.Errorf("services:\n%s\nwant:\n%s", services, want)
+	}
+	// They say what the contract did.
+	if strings.Contains(out.String(), "Contract") {
+		t.Errorf("shows a contract as well:\n%s", out.String())
+	}
+}
+
 func TestAccountCommandAsJSONAndYAML(t *testing.T) {
 	out := mustBilling(t, billingAPI(), "account", "--org", "acme", "-o", "json")
 	var summary usagereport.AccountSummary

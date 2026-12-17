@@ -16,7 +16,7 @@ func newRootCommand(out io.Writer, newAPI func() (api, error)) *cobra.Command {
 	root := plugin.NewRootCmd(pluginName, pluginDescription)
 	root.Long = `Work with billing on Datum Cloud: metered usage and spend for your
 organization or project, and the billing account it is billed to, with its
-prices, discounts, contract, credits, invoices and payment methods.
+prices, discounts, services, credits, invoices and payment methods.
 
 Everything is read with your datumctl session and changes nothing. With a
 project selected (in your context or with --project), commands are about that
@@ -26,7 +26,7 @@ account.`
 	root.Example = `  # Usage and spend for the current billing cycle
   datumctl billing usage
 
-  # The billing account: status, payment terms, discounts and contract
+  # The billing account: status, payment terms, discounts and services
   datumctl billing account
 
   # What the account is charged, and its credits and balance

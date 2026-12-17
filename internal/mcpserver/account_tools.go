@@ -57,9 +57,11 @@ func registerAccountTools(server *mcp.Server, t *tools) {
 		Name: ToolGetBillingAccount,
 		Description: "The billing account this project is billed to: whether it is ready or suspended and why, " +
 			"its currency, payment terms and current billing cycle, any invoice arrangement, the default payment " +
-			"method invoices are charged to, its discounts, and its contract when it has one: when it started, its " +
-			"term, when that ends and whether it renews, carries on month to month or stops, and its fixed fees. " +
-			"Use it for questions about the contract, renewal or discounts as well as the account's status.",
+			"method invoices are charged to, its discounts, and its services: each thing it has besides usage, such as " +
+			"racks or support, with the city it's in, how many, the price, when it started, when it renews and when it " +
+			"ends if it has an end. Use it for \"what do I have\", \"where are my racks\" and \"when does this renew\" " +
+			"as well as discounts and the account's status. When services is missing, say it couldn't be read, not " +
+			"that the account has none; contract then has any negotiated fees.",
 		Annotations: readOnly(),
 	}, t.getBillingAccount)
 

@@ -39,8 +39,10 @@ come to.
    estimate:
    - get_balance's currentPeriod: usage spend so far this period, the credit
      expected to cover it, and what would be due if invoiced now.
-   - get_billing_account's contract, if there is one: its recurring fees,
-     after their discounts, billed in advance or in arrears.
+   - get_billing_account's services, if there are any: those that renew
+     before the next invoice date, after their discounts. Each has its own
+     renewsAt. A one-time service goes on once, when its date has come. With a
+     contract instead, its recurring fees.
    - The period isn't over, so usage will keep adding to it. Don't project
      the rest of the period unless they ask; if they do, scale the spend so
      far by the share of the period that has passed and say that is all it
