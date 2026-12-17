@@ -174,6 +174,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.MonitoredResourceTypeSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("MonitoredResourceTypeStatus"):
 		return &apiv1alpha1.MonitoredResourceTypeStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("NextOffer"):
+		return &apiv1alpha1.NextOfferApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("Offer"):
 		return &apiv1alpha1.OfferApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("OfferPeriod"):

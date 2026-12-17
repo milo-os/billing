@@ -787,6 +787,9 @@ func offerUser(entitlements []billingv1alpha1.BillingEntitlement, offerName stri
 		if c := be.Spec.Contract; c != nil && c.Term != nil && c.Term.OfferAfterRef != nil && c.Term.OfferAfterRef.Name == offerName {
 			return be, "moves its account onto it when the contract stops, so it can't be deleted: move the entitlement onto another offer first"
 		}
+		if next := be.Spec.NextOffer; next != nil && next.Name == offerName {
+			return be, "moves its account onto it next, so it can't be deleted: change the entitlement's nextOffer first"
+		}
 		for _, past := range be.Status.Offers {
 			if past.Name == offerName {
 				return be, "was billed on it, so it can't be deleted: billing still works out the account's invoices from it"
