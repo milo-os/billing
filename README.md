@@ -40,7 +40,7 @@ This service sits in the middle: it answers the question *"who pays for this pro
 
 Customers can ask Claude Code about their billing with the `milo-billing`
 plugin in [`claude-plugin/`](./claude-plugin): what they're spending and what
-drives it, invoices, payment problems, contract terms, prices and credits. It
+drives it, invoices, payment problems, services, prices and credits. It
 reads billing through the `datumctl billing` plugin in
 [`cmd/milo-billing`](./cmd/milo-billing).
 

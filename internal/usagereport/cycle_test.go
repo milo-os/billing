@@ -83,7 +83,7 @@ func TestRangeLabel(t *testing.T) {
 }
 
 // Once billing builds its invoices, an account's cycles run from its last
-// invoice to its next, whatever its payment terms or contract say.
+// invoice to its next, whatever its payment terms say.
 func TestAccountCyclesFollowTheInvoiceSchedule(t *testing.T) {
 	account := &billingv1alpha1.BillingAccount{
 		Spec: billingv1alpha1.BillingAccountSpec{PaymentTerms: &billingv1alpha1.PaymentTerms{InvoiceFrequency: "Monthly", InvoiceDayOfMonth: 1}},

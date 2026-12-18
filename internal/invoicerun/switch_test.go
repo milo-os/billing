@@ -11,7 +11,7 @@ import (
 func TestBilledByOpenMeter(t *testing.T) {
 	switchDate := d("2027-01-15")
 	had := Service{Key: "rack", Terms: []Terms{{From: d("2026-06-15"), MadeAt: d("2026-06-01")}}}
-	// On a contract set on 20 January, backdated to 1 January.
+	// Set on 20 January, backdated to 1 January.
 	backdated := Service{Key: "colo", Terms: []Terms{{From: d("2027-01-01"), MadeAt: d("2027-01-20")}}}
 	period := func(start, end string) servicePeriod {
 		return servicePeriod{Period: Period{Start: d(start), End: d(end)}}
@@ -37,7 +37,7 @@ func TestBilledByOpenMeter(t *testing.T) {
 	}
 }
 
-// TestLinesBackdatedAfterTheSwitch: a contract set on 20 January, after a
+// TestLinesBackdatedAfterTheSwitch: a service set on 20 January, after a
 // 15 January switch date, backdated to 1 January. OpenMeter's subscription
 // had ended, so billing bills it from its start: the stub from 1 January
 // on the next invoice.

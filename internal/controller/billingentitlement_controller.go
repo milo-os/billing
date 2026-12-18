@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -65,12 +64,11 @@ func (r *BillingEntitlementReconciler) Reconcile(ctx context.Context, req reconc
 	var offer billingv1alpha1.Offer
 	offerErr := r.client.Get(ctx, types.NamespacedName{Name: be.Spec.OfferRef.Name}, &offer)
 
-	// Move the account onto the Offer its contract stops to, at the stop.
-	// Everything that reads offerRef then follows the Offer the account is
-	// billed on.
-	var stopRequeue ctrl.Result
+	// Move the account onto its nextOffer when it's due. Everything that
+	// reads offerRef then follows the Offer the account is billed on.
+	var nextRequeue ctrl.Result
 	if accountErr == nil {
-		moved, result, err := r.reconcileContractStop(ctx, &be, &account)
+		moved, result, err := r.reconcileNextOffer(ctx, &be, newStatus)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
@@ -79,18 +77,7 @@ func (r *BillingEntitlementReconciler) Reconcile(ctx context.Context, req reconc
 			// status against the new Offer.
 			return ctrl.Result{}, nil
 		}
-		stopRequeue = result
-
-		moved, nextRequeue, err := r.reconcileNextOffer(ctx, &be, newStatus)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		if moved {
-			return ctrl.Result{}, nil
-		}
-		if after := nextRequeue.RequeueAfter; after > 0 && (stopRequeue.RequeueAfter == 0 || after < stopRequeue.RequeueAfter) {
-			stopRequeue = nextRequeue
-		}
+		nextRequeue = result
 	}
 
 	baReady := accountErr == nil && account.DeletionTimestamp.IsZero()
@@ -143,7 +130,7 @@ func (r *BillingEntitlementReconciler) Reconcile(ctx context.Context, req reconc
 	}
 
 	if billingEntitlementStatusEqual(be.Status, *newStatus) {
-		return stopRequeue, nil
+		return nextRequeue, nil
 	}
 	be.Status = *newStatus
 	if err := r.client.Status().Update(ctx, &be); err != nil {
@@ -154,62 +141,17 @@ func (r *BillingEntitlementReconciler) Reconcile(ctx context.Context, req reconc
 		"billingAccount", be.Spec.BillingAccountRef.Name,
 		"offer", be.Spec.OfferRef.Name,
 	)
-	return stopRequeue, nil
+	return nextRequeue, nil
 }
 
-// reconcileContractStop sets offerRef to the contract's offerAfterRef once
-// a contract set to stop has stopped, and records when on the entitlement
-// so it's done once. Before the stop, it returns a result that requeues for
-// it. It reports whether it changed the entitlement.
-func (r *BillingEntitlementReconciler) reconcileContractStop(
-	ctx context.Context,
-	be *billingv1alpha1.BillingEntitlement,
-	account *billingv1alpha1.BillingAccount,
-) (bool, ctrl.Result, error) {
-	contract := be.Spec.Contract
-	stop := validation.ContractStopDate(contract, validation.AccountInvoiceDay(account))
-	if stop.IsZero() || contract.Term.OfferAfterRef == nil || !be.DeletionTimestamp.IsZero() {
-		return false, ctrl.Result{}, nil
-	}
-	if _, done := be.Annotations[billingv1alpha1.BillingEntitlementContractStoppedAtAnnotation]; done {
-		return false, ctrl.Result{}, nil
-	}
-	now := nowFrom(r.now)
-	if now.Before(stop) {
-		return false, requeueAt(stop, now), nil
-	}
+// offerMoveRecheck is how often billing tries again to move an account onto
+// its nextOffer once the webhook has refused it.
+const offerMoveRecheck = time.Hour
 
-	base := be.DeepCopy()
-	if be.Annotations == nil {
-		be.Annotations = map[string]string{}
-	}
-	be.Annotations[billingv1alpha1.BillingEntitlementContractStoppedAtAnnotation] = billingv1alpha1.EventTime(stop)
-	be.Spec.OfferRef = *contract.Term.OfferAfterRef.DeepCopy()
-	if err := r.client.Patch(ctx, be, client.MergeFrom(base)); err != nil {
-		offerName := contract.Term.OfferAfterRef.Name
-		if !apierrors.IsInvalid(err) && !apierrors.IsForbidden(err) {
-			return false, ctrl.Result{}, fmt.Errorf("moving the account onto offer %q at the contract's stop: %w", offerName, err)
-		}
-		// The webhook refused the Offer, typically because it was retired
-		// or gained a one-time fee since the term was set to stop. Retrying
-		// soon won't help: tell staff, who pick another Offer, and look
-		// again in an hour. The account's ContractRenewalDue condition says
-		// the same while it lasts.
-		log.FromContext(ctx).Error(err, "contract stop refused", "offer", offerName)
-		if r.recorder != nil {
-			r.recorder.AnnotatedEventf(account, map[string]string{
-				billingv1alpha1.EventAnnotationEndsAt: billingv1alpha1.EventTime(stop),
-				billingv1alpha1.EventAnnotationOffer:  offerName,
-			}, corev1.EventTypeWarning, billingv1alpha1.EventReasonContractStopBlocked,
-				"The contract was due to stop on %s, but the account can't move onto offer %q: %s",
-				formatEventDate(stop), offerName, err.Error())
-		}
-		return false, ctrl.Result{RequeueAfter: contractStopRecheck}, nil
-	}
-	log.FromContext(ctx).Info("contract stopped: moved the account onto its next offer",
-		"billingAccount", be.Spec.BillingAccountRef.Name, "offer", be.Spec.OfferRef.Name, "stoppedAt", stop)
-	return true, ctrl.Result{}, nil
-}
+// offerMoveGrace is how long after a nextOffer's date the invoice run waits
+// for the BillingEntitlement controller to move the account before it stops
+// counting on the move.
+const offerMoveGrace = 10 * time.Minute
 
 // reconcileNextOffer moves the account onto its nextOffer once it's due: it
 // sets offerRef to it, records when it applies from, and clears nextOffer,
@@ -256,7 +198,7 @@ func (r *BillingEntitlementReconciler) reconcileNextOffer(
 			Message: fmt.Sprintf("The account was due to move onto Offer %q on %s, and can't: %s",
 				next.Name, formatEventDate(next.From.Time), err.Error()),
 		})
-		return false, ctrl.Result{RequeueAfter: contractStopRecheck}, nil
+		return false, ctrl.Result{RequeueAfter: offerMoveRecheck}, nil
 	}
 	log.FromContext(ctx).Info("moved the account onto its next offer",
 		"billingAccount", be.Spec.BillingAccountRef.Name, "offer", next.Name, "from", next.From.UTC())
@@ -301,11 +243,7 @@ func setBEConditions(status *billingv1alpha1.BillingEntitlementStatus, generatio
 // the last one there, from when it started applying:
 //   - one the account was moved onto as its nextOffer, from the date that
 //     gave;
-//   - the first, from the contract's start, or when the entitlement was
-//     made;
-//   - one that came with a contract, from the contract's start, before or
-//     after now;
-//   - one a contract stopped onto, from the stop;
+//   - the first, from when the entitlement was made;
 //   - any other change, from now, when staff made it.
 //
 // An Offer replaced before it started applying never applied, so the new
@@ -316,7 +254,6 @@ func recordOffer(status *billingv1alpha1.BillingEntitlementStatus, be *billingv1
 	if n > 0 && status.Offers[n-1].Name == name {
 		return
 	}
-	contract := be.Spec.Contract
 	from := now
 	applies, moved := offerAppliesFrom(be)
 	if moved && n > 0 && applies.Before(status.Offers[n-1].From.Time) {
@@ -328,18 +265,8 @@ func recordOffer(status *billingv1alpha1.BillingEntitlementStatus, be *billingv1
 	switch {
 	case moved:
 		from = applies
-	case n == 0 && contract != nil:
-		from = contract.StartsAt.Time
 	case n == 0:
 		from = be.CreationTimestamp.Time
-	case contract != nil && contract.Term != nil && contract.Term.OfferAfterRef != nil && contract.Term.OfferAfterRef.Name == name:
-		if stopped, err := time.Parse(time.RFC3339, be.Annotations[billingv1alpha1.BillingEntitlementContractStoppedAtAnnotation]); err == nil {
-			from = stopped
-		}
-	case contract != nil && status.Offers[n-1].From.Before(&contract.StartsAt):
-		// The Offer before this one applied before the contract: this is
-		// the contract's.
-		from = contract.StartsAt.Time
 	}
 	if from.IsZero() {
 		from = now

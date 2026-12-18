@@ -222,7 +222,7 @@ func TestListPricesGivesTheStandardPrice(t *testing.T) {
 	if !hasNote(list.Notes, standardSameNote) || hasNote(list.Notes, "standard is Datum's public price") {
 		t.Errorf("same prices: notes = %v", list.Notes)
 	}
-	// Only the contract's fee: nothing compared, nothing said.
+	// Only the account's own fee: nothing compared, nothing said.
 	list = listPricesResult(t, mustCall(t, session, ToolListPrices, map[string]any{"type": "fees"}))
 	if len(list.Notes) != 1 {
 		t.Errorf("nothing compared: notes = %v", list.Notes)

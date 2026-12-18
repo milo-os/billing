@@ -57,8 +57,9 @@ Spend this period: $11.35
 - **Scope.** With a project selected (in your context or with `--project`),
   the query is made in the project's context and only sees that project's
   usage. Otherwise it reads the organization's.
-- **Billing cycles** come from the billing account's payment terms, or from
-  its contract once that has started, like the portal's cycle picker;
+- **Billing cycles** come from the billing account's invoice schedule once
+  billing builds its invoices, and from its payment terms before then, like
+  the portal's cycle picker;
   `--from`/`--to` read any range instead.
 - **Spend** is priced the way the invoice prices it: after your plan's
   discounts, and before taxes, credits and minimum commitments. It is per
@@ -244,8 +245,8 @@ welcome   Promotional   $500.00   $420.00   $80.00      2027-01-01   Active   We
 - **STANDARD** appears beside any of the account's usage rates or plan fees
   that differ from the public price for the same meter or fee, whether the
   public price is higher or lower. Only the rates that differ are shown, and
-  never for a discount alone or a contract's fees. When every price that has
-  a public price matches it, the table ends with "Your prices are the standard
+  never for a discount alone or a customer's own fees. When every price that
+  has a public price matches it, the table ends with "Your prices are the standard
   prices." If the public price list can't be read, the account's prices are
   still listed, with a note.
 - **`--public`** lists Datum's public price list in place of the account's:
@@ -256,9 +257,8 @@ welcome   Promotional   $500.00   $420.00   $80.00      2027-01-01   Active   We
   project or billing account, `--search` and `--type` narrow it, and
   `-o json|yaml` gives every rate as an exact decimal string with its
   currency. Before staff publish the list, it says so.
-- **The contract** shows when the account has one: its fees, the day it bills
-  on, its term and what happens when the term ends. From 90 days before the
-  end it adds a reminder to talk to your account manager; contracts aren't
+- **Services** are what the account has besides usage, each with where it
+  is, its price, when it renews and its last day. Services aren't added,
   renewed or changed here or in the portal.
 - **Credits** are used automatically, the one expiring first first, before
   anything is charged to the payment method. The current period's figures are

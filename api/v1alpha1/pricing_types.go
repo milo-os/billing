@@ -208,8 +208,8 @@ type ServicePricingRef struct {
 	// BillingTiming is when a Recurring fee is invoiced: InArrears at the
 	// end of each period with that period's usage, or InAdvance at its
 	// start. Unset, the fee is billed in advance, as every fee was before
-	// this field existed; the staff portal sets InArrears on new contract
-	// fees unless staff choose in advance. Only allowed on a Recurring
+	// this field existed; the staff portal sets InArrears on a customer's
+	// own fees unless staff choose in advance. Only allowed on a Recurring
 	// pricing: a OneTime fee is always invoiced when it's charged and usage
 	// at the end of the period, and the Offer controller won't publish an
 	// Offer that sets it on either.
@@ -218,7 +218,7 @@ type ServicePricingRef struct {
 	BillingTiming BillingTiming `json:"billingTiming,omitempty"`
 
 	// Periods is how many of its intervals a Recurring fee is charged for,
-	// counted from the contract's start: 36 on a monthly fee is three
+	// counted from the service's start: 36 on a monthly fee is three
 	// years, and 4 on an annual fee is four. The fee stops after its last
 	// period. Unset, it's charged for as long as the account is on the
 	// Offer. Only allowed on a Recurring pricing: the Offer controller
@@ -244,8 +244,8 @@ type ServicePricingRef struct {
 	// A line with the same key on the next version is the same service,
 	// and keeps its billing history. Defaults to the pricing's name, with
 	// "-" and its location when it has one. Two lines on an Offer can't have
-	// the same key. Staff set it on contract fees, whose pricings get a new name on
-	// every amendment, so the fee keeps its key.
+	// the same key. Staff set it on a customer's own fees, whose pricings get
+	// a new name on every change, so the fee keeps its key.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxLength=63
@@ -339,7 +339,7 @@ type ServicePricingSnapshot struct {
 	BillingTiming BillingTiming `json:"billingTiming,omitempty"`
 
 	// Periods is how many of its intervals a Recurring fee is charged for,
-	// counted from the contract's start, captured from the reference when
+	// counted from the service's start, captured from the reference when
 	// the Offer becomes GA. Unset when the fee has no end.
 	//
 	// +kubebuilder:validation:Optional

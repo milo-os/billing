@@ -54,7 +54,7 @@ func TestValidateNextOffer(t *testing.T) {
 			}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			oldBE := contractEntitlement(nil)
+			oldBE := testEntitlement()
 			if tt.account != nil {
 				tt.account(oldBE)
 			}
@@ -71,14 +71,14 @@ func TestValidateNextOffer(t *testing.T) {
 	}
 
 	// One that can't be used any more doesn't block other changes.
-	stale := contractEntitlement(nil)
+	stale := testEntitlement()
 	stale.Spec.NextOffer = &billingv1alpha1.NextOffer{Name: "gone", From: metav1.NewTime(day(time.March, 1))}
 	if errs := ValidateBillingEntitlementUpdate(context.Background(), c, stale, stale.DeepCopy(), now); len(errs) != 0 {
 		t.Errorf("one that was set before and not changed: %v", errs)
 	}
 
 	// Before an account's switch date, OpenMeter still bills it.
-	waiting := contractEntitlement(nil)
+	waiting := testEntitlement()
 	waiting.Annotations = map[string]string{billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation: "2027-04-01"}
 	for from, want := range map[time.Time]int{day(time.March, 25): 1, day(time.April, 1): 0} {
 		be := waiting.DeepCopy()
@@ -90,7 +90,7 @@ func TestValidateNextOffer(t *testing.T) {
 }
 
 func TestOfferUserNextOffer(t *testing.T) {
-	be := contractEntitlement(nil)
+	be := testEntitlement()
 	be.Spec.NextOffer = &billingv1alpha1.NextOffer{Name: "acme-v2"}
 	if user, _ := offerUser([]billingv1alpha1.BillingEntitlement{*be}, "acme-v2"); user == nil {
 		t.Error("an Offer an account moves onto next can be deleted")

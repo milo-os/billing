@@ -285,7 +285,6 @@ webhooks:
     operations:
     - CREATE
     - UPDATE
-    - DELETE
     resources:
     - billingentitlements
   sideEffects: None

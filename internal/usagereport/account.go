@@ -139,9 +139,6 @@ type ArrangementTerms struct {
 	CreditLimit string `json:"creditLimit,omitempty"`
 	StartsAt    string `json:"startsAt,omitempty"`
 	EndsAt      string `json:"endsAt,omitempty"`
-	// EndsWithContract is set when the terms last as long as the account's
-	// contract and end when it stops.
-	EndsWithContract bool `json:"endsWithContract,omitempty"`
 }
 
 // PaymentMethodSummary is what the assistant may know about a payment
@@ -215,11 +212,6 @@ func SummarizeAccount(a *billingv1alpha1.BillingAccount, defaultPM *billingv1alp
 		if c.Type == "Ready" {
 			s.Status = c.Message
 		}
-		// ContractRenewalDue is the other way round: False while there is
-		// nothing to decide. The contract's term says when it is due.
-		if c.Type == billingv1alpha1.BillingAccountConditionContractRenewalDue {
-			continue
-		}
 		if c.Status != metav1.ConditionTrue && c.Message != "" {
 			s.Issues = append(s.Issues, c.Message)
 		}
@@ -239,7 +231,6 @@ func SummarizeAccount(a *billingv1alpha1.BillingAccount, defaultPM *billingv1alp
 	if arr := a.Status.PaymentArrangement; arr != nil {
 		terms := &ArrangementTerms{
 			Type: string(arr.Type), StartsAt: dateOf(arr.StartsAt), EndsAt: dateOf(arr.EndsAt),
-			EndsWithContract: arr.EndsWithContract,
 		}
 		if arr.Invoice != nil {
 			terms.NetDays = arr.Invoice.NetDays

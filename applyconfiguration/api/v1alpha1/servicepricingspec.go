@@ -20,8 +20,8 @@ import (
 // fixed amount. Providers read the Offer's snapshot of this shape,
 // distinguished by chargeType.
 //
-// A OneTime or Recurring pricing is a fee, such as a contract's setup or
-// monthly fee. A fee may name a service and a pricingUnit, and an Offer
+// A OneTime or Recurring pricing is a fee, such as a setup or monthly
+// fee. A fee may name a service and a pricingUnit, and an Offer
 // charges it as many times as its reference's quantity.
 //
 // A pricing with basedOn is a customer's own price: a copy of the list
@@ -35,17 +35,21 @@ type ServicePricingSpecApplyConfiguration struct {
 	// ServiceRef is the canonical service identifier (e.g.
 	// "compute.datumapis.com"). Required for Usage pricings, where it names
 	// the service that owns the meter. Optional for OneTime and Recurring
-	// fees, which needn't be for any one service, such as a contract's
-	// setup or support fee; when set, it must name a Service.
+	// fees, which needn't be for any one service, such as a setup or
+	// support fee; when set, it must name a Service.
 	ServiceRef *string `json:"serviceRef,omitempty"`
 	// Currency is the ISO 4217 currency code. USD only in v1.
 	Currency *string `json:"currency,omitempty"`
 	// DisplayName is a human-readable label for invoices and portals.
 	DisplayName *string `json:"displayName,omitempty"`
-	// Description says what the price is for, for customers and staff.
+	// Description says what the price is for, in a sentence or two, for
+	// customers and staff: the portals show it with the item, and it's the
+	// description of the price's Product in Stripe. It isn't printed on
+	// invoice lines.
 	Description *string `json:"description,omitempty"`
-	// Notes are for staff and finance only, and aren't copied into an
-	// Offer's snapshot.
+	// Notes are for staff and finance only: how the price was agreed, what
+	// it covers, who to ask. They're never shown to customers, and they
+	// aren't copied into an Offer's snapshot, which customers can read.
 	Notes *string `json:"notes,omitempty"`
 	// SKU is the product code finance knows this price's product by (e.g.
 	// "DC-CAB-01"). It's internal, for tracking and reporting, and never
@@ -152,6 +156,22 @@ func (b *ServicePricingSpecApplyConfiguration) WithDisplayName(value string) *Se
 	return b
 }
 
+// WithDescription sets the Description field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Description field is set to the value of the last call.
+func (b *ServicePricingSpecApplyConfiguration) WithDescription(value string) *ServicePricingSpecApplyConfiguration {
+	b.Description = &value
+	return b
+}
+
+// WithNotes sets the Notes field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Notes field is set to the value of the last call.
+func (b *ServicePricingSpecApplyConfiguration) WithNotes(value string) *ServicePricingSpecApplyConfiguration {
+	b.Notes = &value
+	return b
+}
+
 // WithSKU sets the SKU field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the SKU field is set to the value of the last call.
@@ -247,21 +267,5 @@ func (b *ServicePricingSpecApplyConfiguration) WithInterval(value apiv1alpha1.Ch
 // If called multiple times, the BasedOn field is set to the value of the last call.
 func (b *ServicePricingSpecApplyConfiguration) WithBasedOn(value string) *ServicePricingSpecApplyConfiguration {
 	b.BasedOn = &value
-	return b
-}
-
-// WithDescription sets the Description field in the declarative configuration to the given value
-// and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the Description field is set to the value of the last call.
-func (b *ServicePricingSpecApplyConfiguration) WithDescription(value string) *ServicePricingSpecApplyConfiguration {
-	b.Description = &value
-	return b
-}
-
-// WithNotes sets the Notes field in the declarative configuration to the given value
-// and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the Notes field is set to the value of the last call.
-func (b *ServicePricingSpecApplyConfiguration) WithNotes(value string) *ServicePricingSpecApplyConfiguration {
-	b.Notes = &value
 	return b
 }

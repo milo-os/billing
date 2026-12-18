@@ -200,3 +200,48 @@ func TestReconcilePrices_ClearsWithoutPublishedOffer(t *testing.T) {
 		})
 	}
 }
+
+// An account keeps no ContractRenewalDue condition from when it had a
+// contract.
+func TestReconcileEntitlementSummary_DropsContractRenewalDue(t *testing.T) {
+	cl := fake.NewClientBuilder().WithScheme(setupTestScheme(t)).
+		WithIndex(&billingv1alpha1.BillingEntitlement{}, BillingEntitlementBillingAccountRefField, func(obj client.Object) []string {
+			return []string{obj.(*billingv1alpha1.BillingEntitlement).Spec.BillingAccountRef.Name}
+		}).
+		Build()
+	account := &billingv1alpha1.BillingAccount{
+		ObjectMeta: metav1.ObjectMeta{Name: "acme", Namespace: "org-acme"},
+		Status: billingv1alpha1.BillingAccountStatus{Conditions: []metav1.Condition{
+			{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Ready"},
+			{Type: "ContractRenewalDue", Status: metav1.ConditionFalse, Reason: "InTerm"},
+		}},
+	}
+	r := &BillingAccountReconciler{client: cl}
+	if _, err := r.reconcileEntitlementSummary(context.Background(), account, time.Now()); err != nil {
+		t.Fatalf("reconcileEntitlementSummary: %v", err)
+	}
+	if got := account.Status.Conditions; len(got) != 1 || got[0].Type != "Ready" {
+		t.Errorf("conditions = %+v, want only Ready", got)
+	}
+}
+
+// fee is a fixed-fee entry of a published Offer's servicePricings.
+func fee(name, displayName string, chargeType billingv1alpha1.ChargeType, amount string) billingv1alpha1.ServicePricingSnapshot {
+	s := billingv1alpha1.ServicePricingSnapshot{
+		Name: name,
+		Spec: billingv1alpha1.ServicePricingSpec{
+			ChargeType:  chargeType,
+			ServiceRef:  "compute.datumapis.com",
+			Currency:    "USD",
+			DisplayName: displayName,
+			Amount:      amount,
+		},
+	}
+	switch chargeType {
+	case billingv1alpha1.ChargeTypeOneTime:
+		s.Spec.Trigger = billingv1alpha1.ChargeTriggerBillingAccountActivation
+	case billingv1alpha1.ChargeTypeRecurring:
+		s.Spec.Interval = billingv1alpha1.ChargeIntervalMonthly
+	}
+	return s
+}

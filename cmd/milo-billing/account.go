@@ -260,8 +260,7 @@ func paymentTerms(t usagereport.TermsSummary) string {
 	return strings.Join(parts, ", ")
 }
 
-// invoiceTerms reads "Pay by invoice, due in 45 days, valid while the
-// contract runs".
+// invoiceTerms reads "Pay by invoice, due in 45 days, until 2027-06-30".
 func invoiceTerms(a usagereport.ArrangementTerms, currency string) string {
 	parts := []string{"Pay by " + strings.ToLower(a.Type)}
 	if a.NetDays > 0 {
@@ -270,11 +269,8 @@ func invoiceTerms(a usagereport.ArrangementTerms, currency string) string {
 	if a.CreditLimit != "" {
 		parts = append(parts, "credit limit "+usagereport.FormatAmount(usagereport.ParseDecimal(a.CreditLimit), currency))
 	}
-	switch {
-	case a.EndsAt != "":
+	if a.EndsAt != "" {
 		parts = append(parts, "until "+a.EndsAt)
-	case a.EndsWithContract:
-		parts = append(parts, "valid while the contract runs")
 	}
 	return strings.Join(parts, ", ")
 }

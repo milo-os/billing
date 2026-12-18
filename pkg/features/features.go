@@ -43,10 +43,9 @@ const (
 	// alpha: v0.6.0
 	CreditGrants featuregate.Feature = "CreditGrants"
 
-	// ContractStop lets a contract's term be set to stop (term.atEnd Stop).
-	// Billing moves the account onto term.offerAfterRef at the stop, which
-	// openmeter-provider must handle as a stop rather than an amendment, so
-	// it stays off until a provider release that does is running.
+	// ContractStop is deprecated and does nothing: the contract it let
+	// staff stop was removed. It stays registered so a deployment that
+	// still sets it starts, and goes once none does.
 	//
 	// owner: @datum-cloud/platform
 	// alpha: v0.14.0
@@ -70,6 +69,6 @@ var defaultFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	},
 	ContractStop: {
 		Default:    false,
-		PreRelease: featuregate.Alpha,
+		PreRelease: featuregate.Deprecated,
 	},
 }

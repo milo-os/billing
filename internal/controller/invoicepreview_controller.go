@@ -64,10 +64,6 @@ func (r *InvoicePreviewReconciler) Reconcile(ctx context.Context, req reconcile.
 		}
 		return ctrl.Result{}, nil
 	}
-	if ir.Spec.ContractDraft != nil {
-		return ctrl.Result{}, r.fail(ctx, &ir, billingv1alpha1.InvoiceRequestReasonUnsupported,
-			"billing invoices this account, so preview the offer with offerChange")
-	}
 
 	now := nowFrom(r.Run.now).UTC()
 	change, problem, err := r.change(ctx, &ir, be, now)

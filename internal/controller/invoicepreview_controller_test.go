@@ -192,7 +192,6 @@ func TestInvoicePreviewProblems(t *testing.T) {
 	}
 	fails("missing", change("nope", nil), "not found")
 	fails("too-early", change(offer.Name, ptrTime("2026-12-01")), "was on another offer until 2026-12-15")
-	fails("contract", billingv1alpha1.InvoiceRequestSpec{ContractDraft: &billingv1alpha1.InvoiceRequestContractDraft{}}, "offerChange")
 	offer.Labels[billingv1alpha1.ContractBillingAccountLabel] = "globex"
 	if err := cl.Update(context.Background(), offer); err != nil {
 		t.Fatal(err)

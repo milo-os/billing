@@ -31,8 +31,8 @@ type BillingAccountStatusApplyConfiguration struct {
 	PaymentArrangement *BillingAccountPaymentArrangementApplyConfiguration `json:"paymentArrangement,omitempty"`
 	// InvoiceSchedule is when the account is invoiced, and next will be,
 	// copied from its BillingEntitlement so customers can see it. It comes
-	// before spec.paymentTerms.invoiceDayOfMonth and a contract's billing
-	// day. Unset until billing builds the account's invoices, when those say.
+	// before spec.paymentTerms.invoiceDayOfMonth. Unset until billing builds
+	// the account's invoices, when that says.
 	InvoiceSchedule *InvoiceScheduleApplyConfiguration `json:"invoiceSchedule,omitempty"`
 	// Discounts lists the discount on each service pricing in the account's
 	// Offer, copied from the Offer's published snapshot so customers can see
@@ -40,13 +40,6 @@ type BillingAccountStatusApplyConfiguration struct {
 	// pricing has a discount above 0%; the others are listed at 0%. Cleared
 	// when the account has no discount.
 	Discounts []BillingAccountDiscountApplyConfiguration `json:"discounts,omitempty"`
-	// Contract summarises the contract on the account's BillingEntitlement,
-	// copied with its fees from the contract's published Offer so customers
-	// can see their contract without reading the entitlement or the Offer.
-	// Set from when the contract is added, including before it starts.
-	// Cleared when the account has no contract, or its Offer isn't
-	// published.
-	Contract *BillingAccountContractApplyConfiguration `json:"contract,omitempty"`
 	// Prices lists every service pricing in the account's Offer, copied from the
 	// Offer's published snapshot so customers can see what they're billed at
 	// without reading the Offer: usage rates and fixed fees, each before its
@@ -131,14 +124,6 @@ func (b *BillingAccountStatusApplyConfiguration) WithDiscounts(values ...*Billin
 		}
 		b.Discounts = append(b.Discounts, *values[i])
 	}
-	return b
-}
-
-// WithContract sets the Contract field in the declarative configuration to the given value
-// and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the Contract field is set to the value of the last call.
-func (b *BillingAccountStatusApplyConfiguration) WithContract(value *BillingAccountContractApplyConfiguration) *BillingAccountStatusApplyConfiguration {
-	b.Contract = value
 	return b
 }
 

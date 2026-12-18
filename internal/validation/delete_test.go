@@ -54,108 +54,20 @@ func accountOwner(uid string) []metav1.OwnerReference {
 	}}
 }
 
-func deleteTestEntitlement(startsAt time.Time, term *billingv1alpha1.ContractTerm) *billingv1alpha1.BillingEntitlement {
+func deleteTestEntitlement() *billingv1alpha1.BillingEntitlement {
 	return &billingv1alpha1.BillingEntitlement{
-		ObjectMeta: metav1.ObjectMeta{Name: "acme-contract", Namespace: "org-acme"},
+		ObjectMeta: metav1.ObjectMeta{Name: "acme-entitlement", Namespace: "org-acme"},
 		Spec: billingv1alpha1.BillingEntitlementSpec{
 			BillingAccountRef: billingv1alpha1.BillingAccountRef{Name: "acme"},
-			OfferRef:          billingv1alpha1.OfferReference{Name: "acme-contract-v1"},
-			Contract:          &billingv1alpha1.BillingContract{StartsAt: metav1.NewTime(startsAt), Term: term},
+			OfferRef:          billingv1alpha1.OfferReference{Name: "acme-v1"},
 		},
-	}
-}
-
-func stopTerm(months int32) *billingv1alpha1.ContractTerm {
-	return &billingv1alpha1.ContractTerm{
-		Months: months, AtEnd: billingv1alpha1.ContractTermAtEndStop,
-		OfferAfterRef: &billingv1alpha1.OfferReference{Name: "standard"},
-	}
-}
-
-func TestValidateBillingEntitlementDelete(t *testing.T) {
-	june := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	plain := func() *billingv1alpha1.BillingEntitlement {
-		be := deleteTestEntitlement(june, nil)
-		be.Spec.Contract = nil
-		return be
-	}
-	running := func() *billingv1alpha1.BillingEntitlement { return deleteTestEntitlement(june, nil) }
-	ns, account := deleteTestNamespace(false), staffLineAccount()
-
-	tests := []struct {
-		name        string
-		entitlement *billingv1alpha1.BillingEntitlement
-		objs        []client.Object
-		allowed     bool
-	}{
-		{name: "an entitlement without a contract", entitlement: plain(), objs: []client.Object{ns, account}, allowed: true},
-		{name: "a contract that hasn't started", entitlement: deleteTestEntitlement(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), nil),
-			objs: []client.Object{ns, account}, allowed: true},
-		{name: "a contract in force", entitlement: running(), objs: []client.Object{ns, account}},
-		{name: "a contract in force starting today", entitlement: deleteTestEntitlement(time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC), nil),
-			objs: []client.Object{ns, account}},
-		{name: "a contract month to month after its term",
-			entitlement: deleteTestEntitlement(time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC), &billingv1alpha1.ContractTerm{Months: 12}),
-			objs:        []client.Object{ns, account}},
-		{name: "a contract set to stop that hasn't yet", entitlement: deleteTestEntitlement(june, stopTerm(12)), objs: []client.Object{ns, account}},
-		{name: "a contract that has stopped", entitlement: deleteTestEntitlement(time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC), stopTerm(12)),
-			objs: []client.Object{ns, account}, allowed: true},
-		{name: "a contract in force whose account is deleting", entitlement: running(), objs: []client.Object{ns, deletingAccount()}, allowed: true},
-		{name: "a contract in force whose account is gone", entitlement: running(), objs: []client.Object{ns}, allowed: true},
-		{name: "a contract in force in a terminating namespace", entitlement: running(),
-			objs: []client.Object{deleteTestNamespace(true), account}, allowed: true},
-		{name: "a contract in force already being deleted", entitlement: func() *billingv1alpha1.BillingEntitlement {
-			be := running()
-			be.DeletionTimestamp = &metav1.Time{Time: deleteNow}
-			return be
-		}(), objs: []client.Object{ns, account}, allowed: true},
-		{name: "a contract in force owned by an account that's gone", entitlement: func() *billingv1alpha1.BillingEntitlement {
-			be := running()
-			be.OwnerReferences = accountOwner("old-acme-uid")
-			return be
-		}(), objs: []client.Object{ns, account}, allowed: true},
-		{name: "a contract in force owned by its account", entitlement: func() *billingv1alpha1.BillingEntitlement {
-			be := running()
-			be.OwnerReferences = accountOwner("acme-uid")
-			return be
-		}(), objs: []client.Object{ns, account}},
-		{name: "a contract in force with a second owner gone and its account live", entitlement: func() *billingv1alpha1.BillingEntitlement {
-			be := running()
-			be.OwnerReferences = append(accountOwner("acme-uid"), metav1.OwnerReference{APIVersion: "v1", Kind: "Namespace", Name: "org-gone", UID: "org-gone-uid"})
-			return be
-		}(), objs: []client.Object{ns, account}},
-		{name: "a contract in force owned by a same-named account from another group", entitlement: func() *billingv1alpha1.BillingEntitlement {
-			be := running()
-			be.OwnerReferences = []metav1.OwnerReference{{
-				APIVersion: "other.example.com/v1", Kind: "BillingAccount", Name: "acme", UID: "foreign-uid",
-			}}
-			return be
-		}(), objs: []client.Object{ns, account}},
-		{name: "a contract in force owned by another account that's gone", entitlement: func() *billingv1alpha1.BillingEntitlement {
-			be := running()
-			be.OwnerReferences = []metav1.OwnerReference{{
-				APIVersion: billingv1alpha1.GroupVersion.String(), Kind: "BillingAccount", Name: "other", UID: "other-uid",
-			}}
-			return be
-		}(), objs: []client.Object{ns, account}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			errs := ValidateBillingEntitlementDelete(context.Background(), deleteTestClient(t, tt.objs...), tt.entitlement, deleteNow)
-			if tt.allowed != (len(errs) == 0) {
-				t.Fatalf("allowed = %v, want %v (%v)", len(errs) == 0, tt.allowed, errs)
-			}
-			if !tt.allowed && errs[0].Type != field.ErrorTypeForbidden {
-				t.Fatalf("refused with %v, want Forbidden", errs)
-			}
-		})
 	}
 }
 
 func TestValidateOfferDelete(t *testing.T) {
 	offer := func(stage billingv1alpha1.OfferLaunchStage) *billingv1alpha1.Offer {
 		return &billingv1alpha1.Offer{
-			ObjectMeta: metav1.ObjectMeta{Name: "acme-contract-v1"},
+			ObjectMeta: metav1.ObjectMeta{Name: "acme-v1"},
 			Spec:       billingv1alpha1.OfferSpec{LaunchStage: stage},
 		}
 	}
@@ -165,17 +77,14 @@ func TestValidateOfferDelete(t *testing.T) {
 		o.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Namespace", Name: owner, UID: "org-acme-uid"}}
 		return o
 	}
-	user := deleteTestEntitlement(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), nil)
-	afterUser := deleteTestEntitlement(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), stopTerm(12))
-	afterUser.Spec.OfferRef.Name = "acme-contract-v0"
-	afterUser.Spec.Contract.Term.OfferAfterRef.Name = "acme-contract-v1"
+	user := deleteTestEntitlement()
 	deletingUser := user.DeepCopy()
 	deletingUser.DeletionTimestamp = &metav1.Time{Time: deleteNow}
 	deletingUser.Finalizers = []string{"test"}
 	otherUser := user.DeepCopy()
 	otherUser.Spec.OfferRef.Name = "standard"
 	pastUser := otherUser.DeepCopy()
-	pastUser.Status.Offers = []billingv1alpha1.OfferPeriod{{Name: "acme-contract-v1"}, {Name: "standard"}}
+	pastUser.Status.Offers = []billingv1alpha1.OfferPeriod{{Name: "acme-v1"}, {Name: "standard"}}
 	deletingPastUser := deletingUser.DeepCopy()
 	deletingPastUser.Spec.OfferRef.Name = "standard"
 	deletingPastUser.Status.Offers = pastUser.Status.Offers
@@ -190,7 +99,6 @@ func TestValidateOfferDelete(t *testing.T) {
 		{name: "a draft offer", offer: offer(billingv1alpha1.OfferLaunchStageDraft), objs: []client.Object{user}, allowed: true},
 		{name: "a published offer nothing uses", offer: published(), objs: []client.Object{otherUser}, allowed: true},
 		{name: "a published offer an entitlement bills on", offer: published(), objs: []client.Object{user}},
-		{name: "a published offer a contract moves onto when it stops", offer: published(), objs: []client.Object{afterUser}},
 		{name: "a published offer an entitlement was billed on before", offer: published(), objs: []client.Object{pastUser}},
 		{name: "a published offer only a deleting entitlement was billed on", offer: published(), objs: []client.Object{deletingPastUser}, allowed: true},
 		{name: "a published offer only a deleting entitlement uses", offer: published(), objs: []client.Object{deletingUser}, allowed: true},
@@ -226,14 +134,7 @@ func TestValidateBillingArrangementDelete(t *testing.T) {
 		arr.OwnerReferences = accountOwner("acme-uid")
 		return arr
 	}
-	withContract := func() *billingv1alpha1.BillingArrangement {
-		arr := active()
-		arr.Spec.EndsWithContract = true
-		return arr
-	}
 	ns, account := deleteTestNamespace(false), staffLineAccount()
-	stopped := deleteTestEntitlement(time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC), stopTerm(12))
-	stopping := deleteTestEntitlement(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), stopTerm(12))
 
 	tests := []struct {
 		name        string
@@ -250,9 +151,6 @@ func TestValidateBillingArrangementDelete(t *testing.T) {
 			objs: []client.Object{ns, account}, allowed: true},
 		{name: "terms withdrawn before they started", arrangement: invoiceArrangement("acme-terms", at(11, 1), at(10, 1)),
 			objs: []client.Object{ns, account}, allowed: true},
-		{name: "terms tied to a contract that has stopped", arrangement: withContract(),
-			objs: []client.Object{ns, account, stopped}, allowed: true},
-		{name: "terms tied to a contract still running", arrangement: withContract(), objs: []client.Object{ns, account, stopping}},
 		{name: "terms in force whose account is deleting", arrangement: active(), objs: []client.Object{ns, deletingAccount()}, allowed: true},
 		{name: "terms in force whose account is gone", arrangement: active(), objs: []client.Object{ns}, allowed: true},
 		{name: "terms in force whose account was replaced", arrangement: func() *billingv1alpha1.BillingArrangement {

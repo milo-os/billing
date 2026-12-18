@@ -19,8 +19,9 @@ type BillingEntitlementStatusApplyConfiguration struct {
 	// controller.
 	ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
 	// Services is where billing has got to with each of the account's
-	// services: the last period it billed and the next renewal. Written by
-	// billing's invoice run.
+	// recurring services: when it started, the last period billed, the next
+	// renewal and when it ends. Written by billing's invoice run. A service
+	// that ended more than a year ago is left out.
 	Services []ServiceBillingStatusApplyConfiguration `json:"services,omitempty"`
 	// Offers is every Offer the account has been on, oldest first, and when
 	// each started applying. Billing adds one whenever offerRef changes.

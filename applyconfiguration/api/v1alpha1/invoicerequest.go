@@ -17,11 +17,13 @@ import (
 //
 // An InvoiceRequest asks the invoicing provider about a billing account's
 // fixed charges: the one-time and recurring charges of its Offer, such as
-// a contract's setup fee and monthly fee. Usage isn't covered. Staff use a
-// Preview to check a new contract's billing before it starts: it reports
-// the first invoice's lines without creating anything. An Issue asks the
-// provider to invoice the charges now, for providers that wait for the end
-// of the billing cycle.
+// a setup fee and a monthly fee. Usage isn't covered. Staff use a Preview
+// to check an account's next invoice: it reports the invoice's lines
+// without creating anything. An Issue asks the provider to invoice the
+// charges now, for providers that wait for the end of the billing cycle.
+// For an account billing invoices, a Preview is its upcoming invoice, usage
+// so far included, worked out by the code that builds the invoice itself,
+// with any spec.offerChange made.
 //
 // Invoices themselves stay provider-written: an Issue request leads the
 // provider to create one, which status.invoiceRef then names. Each

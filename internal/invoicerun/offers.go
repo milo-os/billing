@@ -25,11 +25,11 @@ type OfferAt struct {
 // recurring fees before billing took over invoicing it.
 type OpenMeterPeriods struct {
 	// Anchor is a date every fee's periods are counted from, backwards and
-	// forwards, by the fee's own interval: the start of a contract that
-	// bills on the day it starts, else the billing day in January 2025. So
-	// on a contract billed on the 15th, a quarterly fee renews on the 15th
-	// of January, April, July and October. Zero leaves every service to
-	// count from its own start.
+	// forwards, by the fee's own interval: the date recorded when the
+	// account switched, usually its billing day in January 2025. So on an
+	// account billed on the 15th, a quarterly fee renews on the 15th of
+	// January, April, July and October. Zero leaves every service to count
+	// from its own start.
 	Anchor time.Time
 	// SwitchDate is when billing takes over, zero before the account
 	// switches. A line made on or after it was never OpenMeter's.
@@ -104,9 +104,9 @@ func ServicesFromOffers(offers []OfferAt, openMeter OpenMeterPeriods) ([]Service
 			id := key
 			if date, ok := oneTimeDate(sp); ok && sp.Spec.ChargeType == billingv1alpha1.ChargeTypeOneTime {
 				// A one-time fee is the same fee on a later Offer when its
-				// date is too: a new contract's setup fee dated for that
-				// contract is a new charge under the same key. Without a
-				// date it's the same fee, so it's never charged twice.
+				// date is too: a new setup fee dated for a new start is a
+				// new charge under the same key. Without a date it's the
+				// same fee, so it's never charged twice.
 				id = key + "@" + date.Format(time.DateOnly)
 			}
 			j, seen := byKey[id]

@@ -77,7 +77,7 @@ proxy with the staff member's own access; there is no plugin backend.
 Milo has no payment attempts or decline reasons, no refunds, and no MRR or
 subscription object, so failed-payment recovery, involuntary churn and MRR
 movement aren't on the page. Committed recurring revenue becomes possible
-once contract fees are on `BillingAccount.status`.
+from the services on `BillingAccount.status.services`.
 
 ## Dependencies
 

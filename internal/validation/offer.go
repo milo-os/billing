@@ -252,37 +252,6 @@ func PricingsWithPeriodsNotRecurring(pricings []billingv1alpha1.ServicePricingSn
 	return names
 }
 
-// IntervalMonths returns how many months a Recurring fee's interval is:
-// 1 for monthly (and an unset interval), 3 for quarterly, 12 for annual.
-func IntervalMonths(interval billingv1alpha1.ChargeInterval) int {
-	switch interval {
-	case billingv1alpha1.ChargeIntervalQuarterly:
-		return 3
-	case billingv1alpha1.ChargeIntervalAnnual:
-		return 12
-	default:
-		return 1
-	}
-}
-
-// ContractSetBillingDay returns the day of the month a contract bills on
-// when that's a set day rather than the day it starts: the account's
-// invoiceDay for a contract billed on the invoice day, or the contract's
-// own billingDayOfMonth. Its first period runs from its start to that day
-// and is prorated. ok is false for a contract billed on the day it starts.
-func ContractSetBillingDay(contract *billingv1alpha1.BillingContract, invoiceDay int32) (day int32, ok bool) {
-	if contract == nil {
-		return 0, false
-	}
-	switch contract.BillingDay {
-	case billingv1alpha1.ContractBillingDayInvoiceDay:
-		return invoiceDay, true
-	case billingv1alpha1.ContractBillingDayDayOfMonth:
-		return contract.BillingDayOfMonth, true
-	}
-	return 0, false
-}
-
 // AccountInvoiceDay is the day of the month an account is invoiced on: its
 // payment terms' invoiceDayOfMonth, or the 1st under the standard terms.
 func AccountInvoiceDay(account *billingv1alpha1.BillingAccount) int32 {
@@ -290,57 +259,6 @@ func AccountInvoiceDay(account *billingv1alpha1.BillingAccount) int32 {
 		return account.Spec.PaymentTerms.InvoiceDayOfMonth
 	}
 	return billingv1alpha1.StandardPaymentTermsInvoiceDayOfMonth
-}
-
-// NextBillingDate returns the first date on or after t on which a fee
-// charged every interval bills, when billing falls on invoiceDay (1 to 28)
-// of every month, of January, April, July and October, or of January.
-// Billing providers count periods from January 2025, so quarters and years
-// start in January.
-func NextBillingDate(t time.Time, invoiceDay int32, interval billingv1alpha1.ChargeInterval) time.Time {
-	t = t.UTC()
-	months := IntervalMonths(interval)
-	date := time.Date(t.Year(), time.January, int(invoiceDay), 0, 0, 0, 0, time.UTC)
-	for date.After(t) {
-		date = date.AddDate(-1, 0, 0)
-	}
-	for date.Before(t) {
-		date = date.AddDate(0, months, 0)
-	}
-	return date
-}
-
-// ContractFeeEndsAt returns when a contract's Recurring fee charged for
-// periods intervals stops: periods intervals after the contract starts,
-// or, for a contract billed on a set day (see ContractSetBillingDay),
-// after its first billing date, so the prorated first period isn't
-// counted. invoiceDay is the account's. Zero for a fee with no end.
-func ContractFeeEndsAt(contract *billingv1alpha1.BillingContract, invoiceDay int32,
-	interval billingv1alpha1.ChargeInterval, periods int32) time.Time {
-	start := contract.StartsAt.Time
-	if day, ok := ContractSetBillingDay(contract, invoiceDay); ok {
-		start = NextBillingDate(start, day, interval)
-	}
-	return FeeEndsAt(start, interval, periods)
-}
-
-// FeeEndsAt returns when a Recurring fee charged for periods intervals
-// from startsAt stops: periods intervals after startsAt, on startsAt's day
-// of the month, or the month's last day when it's shorter. It returns the
-// zero time when periods is 0, for a fee with no end.
-func FeeEndsAt(startsAt time.Time, interval billingv1alpha1.ChargeInterval, periods int32) time.Time {
-	if periods <= 0 {
-		return time.Time{}
-	}
-	start := startsAt.UTC()
-	months := IntervalMonths(interval) * int(periods)
-	first := time.Date(start.Year(), start.Month()+time.Month(months), 1, 0, 0, 0, 0, time.UTC)
-	day := start.Day()
-	if lastDay := time.Date(first.Year(), first.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day(); day > lastDay {
-		day = lastDay
-	}
-	return time.Date(first.Year(), first.Month(), day,
-		start.Hour(), start.Minute(), start.Second(), start.Nanosecond(), time.UTC)
 }
 
 // SnapshotQuantity returns how many of a fee an Offer charges: the
@@ -783,9 +701,6 @@ func offerUser(entitlements []billingv1alpha1.BillingEntitlement, offerName stri
 		}
 		if be.Spec.OfferRef.Name == offerName {
 			return be, "bills its account on it, so it can't be deleted: move the entitlement onto another offer first"
-		}
-		if c := be.Spec.Contract; c != nil && c.Term != nil && c.Term.OfferAfterRef != nil && c.Term.OfferAfterRef.Name == offerName {
-			return be, "moves its account onto it when the contract stops, so it can't be deleted: move the entitlement onto another offer first"
 		}
 		if next := be.Spec.NextOffer; next != nil && next.Name == offerName {
 			return be, "moves its account onto it next, so it can't be deleted: change the entitlement's nextOffer first"

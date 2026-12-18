@@ -69,7 +69,7 @@ func TestInvoiceRunHoldsWhatLooksWrong(t *testing.T) {
 // A large first invoice is held, for an account billing has had from the
 // start.
 func TestInvoiceRunHoldsALargeFirstInvoice(t *testing.T) {
-	cl := newAccount(t, "2026-12-15", contractFrom("2026-12-15"))
+	cl := newAccount(t, "2026-12-15", true)
 	var offer billingv1alpha1.Offer
 	if err := cl.Get(context.Background(), types.NamespacedName{Name: "acme-v1"}, &offer); err != nil {
 		t.Fatal(err)

@@ -24,10 +24,8 @@ import (
 // move onto an Offer with a support plan from the day given.
 func accountWithNextOffer(t *testing.T, from string) client.Client {
 	t.Helper()
-	cl := newAccount(t, "2026-12-15", contractFrom("2026-12-15"))
+	cl := newAccount(t, "2026-12-15", true)
 	be := getEntitlement(t, cl)
-	// The racks came with the first Offer, not a contract.
-	be.Spec.Contract = nil
 	be.Spec.NextOffer = &billingv1alpha1.NextOffer{Name: "support-only", From: metav1.NewTime(runDay(from))}
 	if err := cl.Update(context.Background(), be); err != nil {
 		t.Fatal(err)
@@ -127,8 +125,8 @@ func TestNextOfferRefused(t *testing.T) {
 		},
 	})
 	res := reconcileEntitlement(t, refusing, "2027-01-15T00:00:01Z")
-	if res.RequeueAfter != contractStopRecheck {
-		t.Errorf("requeue after %s, want %s", res.RequeueAfter, contractStopRecheck)
+	if res.RequeueAfter != offerMoveRecheck {
+		t.Errorf("requeue after %s, want %s", res.RequeueAfter, offerMoveRecheck)
 	}
 	be := getEntitlement(t, cl)
 	c := apimeta.FindStatusCondition(be.Status.Conditions, billingv1alpha1.BillingEntitlementConditionNextOffer)

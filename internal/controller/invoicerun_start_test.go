@@ -48,21 +48,16 @@ func (u *usageAt) PriceUsage(_ context.Context, _ types.NamespacedName, p invoic
 }
 
 // newAccount is an account OpenMeter has no subscription for, on an Offer
-// since from. contract is nil for one that only pays for usage.
-func newAccount(t *testing.T, from string, contract *billingv1alpha1.BillingContract) client.Client {
+// since from. Without racks, it only pays for usage.
+func newAccount(t *testing.T, from string, racks bool) client.Client {
 	t.Helper()
 	cl := runWorld(t, 0)
 	be := getEntitlement(t, cl)
-	be.Spec.Contract = contract
-	if err := cl.Update(context.Background(), be); err != nil {
-		t.Fatal(err)
-	}
-	be = getEntitlement(t, cl)
 	be.Status.Offers = []billingv1alpha1.OfferPeriod{{Name: "acme-v1", From: metav1.NewTime(runDay(from))}}
 	if err := cl.Status().Update(context.Background(), be); err != nil {
 		t.Fatal(err)
 	}
-	if contract == nil {
+	if !racks {
 		var offer billingv1alpha1.Offer
 		if err := cl.Get(context.Background(), types.NamespacedName{Name: "acme-v1"}, &offer); err != nil {
 			t.Fatal(err)
@@ -74,10 +69,6 @@ func newAccount(t *testing.T, from string, contract *billingv1alpha1.BillingCont
 	}
 	openMeterReports(t, cl, openMeterReasonNeverSubscribed)
 	return cl
-}
-
-func contractFrom(day string) *billingv1alpha1.BillingContract {
-	return &billingv1alpha1.BillingContract{StartsAt: metav1.NewTime(runDay(day))}
 }
 
 // started checks what billing took the account with.
@@ -94,7 +85,7 @@ func started(t *testing.T, cl client.Client, day int32, since, first string) {
 // An account that only pays for usage is invoiced a month after it first
 // used anything, whatever day it was made.
 func TestInvoiceRunStartsFromFirstUsage(t *testing.T) {
-	cl := newAccount(t, "2026-12-03T14:33:00Z", nil)
+	cl := newAccount(t, "2026-12-03T14:33:00Z", false)
 	usage := &usageAt{}
 
 	if res := reconcileRun(t, cl, usage, "2026-12-10T09:00:00Z"); res.RequeueAfter != firstUseCheck {
@@ -128,7 +119,7 @@ func TestInvoiceRunStartsFromFirstUsage(t *testing.T) {
 
 // Use from the 29th to the 31st is invoiced on the 1st, with those days.
 func TestInvoiceRunStartsAtTheEndOfAMonth(t *testing.T) {
-	cl := newAccount(t, "2026-12-03T14:33:00Z", nil)
+	cl := newAccount(t, "2026-12-03T14:33:00Z", false)
 	usage := &usageAt{at: []time.Time{runDay("2026-12-30T10:00:00Z")}}
 	reconcileRun(t, cl, usage, "2026-12-30T12:00:00Z")
 	started(t, cl, 1, "2026-12-30", "2027-01-01")
@@ -138,10 +129,10 @@ func TestInvoiceRunStartsAtTheEndOfAMonth(t *testing.T) {
 	}
 }
 
-// A contract's first invoice goes out the day it starts, and is there to
-// look at before.
-func TestInvoiceRunStartsFromAContract(t *testing.T) {
-	cl := newAccount(t, "2026-12-15", contractFrom("2026-12-15"))
+// An account's first invoice goes out the day its service starts, and is
+// there to look at before.
+func TestInvoiceRunStartsFromAService(t *testing.T) {
+	cl := newAccount(t, "2026-12-15", true)
 	usage := &usageAt{}
 	reconcileRun(t, cl, usage, "2026-12-10T09:00:00Z")
 	started(t, cl, 15, "2026-12-15", "2026-12-15")
@@ -176,10 +167,10 @@ func TestInvoiceRunStartsFromAContract(t *testing.T) {
 	}
 }
 
-// A contract starting on the 30th is invoiced on the 1st: two days at the
+// A service starting on the 30th is invoiced on the 1st: two days at the
 // daily rate, and the month.
-func TestInvoiceRunStartsFromAContractOnThe30th(t *testing.T) {
-	cl := newAccount(t, "2026-12-30", contractFrom("2026-12-30"))
+func TestInvoiceRunStartsFromAServiceOnThe30th(t *testing.T) {
+	cl := newAccount(t, "2026-12-30", true)
 	reconcileRun(t, cl, &usageAt{}, "2026-12-28T09:00:00Z")
 	started(t, cl, 1, "2026-12-30", "2027-01-01")
 	reconcileRun(t, cl, &usageAt{}, "2026-12-28T09:00:01Z")
@@ -189,10 +180,10 @@ func TestInvoiceRunStartsFromAContractOnThe30th(t *testing.T) {
 	}
 }
 
-// A contract entered late has everything since it started on one invoice,
+// A service entered late has everything since it started on one invoice,
 // its usage included.
-func TestInvoiceRunStartsFromAContractInThePast(t *testing.T) {
-	cl := newAccount(t, "2026-09-10", contractFrom("2026-09-10"))
+func TestInvoiceRunStartsFromAServiceInThePast(t *testing.T) {
+	cl := newAccount(t, "2026-09-10", true)
 	usage := &usageAt{at: []time.Time{runDay("2026-09-12"), runDay("2026-11-12")}}
 	reconcileRun(t, cl, usage, "2026-12-16T09:00:00Z")
 	started(t, cl, 10, "2026-09-10", "2026-12-10")
@@ -213,25 +204,10 @@ func TestInvoiceRunStartsFromAContractInThePast(t *testing.T) {
 	onlyUpcoming(t, cl, "2027-01-10")
 }
 
-// A contract set to bill on the account's invoice day bills on it, with the
-// days before charged in part, as staff are shown.
-func TestInvoiceRunStartsOnAContractsSetDay(t *testing.T) {
-	contract := contractFrom("2026-12-05")
-	contract.BillingDay = billingv1alpha1.ContractBillingDayInvoiceDay
-	cl := newAccount(t, "2026-12-05", contract)
-	reconcileRun(t, cl, &usageAt{}, "2026-12-01T09:00:00Z")
-	started(t, cl, 15, "2026-12-05", "2026-12-15")
-	reconcileRun(t, cl, &usageAt{}, "2026-12-01T09:00:01Z")
-	want := "Service Colocation Rack, part period 666.67 2026-12-05/2026-12-15\nService Colocation Rack 2000.00 2026-12-15/2027-01-15"
-	if got := showDraft(onlyUpcoming(t, cl, "2026-12-15")); got != want {
-		t.Errorf("draft:\n%s\nwant:\n%s", got, want)
-	}
-}
-
 // An account OpenMeter may have invoiced is never started: without a switch
 // date, "billing invoices it" isn't enough to bill it from its first Offer.
 func TestInvoiceRunDoesNotStartAnAccountOpenMeterInvoiced(t *testing.T) {
-	cl := newAccount(t, "2026-09-10", contractFrom("2026-09-10"))
+	cl := newAccount(t, "2026-09-10", true)
 	openMeterReports(t, cl, openMeterReasonInvoicedByBilling)
 	reconcileRun(t, cl, &usageAt{at: []time.Time{runDay("2026-09-12")}}, "2026-12-16T09:00:00Z")
 	if be := getEntitlement(t, cl); be.Annotations[billingv1alpha1.BillingEntitlementInvoicedSinceAnnotation] != "" ||
@@ -243,7 +219,7 @@ func TestInvoiceRunDoesNotStartAnAccountOpenMeterInvoiced(t *testing.T) {
 // A new account is looked at before openmeter-provider has said whether it
 // will have a subscription. Nothing is decided for it until then.
 func TestInvoiceRunWaitsToKnowWhoInvoicesAnAccount(t *testing.T) {
-	cl := newAccount(t, "2026-12-03T14:33:00Z", nil)
+	cl := newAccount(t, "2026-12-03T14:33:00Z", false)
 	be := getEntitlement(t, cl)
 	be.Status.Conditions = nil
 	if err := cl.Status().Update(context.Background(), be); err != nil {
@@ -261,7 +237,7 @@ func TestInvoiceRunWaitsToKnowWhoInvoicesAnAccount(t *testing.T) {
 
 // Not being able to look isn't the account being unused.
 func TestInvoiceRunStartWithoutUsage(t *testing.T) {
-	cl := newAccount(t, "2026-12-03T14:33:00Z", nil)
+	cl := newAccount(t, "2026-12-03T14:33:00Z", false)
 	r := &InvoiceRunReconciler{client: cl, Usage: &usageAt{err: errors.New("down")}, now: func() time.Time { return runDay("2026-12-10") }}
 	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Namespace: runNS, Name: "acme"}}); err == nil {
 		t.Error("no error, so it isn't tried again")

@@ -17,7 +17,7 @@ type OfferPeriodApplyConfiguration struct {
 	// Name of the Offer.
 	Name *string `json:"name,omitempty"`
 	// From is when the Offer started applying to the account. It can be
-	// before MadeAt, for a contract that starts in the past.
+	// before MadeAt, for an Offer that applies from a day gone by.
 	From *v1.Time `json:"from,omitempty"`
 	// MadeAt is when offerRef changed to the Offer. A change to a service
 	// takes effect from its first renewal on or after both From and

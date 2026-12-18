@@ -53,7 +53,7 @@ func TestValidateServiceLines(t *testing.T) {
 			refs: []billingv1alpha1.ServicePricingRef{{Name: "rack"}, {Name: "power"}},
 		},
 		{
-			name: "contract fees with their own keys and dates",
+			name: "a customer's own fees with their own keys and dates",
 			refs: []billingv1alpha1.ServicePricingRef{
 				{Name: "rack-dfw-v2", Key: "rack-dfw", StartsAt: day(2026, time.December, 30), BillingStartsAt: day(2027, time.January, 1)},
 				{Name: "rack-ord-v2", Key: "rack-ord", StartsAt: day(2026, time.December, 15), EndsAt: day(2029, time.December, 15)},

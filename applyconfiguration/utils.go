@@ -36,12 +36,6 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.BillingAccountBindingSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccountBindingStatus"):
 		return &apiv1alpha1.BillingAccountBindingStatusApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccountContract"):
-		return &apiv1alpha1.BillingAccountContractApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccountContractFee"):
-		return &apiv1alpha1.BillingAccountContractFeeApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccountContractTerm"):
-		return &apiv1alpha1.BillingAccountContractTermApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccountDiscount"):
 		return &apiv1alpha1.BillingAccountDiscountApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingAccountPaymentArrangement"):
@@ -80,8 +74,6 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.BillingArrangementStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingContactInfo"):
 		return &apiv1alpha1.BillingContactInfoApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("BillingContract"):
-		return &apiv1alpha1.BillingContractApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingEntitlement"):
 		return &apiv1alpha1.BillingEntitlementApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("BillingEntitlementSpec"):
@@ -94,8 +86,6 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.CardBillingAddressApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("CatalogStatus"):
 		return &apiv1alpha1.CatalogStatusApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("ContractTerm"):
-		return &apiv1alpha1.ContractTermApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("CreditGrant"):
 		return &apiv1alpha1.CreditGrantApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("CreditGrantSpec"):
@@ -146,8 +136,6 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &apiv1alpha1.InvoiceRefundApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRequest"):
 		return &apiv1alpha1.InvoiceRequestApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRequestContractDraft"):
-		return &apiv1alpha1.InvoiceRequestContractDraftApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRequestDraft"):
 		return &apiv1alpha1.InvoiceRequestDraftApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("InvoiceRequestInvoiceRef"):
