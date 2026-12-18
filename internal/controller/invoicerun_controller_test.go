@@ -340,8 +340,29 @@ func TestInvoiceRun(t *testing.T) {
 	// Usage is complete: it's frozen.
 	usage.complete = runDay("2027-02-15T02:00:00Z")
 	reconcileRun(t, cl, usage, "2027-02-15T04:00:00Z")
-	if got := getDraft(t, cl, "acme-2027-02-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseFrozen {
-		t.Fatalf("phase = %s, want Frozen", got.Status.Phase)
+	frozen := getDraft(t, cl, "acme-2027-02-15")
+	if frozen.Status.Phase != billingv1alpha1.InvoiceDraftPhaseFrozen {
+		t.Fatalf("phase = %s, want Frozen", frozen.Status.Phase)
+	}
+
+	// Running again for the same date changes nothing and makes no second
+	// invoice for it.
+	reconcileRun(t, cl, usage, "2027-02-15T05:00:00Z")
+	var drafts billingv1alpha1.InvoiceDraftList
+	if err := cl.List(context.Background(), &drafts); err != nil {
+		t.Fatal(err)
+	}
+	onDate := 0
+	for _, d := range drafts.Items {
+		if d.Spec.Date.UTC().Equal(runDay("2027-02-15")) {
+			onDate++
+		}
+	}
+	if onDate != 1 {
+		t.Errorf("%d invoices for 15 February, want 1", onDate)
+	}
+	if got := getDraft(t, cl, "acme-2027-02-15"); showDraft(got) != showDraft(frozen) || got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseFrozen {
+		t.Errorf("running again changed the frozen invoice:\n%s", showDraft(got))
 	}
 }
 
