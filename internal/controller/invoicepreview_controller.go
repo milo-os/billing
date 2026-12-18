@@ -48,9 +48,13 @@ func (r *InvoicePreviewReconciler) Reconcile(ctx context.Context, req reconcile.
 	if err := r.client.Get(ctx, req.NamespacedName, &ir); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	if !ir.DeletionTimestamp.IsZero() || ir.Spec.Mode != billingv1alpha1.InvoiceRequestModePreview || ir.Status.InvoiceDate != nil ||
+	if !ir.DeletionTimestamp.IsZero() || ir.Status.InvoiceDate != nil ||
 		ir.Status.Phase == billingv1alpha1.InvoiceRequestPhaseSucceeded || ir.Status.Phase == billingv1alpha1.InvoiceRequestPhaseFailed {
 		return ctrl.Result{}, nil
+	}
+	if ir.Spec.Mode != billingv1alpha1.InvoiceRequestModePreview {
+		return ctrl.Result{}, r.fail(ctx, &ir, billingv1alpha1.InvoiceRequestReasonUnsupported, fmt.Sprintf(
+			"%s isn't supported: billing invoices each account on its invoice date. To invoice something now, put it on a separate invoice", ir.Spec.Mode))
 	}
 
 	be, err := r.entitlement(ctx, ir.Namespace, ir.Spec.BillingAccountRef.Name)
@@ -62,7 +66,8 @@ func (r *InvoicePreviewReconciler) Reconcile(ctx context.Context, req reconcile.
 			return ctrl.Result{}, r.fail(ctx, &ir, billingv1alpha1.InvoiceRequestReasonUnsupported,
 				"billing doesn't invoice this account yet, so there's no upcoming invoice to preview the offer on")
 		}
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, r.finish(ctx, &ir, billingv1alpha1.InvoiceRequestPhaseSucceeded, billingv1alpha1.InvoiceRequestReasonNothingToInvoice,
+			"billing doesn't invoice this account yet, so it has no upcoming invoice")
 	}
 
 	now := nowFrom(r.Run.now).UTC()

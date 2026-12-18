@@ -4,8 +4,8 @@ metadata:
   name: invoice-request-lifecycle
 spec:
   description: |
-    Tests InvoiceRequest admission. The invoicing provider fulfils requests,
-    so this covers only what billing owns:
+    Tests InvoiceRequest admission. The controller tests cover how billing
+    answers requests, so this covers admission only:
     1. A Preview request for an existing account is accepted and owned by it.
     2. The spec is immutable, so a Preview can't become an Issue.
     3. A request for a missing account, or with an unknown mode, is rejected.

@@ -35,7 +35,7 @@ func previewed(t *testing.T, cl client.Client, name, now string, spec billingv1a
 	}
 	clock := func() time.Time { return runDay(now) }
 	r := &InvoicePreviewReconciler{client: cl, Run: &InvoiceRunReconciler{client: cl, Usage: januaryUsage(), now: clock}}
-	// The second pass leaves it for the invoicing provider.
+	// A second pass changes nothing.
 	for range 2 {
 		if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Namespace: runNS, Name: name}}); err != nil {
 			t.Fatal(err)
@@ -198,10 +198,15 @@ func TestInvoicePreviewProblems(t *testing.T) {
 	}
 	fails("another-customers", change(offer.Name, nil), "another billing account's")
 
-	// An account billing doesn't invoice is the invoicing provider's.
+	// Billing answers every request: no other provider builds invoices.
+	fails("issue", billingv1alpha1.InvoiceRequestSpec{Mode: billingv1alpha1.InvoiceRequestModeIssue}, "Issue isn't supported")
+
+	// An account billing doesn't invoice yet has no upcoming invoice.
 	cl = runWorld(t, 15)
-	if ir := previewed(t, cl, "theirs", "2027-01-10", billingv1alpha1.InvoiceRequestSpec{}); ir.Status.Phase != "" {
-		t.Errorf("answered for an account OpenMeter invoices: %+v", ir.Status)
+	ir := previewed(t, cl, "not-yet", "2027-01-10", billingv1alpha1.InvoiceRequestSpec{})
+	if ir.Status.Phase != billingv1alpha1.InvoiceRequestPhaseSucceeded || completed(ir).Reason != billingv1alpha1.InvoiceRequestReasonNothingToInvoice ||
+		!strings.Contains(completed(ir).Message, "doesn't invoice this account yet") {
+		t.Errorf("not invoiced by billing yet: %s, %+v", ir.Status.Phase, completed(ir))
 	}
 	fails("not-ours", change("acme-v1", nil), "doesn't invoice this account yet")
 }
