@@ -5,6 +5,7 @@ configMapGenerator:
   - name: billing-resource-metrics
     files:
       - billing_account_bindings.yaml
+      - billing_entitlements.yaml
     options:
       labels:
         telemetry.datumapis.com/core-resource-metrics-config: "true"
