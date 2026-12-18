@@ -396,3 +396,42 @@ func TestRoundCents(t *testing.T) {
 		}
 	}
 }
+
+// Three monthly cycles of one account, worked out by hand: a rack and a
+// quarterly power fee from the start, a second rack added mid-cycle, usage
+// in arrears each month, and the first rack cancelled after its next period
+// was invoiced. Each invoice bills only what the ones before it didn't, and
+// running one again bills nothing.
+func TestThreeCycles(t *testing.T) {
+	power := monthly("power", "2026-12-15", 1, "900")
+	power.Terms[0].IntervalMonths = 3
+	a := &account{t: t, invoiceDay: 15, services: []Service{monthly("rack-1", "2026-12-15", 1, "100"), power}}
+	a.expect("2026-12-15",
+		"Service Period power 15 Dec 2026..14 Mar 2027 900.00",
+		"Service Period rack-1 15 Dec 2026..14 Jan 2027 100.00")
+
+	// A second rack is delivered on 26 December.
+	a.services = append(a.services, monthly("rack-2", "2026-12-26", 1, "50"))
+	a.expectWithUsage("2027-01-15", []PricedUsage{usage("cpu", "2026-12-15", "2027-01-15", "40")},
+		"Service Period rack-1 15 Jan 2027..14 Feb 2027 100.00",
+		"Service Period rack-2 26 Dec 2026..25 Jan 2027 50.00",
+		"Service Period rack-2 26 Jan 2027..25 Feb 2027 50.00",
+		"Usage Usage cpu 15 Dec 2026..14 Jan 2027 40.00")
+
+	a.expectWithUsage("2027-02-15", []PricedUsage{usage("cpu", "2027-01-15", "2027-02-15", "55")},
+		"Service Period rack-1 15 Feb 2027..14 Mar 2027 100.00",
+		"Service Period rack-2 26 Feb 2027..25 Mar 2027 50.00",
+		"Usage Usage cpu 15 Jan 2027..14 Feb 2027 55.00")
+
+	// Notice on the first rack, given after the 15 February invoice billed
+	// its next period: it ends on 15 February, so that period is credited.
+	a.services[0].EndsAt = dp("2027-02-15")
+	thirdUsage := []PricedUsage{usage("cpu", "2027-02-15", "2027-03-15", "60")}
+	a.expectWithUsage("2027-03-15", thirdUsage,
+		"Service Period power 15 Mar 2027..14 Jun 2027 900.00",
+		"Service Period rack-2 26 Mar 2027..25 Apr 2027 50.00",
+		"Usage Usage cpu 15 Feb 2027..14 Mar 2027 60.00",
+		"Credit Ended rack-1 15 Feb 2027..14 Mar 2027 -100.00")
+	// Run again: nothing new.
+	a.expectWithUsage("2027-03-15", thirdUsage)
+}
