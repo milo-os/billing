@@ -42,14 +42,6 @@ const (
 	// owner: @datum-cloud/platform
 	// alpha: v0.6.0
 	CreditGrants featuregate.Feature = "CreditGrants"
-
-	// ContractStop is deprecated and does nothing: the contract it let
-	// staff stop was removed. It stays registered so a deployment that
-	// still sets it starts, and goes once none does.
-	//
-	// owner: @datum-cloud/platform
-	// alpha: v0.14.0
-	ContractStop featuregate.Feature = "ContractStop"
 )
 
 func init() {
@@ -66,9 +58,5 @@ var defaultFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	CreditGrants: {
 		Default:    false,
 		PreRelease: featuregate.Alpha,
-	},
-	ContractStop: {
-		Default:    false,
-		PreRelease: featuregate.Deprecated,
 	},
 }
