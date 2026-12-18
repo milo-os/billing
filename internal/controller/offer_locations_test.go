@@ -58,11 +58,7 @@ func TestAccountLinesByLocation(t *testing.T) {
 		key, location string
 		n             int32
 	}
-	var fees, prices, discounts []line
-	contract := accountContract(contractEntitlement("acme", runDay("2026-12-15")), offer, 1, runDay("2026-12-16"))
-	for _, f := range contract.Fees {
-		fees = append(fees, line{f.Key, f.Location, f.Quantity})
-	}
+	var prices, discounts []line
 	for _, p := range accountPrices(offer) {
 		prices = append(prices, line{p.Key, p.Location, p.Quantity})
 	}
@@ -70,8 +66,8 @@ func TestAccountLinesByLocation(t *testing.T) {
 		discounts = append(discounts, line{d.Key, d.Location, d.Percentage})
 	}
 	// A key that's only the price's name isn't repeated.
-	if want := []line{{"rack-v1-dal-1", "dal-1", 2}, {"rack-v1-chi-1", "chi-1", 1}, {"", "", 1}}; !reflect.DeepEqual(fees, want) || !reflect.DeepEqual(prices, want) {
-		t.Errorf("fees = %v, prices = %v, want %v", fees, prices, want)
+	if want := []line{{"rack-v1-dal-1", "dal-1", 2}, {"rack-v1-chi-1", "chi-1", 1}, {"", "", 1}}; !reflect.DeepEqual(prices, want) {
+		t.Errorf("prices = %v, want %v", prices, want)
 	}
 	if want := []line{{"rack-v1-dal-1", "dal-1", 10}, {"rack-v1-chi-1", "chi-1", 0}, {"", "", 0}}; !reflect.DeepEqual(discounts, want) {
 		t.Errorf("discounts = %v, want %v", discounts, want)

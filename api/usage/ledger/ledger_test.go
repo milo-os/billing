@@ -128,8 +128,8 @@ func lines(status usagev1alpha1.BillingAccountLedgerStatus) string {
 	return b.String()
 }
 
-// The account in the staff portal's ledger mockup: a contract's first
-// invoice, a part payment paid off late, credit applied, a staff charge, an
+// The account in the staff portal's ledger mockup: a first invoice with
+// a setup fee, a part payment paid off late, credit applied, a staff charge, an
 // invoice issued and voided, and two invoices still open.
 func TestBuild(t *testing.T) {
 	invoices := []billingv1alpha1.Invoice{

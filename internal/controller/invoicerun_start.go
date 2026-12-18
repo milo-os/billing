@@ -49,10 +49,10 @@ func invoicedSince(be *billingv1alpha1.BillingEntitlement) (since time.Time, own
 
 // startAccount takes an account OpenMeter never had a subscription for,
 // once it has used something. Its invoice day is the first day it used
-// anything, a service or usage, with the 29th to the 31st moved to the 1st,
-// unless its contract bills on a day staff set. Its first invoice date is
-// the first with something to bill, recorded as its switch date, and its
-// Offer and contract can go on changing, since OpenMeter bills none of it.
+// anything, a service or usage, with the 29th to the 31st moved to the 1st.
+// Its first invoice date is the first with something to bill, recorded as
+// its switch date, and its Offer can go on changing, since OpenMeter bills
+// none of it.
 func (r *InvoiceRunReconciler) startAccount(ctx context.Context, be *billingv1alpha1.BillingEntitlement, now time.Time) (ctrl.Result, error) {
 	var account billingv1alpha1.BillingAccount
 	if err := r.client.Get(ctx, types.NamespacedName{Namespace: be.Namespace, Name: be.Spec.BillingAccountRef.Name}, &account); err != nil {
@@ -62,14 +62,8 @@ func (r *InvoiceRunReconciler) startAccount(ctx context.Context, be *billingv1al
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	// A contract that bills on a set day counts its fees' periods from that
-	// day, the first in part. Every other service counts from its start.
-	var anchor time.Time
-	setDay, set := validation.ContractSetBillingDay(runningContract(be), validation.AccountInvoiceDay(&account))
-	if set {
-		anchor = time.Date(2025, time.January, int(setDay), 0, 0, 0, 0, time.UTC)
-	}
-	services, err := invoicerun.ServicesFromOffers(offers, invoicerun.OpenMeterPeriods{Anchor: anchor})
+	// Every service counts its periods from its start.
+	services, err := invoicerun.ServicesFromOffers(offers, invoicerun.OpenMeterPeriods{})
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("building the account's services: %w", err)
 	}
@@ -91,9 +85,7 @@ func (r *InvoiceRunReconciler) startAccount(ctx context.Context, be *billingv1al
 
 	day := be.Spec.InvoiceDay
 	if day == 0 {
-		if day = validation.InvoiceDayFor(since); set {
-			day = setDay
-		}
+		day = validation.InvoiceDayFor(since)
 	}
 	first, err := firstInvoiceDate(services, since, int(day), now)
 	if err != nil {
@@ -106,9 +98,6 @@ func (r *InvoiceRunReconciler) startAccount(ctx context.Context, be *billingv1al
 	}
 	be.Annotations[billingv1alpha1.BillingEntitlementInvoicedSinceAnnotation] = since.Format(time.DateOnly)
 	be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation] = first.Format(time.DateOnly)
-	if set {
-		be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunPeriodAnchorAnnotation] = anchor.Format(time.DateOnly)
-	}
 	if err := r.client.Patch(ctx, be, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})); err != nil {
 		if apierrors.IsConflict(err) {
 			return ctrl.Result{RequeueAfter: time.Second}, nil
@@ -122,8 +111,8 @@ func (r *InvoiceRunReconciler) startAccount(ctx context.Context, be *billingv1al
 
 // firstInvoiceDate is the date of an account's first invoice: its first
 // invoice date with something to bill. One only billed for usage has
-// nothing on the day it starts. Dates that have gone by, for a contract
-// that started in the past, go on one invoice for the latest of them.
+// nothing on the day it starts. Dates that have gone by, for services that
+// started in the past, go on one invoice for the latest of them.
 func firstInvoiceDate(services []invoicerun.Service, since time.Time, day int, now time.Time) (time.Time, error) {
 	date := invoicerun.InvoiceDateOnOrAfter(since, day)
 	if date.Equal(since) {

@@ -26,7 +26,6 @@ var billingEntitlementLog = logf.Log.WithName("billingentitlement-webhook")
 func SetupBillingEntitlementWebhookWithManager(mgr ctrl.Manager) error {
 	webhook := &billingEntitlementWebhook{
 		client: mgr.GetClient(),
-		reader: mgr.GetAPIReader(),
 	}
 
 	return ctrl.NewWebhookManagedBy(mgr, &billingv1alpha1.BillingEntitlement{}).
@@ -34,11 +33,10 @@ func SetupBillingEntitlementWebhookWithManager(mgr ctrl.Manager) error {
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-billing-miloapis-com-v1alpha1-billingentitlement,mutating=false,failurePolicy=fail,sideEffects=None,groups=billing.miloapis.com,resources=billingentitlements,verbs=create;update;delete,versions=v1alpha1,name=vbillingentitlement.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-billing-miloapis-com-v1alpha1-billingentitlement,mutating=false,failurePolicy=fail,sideEffects=None,groups=billing.miloapis.com,resources=billingentitlements,verbs=create;update,versions=v1alpha1,name=vbillingentitlement.kb.io,admissionReviewVersions=v1
 
 type billingEntitlementWebhook struct {
 	client client.Client
-	reader client.Reader
 	now    func() time.Time
 }
 
@@ -49,7 +47,6 @@ func (r *billingEntitlementWebhook) ValidateCreate(ctx context.Context, obj *bil
 	billingEntitlementLog.Info("validating create", "name", obj.GetName(), "namespace", obj.GetNamespace())
 
 	errs := validation.ValidateBillingEntitlementCreate(ctx, r.client, obj, r.clock())
-	errs = append(errs, validateContractStopGate(nil, obj)...)
 	errs = append(errs, validateInvoiceDayGate(nil, obj)...)
 	if len(errs) > 0 {
 		return nil, errors.NewInvalid(
@@ -67,7 +64,6 @@ func (r *billingEntitlementWebhook) ValidateUpdate(ctx context.Context, oldObj, 
 	billingEntitlementLog.Info("validating update", "name", newObj.GetName(), "namespace", newObj.GetNamespace())
 
 	errs := validation.ValidateBillingEntitlementUpdate(ctx, r.client, oldObj, newObj, r.clock())
-	errs = append(errs, validateContractStopGate(oldObj, newObj)...)
 	errs = append(errs, validateInvoiceDayGate(oldObj, newObj)...)
 	if len(errs) > 0 {
 		return nil, errors.NewInvalid(
@@ -80,30 +76,15 @@ func (r *billingEntitlementWebhook) ValidateUpdate(ctx context.Context, oldObj, 
 	return nil, nil
 }
 
-// ValidateDelete implements admission.Validator.
-func (r *billingEntitlementWebhook) ValidateDelete(ctx context.Context, obj *billingv1alpha1.BillingEntitlement) (admission.Warnings, error) {
-	billingEntitlementLog.Info("validating delete", "name", obj.GetName(), "namespace", obj.GetNamespace())
-
-	if errs := validation.ValidateBillingEntitlementDelete(ctx, r.reader, obj, r.clock()); len(errs) > 0 {
-		return nil, errors.NewInvalid(billingv1alpha1.GroupVersion.WithKind("BillingEntitlement").GroupKind(), obj.Name, errs)
-	}
+// ValidateDelete implements admission.Validator. Deletes aren't sent to
+// this webhook.
+func (r *billingEntitlementWebhook) ValidateDelete(_ context.Context, _ *billingv1alpha1.BillingEntitlement) (admission.Warnings, error) {
 	return nil, nil
 }
 
-// validateContractStopGate refuses setting a contract's term to stop while
-// the ContractStop feature gate is off. A term already set to stop can
-// still be changed. oldObj is nil on create.
-func validateContractStopGate(oldObj, newObj *billingv1alpha1.BillingEntitlement) field.ErrorList {
-	if utilfeature.DefaultFeatureGate.Enabled(features.ContractStop) || !setToStop(newObj) || (oldObj != nil && setToStop(oldObj)) {
-		return nil
-	}
-	return field.ErrorList{field.Forbidden(field.NewPath("spec", "contract", "term", "atEnd"),
-		"a contract can't be set to stop yet: the ContractStop feature gate is disabled")}
-}
-
 // validateInvoiceDayGate refuses setting or moving invoiceDay while the
-// BillingBuiltInvoices feature gate is off: billing providers still bill on
-// the contract's billingDay. oldObj is nil on create.
+// BillingBuiltInvoices feature gate is off: billing providers don't read
+// it. oldObj is nil on create.
 func validateInvoiceDayGate(oldObj, newObj *billingv1alpha1.BillingEntitlement) field.ErrorList {
 	if utilfeature.DefaultFeatureGate.Enabled(features.BillingBuiltInvoices) || newObj.Spec.InvoiceDay == 0 ||
 		(oldObj != nil && oldObj.Spec.InvoiceDay == newObj.Spec.InvoiceDay) {
@@ -111,11 +92,6 @@ func validateInvoiceDayGate(oldObj, newObj *billingv1alpha1.BillingEntitlement) 
 	}
 	return field.ErrorList{field.Forbidden(field.NewPath("spec", "invoiceDay"),
 		"invoiceDay can't be set yet: the BillingBuiltInvoices feature gate is disabled")}
-}
-
-func setToStop(be *billingv1alpha1.BillingEntitlement) bool {
-	return be.Spec.Contract != nil && be.Spec.Contract.Term != nil &&
-		be.Spec.Contract.Term.AtEnd == billingv1alpha1.ContractTermAtEndStop
 }
 
 func (r *billingEntitlementWebhook) clock() time.Time {

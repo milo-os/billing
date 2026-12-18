@@ -130,7 +130,7 @@ func planFee(name, display string, chargeType billingv1alpha1.ChargeType, interv
 	}
 }
 
-// contractAccount has a contract with a server fee, in arrears for eight
+// feeAccount has a server fee of its own, in arrears for eight
 // months and 10% off, and a setup fee; a support fee on the plan; and two
 // usage prices.
 func feeAccount() *billingv1alpha1.BillingAccount {

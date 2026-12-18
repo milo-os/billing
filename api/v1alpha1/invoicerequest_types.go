@@ -14,9 +14,8 @@ type InvoiceRequestMode string
 
 const (
 	// InvoiceRequestModePreview reports what the account will be invoiced
-	// next for its fixed charges, without creating anything. Before a
-	// contract starts, that's its first invoice. Nothing reaches the
-	// customer.
+	// next for its fixed charges, without creating anything. Nothing
+	// reaches the customer.
 	InvoiceRequestModePreview InvoiceRequestMode = "Preview"
 
 	// InvoiceRequestModeIssue creates the invoice now and sends it to the
@@ -65,8 +64,7 @@ const (
 //
 // +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec is immutable"
 // +kubebuilder:validation:XValidation:rule="!has(self.draft) || !self.draft || self.mode == 'Preview'",message="draft is only for a Preview"
-// +kubebuilder:validation:XValidation:rule="!has(self.contractDraft) || self.mode == 'Preview'",message="contractDraft is only for a Preview"
-// +kubebuilder:validation:XValidation:rule="!has(self.offerChange) || (self.mode == 'Preview' && !has(self.contractDraft))",message="offerChange is only for a Preview, and not with contractDraft"
+// +kubebuilder:validation:XValidation:rule="!has(self.offerChange) || self.mode == 'Preview'",message="offerChange is only for a Preview"
 type InvoiceRequestSpec struct {
 	// BillingAccountRef references the BillingAccount to invoice, in the
 	// same namespace.
@@ -88,15 +86,6 @@ type InvoiceRequestSpec struct {
 	//
 	// +kubebuilder:validation:Optional
 	Draft bool `json:"draft,omitempty"`
-
-	// ContractDraft, on a Preview, previews the first invoice of a contract
-	// that isn't published yet, instead of what the account is billed
-	// for now. Its Offer must be a contract Offer for this billing account,
-	// labelled with ContractBillingAccountLabel and
-	// ContractOrganizationLabel, usually still at launch stage Draft.
-	//
-	// +kubebuilder:validation:Optional
-	ContractDraft *InvoiceRequestContractDraft `json:"contractDraft,omitempty"`
 
 	// OfferChange, on a Preview, previews the account's next invoice as if
 	// it were moved onto another Offer, usually one still at launch stage
@@ -122,39 +111,9 @@ type InvoiceRequestOfferChange struct {
 	From *metav1.Time `json:"from,omitempty"`
 }
 
-// InvoiceRequestContractDraft is a contract to preview before it's
-// published: its Offer, and the terms its BillingEntitlement would get.
-//
-// +kubebuilder:validation:XValidation:rule="has(self.billingDayOfMonth) == (has(self.billingDay) && self.billingDay == 'DayOfMonth')",message="billingDayOfMonth is required when billingDay is DayOfMonth, and not allowed otherwise"
-type InvoiceRequestContractDraft struct {
-	// OfferRef names the contract's Offer.
-	//
-	// +kubebuilder:validation:Required
-	OfferRef OfferReference `json:"offerRef"`
-
-	// StartsAt is when the contract would start, at midnight UTC, as
-	// BillingContract.StartsAt.
-	//
-	// +kubebuilder:validation:Required
-	StartsAt metav1.Time `json:"startsAt"`
-
-	// BillingDay is the day of the month it would bill on, as
-	// BillingContract.BillingDay. Defaults to StartDate.
-	//
-	// +kubebuilder:validation:Optional
-	BillingDay ContractBillingDay `json:"billingDay,omitempty"`
-
-	// BillingDayOfMonth is the day it would bill on when billingDay is
-	// DayOfMonth, as BillingContract.BillingDayOfMonth.
-	//
-	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:validation:Maximum=28
-	BillingDayOfMonth int32 `json:"billingDayOfMonth,omitempty"`
-}
-
-// Labels on a contract's Offer, which the staff portal sets: the billing
-// account it's for, and that account's organization.
+// Labels on an Offer that is one billing account's own, which the staff
+// portal sets: the billing account it's for, and that account's
+// organization. Their names are from when such an Offer was a contract's.
 const (
 	ContractBillingAccountLabel = "billing.miloapis.com/contract-billing-account"
 	ContractOrganizationLabel   = "billing.miloapis.com/contract-organization"
@@ -344,11 +303,10 @@ type InvoiceRequestStatus struct {
 //
 // An InvoiceRequest asks the invoicing provider about a billing account's
 // fixed charges: the one-time and recurring charges of its Offer, such as
-// a contract's setup fee and monthly fee. Usage isn't covered. Staff use a
-// Preview to check a new contract's billing before it starts: it reports
-// the first invoice's lines without creating anything. An Issue asks the
-// provider to invoice the charges now, for providers that wait for the end
-// of the billing cycle.
+// a setup fee and a monthly fee. Usage isn't covered. Staff use a Preview
+// to check an account's next invoice: it reports the invoice's lines
+// without creating anything. An Issue asks the provider to invoice the
+// charges now, for providers that wait for the end of the billing cycle.
 //
 // For an account billing invoices, a Preview is its upcoming invoice, usage
 // so far included, worked out by the code that builds the invoice itself,

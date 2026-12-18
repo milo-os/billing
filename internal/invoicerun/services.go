@@ -111,8 +111,8 @@ func isDue(svc Service, p servicePeriod, date, next time.Time) bool {
 // a date no period runs across, and its Offer can't change between
 // switching and the switch date, so OpenMeter's subscription billed
 // exactly those. A service made on or after the switch date, such as one
-// on a contract backdated to before it, never reached OpenMeter: billing
-// bills all of it.
+// backdated to before it, never reached OpenMeter: billing bills all of
+// it.
 func billedByOpenMeter(svc Service, p servicePeriod, switchDate time.Time) bool {
 	if switchDate.IsZero() || !p.Start.Before(switchDate) {
 		return false

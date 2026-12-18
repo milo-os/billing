@@ -172,7 +172,7 @@ func StaffLineDefaultPeriod(ctx context.Context, c client.Reader, account *billi
 	if account == nil {
 		return nil, nil
 	}
-	day := accountBillingDay(account, now)
+	day := AccountInvoiceDay(account)
 	var entitlements billingv1alpha1.BillingEntitlementList
 	if err := c.List(ctx, &entitlements, client.InNamespace(account.Namespace)); err != nil {
 		return nil, fmt.Errorf("listing billing entitlements: %w", err)
@@ -287,7 +287,7 @@ func validateStaffLineLocation(location string, pricing *billingv1alpha1.Service
 
 // validateStaffLinePricing checks a line's catalog item: a OneTime or
 // Recurring pricing in USD, and a customer's own price only for the account
-// whose contract has it.
+// whose Offer has it.
 func validateStaffLinePricing(ctx context.Context, c client.Reader, name string,
 	account *billingv1alpha1.BillingAccount, fldPath *field.Path) (*billingv1alpha1.ServicePricing, field.ErrorList) {
 	var pricing billingv1alpha1.ServicePricing
@@ -309,12 +309,12 @@ func validateStaffLinePricing(ctx context.Context, c client.Reader, name string,
 			"service pricing %q is in %s; invoices are USD only", name, pricing.Spec.Currency)))
 	}
 	if pricing.Spec.BasedOn != "" && account != nil {
-		ok, err := accountContractHasPricing(ctx, c, account, defaultPricingNamespace, name)
+		ok, err := accountOfferHasPricing(ctx, c, account, defaultPricingNamespace, name)
 		if err != nil {
 			errs = append(errs, field.InternalError(fldPath, err))
 		} else if !ok {
 			errs = append(errs, field.Invalid(fldPath, name, fmt.Sprintf(
-				"service pricing %q is a customer's own price, and it isn't one of billing account %q's contract fees", name, account.Name)))
+				"service pricing %q is a customer's own price, and it isn't on billing account %q's Offer", name, account.Name)))
 		}
 	}
 	return &pricing, errs

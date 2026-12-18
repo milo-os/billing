@@ -7,6 +7,9 @@ latest-milestone: "v0"
 <!-- omit from toc -->
 # Contract Billing
 
+> The contract was removed in #424: a customer's own Offer replaces it, with
+> each service on it carrying its own dates.
+
 - [Summary](#summary)
 - [Motivation](#motivation)
   - [Goals](#goals)

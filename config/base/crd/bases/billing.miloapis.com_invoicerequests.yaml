@@ -42,11 +42,10 @@ spec:
 
           An InvoiceRequest asks the invoicing provider about a billing account's
           fixed charges: the one-time and recurring charges of its Offer, such as
-          a contract's setup fee and monthly fee. Usage isn't covered. Staff use a
-          Preview to check a new contract's billing before it starts: it reports
-          the first invoice's lines without creating anything. An Issue asks the
-          provider to invoice the charges now, for providers that wait for the end
-          of the billing cycle.
+          a setup fee and a monthly fee. Usage isn't covered. Staff use a Preview
+          to check an account's next invoice: it reports the invoice's lines
+          without creating anything. An Issue asks the provider to invoice the
+          charges now, for providers that wait for the end of the billing cycle.
 
           For an account billing invoices, a Preview is its upcoming invoice, usage
           so far included, worked out by the code that builds the invoice itself,
@@ -89,57 +88,6 @@ spec:
                 required:
                 - name
                 type: object
-              contractDraft:
-                description: |-
-                  ContractDraft, on a Preview, previews the first invoice of a contract
-                  that isn't published yet, instead of what the account is billed
-                  for now. Its Offer must be a contract Offer for this billing account,
-                  labelled with ContractBillingAccountLabel and
-                  ContractOrganizationLabel, usually still at launch stage Draft.
-                properties:
-                  billingDay:
-                    description: |-
-                      BillingDay is the day of the month it would bill on, as
-                      BillingContract.BillingDay. Defaults to StartDate.
-                    enum:
-                    - StartDate
-                    - InvoiceDay
-                    - DayOfMonth
-                    type: string
-                  billingDayOfMonth:
-                    description: |-
-                      BillingDayOfMonth is the day it would bill on when billingDay is
-                      DayOfMonth, as BillingContract.BillingDayOfMonth.
-                    format: int32
-                    maximum: 28
-                    minimum: 1
-                    type: integer
-                  offerRef:
-                    description: OfferRef names the contract's Offer.
-                    properties:
-                      name:
-                        description: Name of the Offer.
-                        maxLength: 253
-                        minLength: 1
-                        type: string
-                    required:
-                    - name
-                    type: object
-                  startsAt:
-                    description: |-
-                      StartsAt is when the contract would start, at midnight UTC, as
-                      BillingContract.StartsAt.
-                    format: date-time
-                    type: string
-                required:
-                - offerRef
-                - startsAt
-                type: object
-                x-kubernetes-validations:
-                - message: billingDayOfMonth is required when billingDay is DayOfMonth,
-                    and not allowed otherwise
-                  rule: has(self.billingDayOfMonth) == (has(self.billingDay) && self.billingDay
-                    == 'DayOfMonth')
               draft:
                 description: |-
                   Draft, on a Preview, also leaves the invoice as a draft in the
@@ -192,10 +140,8 @@ spec:
               rule: self == oldSelf
             - message: draft is only for a Preview
               rule: '!has(self.draft) || !self.draft || self.mode == ''Preview'''
-            - message: contractDraft is only for a Preview
-              rule: '!has(self.contractDraft) || self.mode == ''Preview'''
-            - message: offerChange is only for a Preview, and not with contractDraft
-              rule: '!has(self.offerChange) || (self.mode == ''Preview'' && !has(self.contractDraft))'
+            - message: offerChange is only for a Preview
+              rule: '!has(self.offerChange) || self.mode == ''Preview'''
           status:
             description: |-
               InvoiceRequestStatus defines the observed state of an InvoiceRequest.

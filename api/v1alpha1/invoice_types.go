@@ -380,8 +380,8 @@ type InvoiceStatusLineSourceType string
 const (
 	// InvoiceStatusLineSourceUsage is metered usage, at a Usage pricing's rates.
 	InvoiceStatusLineSourceUsage InvoiceStatusLineSourceType = "Usage"
-	// InvoiceStatusLineSourceFee is a fixed fee from the account's Offer or
-	// contract: one-time or recurring.
+	// InvoiceStatusLineSourceFee is a fixed fee from the account's Offer:
+	// one-time or recurring.
 	InvoiceStatusLineSourceFee InvoiceStatusLineSourceType = "Fee"
 	// InvoiceStatusLineSourceStaff is a line that staff added.
 	InvoiceStatusLineSourceStaff InvoiceStatusLineSourceType = "Staff"

@@ -243,7 +243,7 @@ func TestPricesSayWhenTheyAreTheStandardPrices(t *testing.T) {
 		t.Errorf("read the public list %d times", client.priceListReads)
 	}
 
-	// The contract's fee alone has nothing to compare with.
+	// The account's own fee alone has nothing to compare with.
 	client = billingAPI()
 	client.priceList = sameAsAcme()
 	if got := mustBilling(t, client, "prices", "--org", "acme", "--type", "fees"); strings.Contains(got, standardSameNote) {

@@ -15,8 +15,8 @@ import (
 // fixed amount. Providers read the Offer's snapshot of this shape,
 // distinguished by chargeType.
 //
-// A OneTime or Recurring pricing is a fee, such as a contract's setup or
-// monthly fee. A fee may name a service and a pricingUnit, and an Offer
+// A OneTime or Recurring pricing is a fee, such as a setup or monthly
+// fee. A fee may name a service and a pricingUnit, and an Offer
 // charges it as many times as its reference's quantity.
 //
 // A pricing with basedOn is a customer's own price: a copy of the list
@@ -40,8 +40,8 @@ type ServicePricingSpec struct {
 	// ServiceRef is the canonical service identifier (e.g.
 	// "compute.datumapis.com"). Required for Usage pricings, where it names
 	// the service that owns the meter. Optional for OneTime and Recurring
-	// fees, which needn't be for any one service, such as a contract's
-	// setup or support fee; when set, it must name a Service.
+	// fees, which needn't be for any one service, such as a setup or
+	// support fee; when set, it must name a Service.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MinLength=1

@@ -74,7 +74,7 @@ export function buildFixtures(now: Date): Fixtures {
     offers: [
       { metadata: { name: 'standard-2026' }, spec: { displayName: 'Standard' } },
       { metadata: { name: 'startup-credits' }, spec: { displayName: 'Startup program' } },
-      { metadata: { name: 'bare-metal-acme' }, spec: { displayName: 'Bare metal contract' } },
+      { metadata: { name: 'bare-metal-acme' }, spec: { displayName: 'Bare metal (Acme)' } },
     ],
     creditGrants: [],
     organizations: ORGS.map(([name, display]) => ({

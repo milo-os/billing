@@ -36,7 +36,7 @@ type ServicePricingSnapshotApplyConfiguration struct {
 	// for OneTime and Usage pricings.
 	BillingTiming *apiv1alpha1.BillingTiming `json:"billingTiming,omitempty"`
 	// Periods is how many of its intervals a Recurring fee is charged for,
-	// counted from the contract's start, captured from the reference when
+	// counted from the service's start, captured from the reference when
 	// the Offer becomes GA. Unset when the fee has no end.
 	Periods *int32 `json:"periods,omitempty"`
 	// ServicePeriod is a OneTime fee's supply date, captured from the

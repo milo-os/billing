@@ -157,33 +157,29 @@ func (r *BillingAccountReconciler) Reconcile(ctx context.Context, req reconcile.
 		return ctrl.Result{}, fmt.Errorf("reconciling payment ready condition: %w", err)
 	}
 
-	// Publish the Offer's discounts and the contract so customers can see
-	// them without reading the entitlement or the Offer.
-	termBefore, renewalBefore := contractTermStatus(&account)
-	termBoundary, err := r.reconcileEntitlementSummary(ctx, &account, now)
+	// Publish the Offer's prices, discounts and services so customers can
+	// see them without reading the entitlement or the Offer.
+	servicesBoundary, err := r.reconcileEntitlementSummary(ctx, &account, now)
 	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("reconciling discounts and contract: %w", err)
+		return ctrl.Result{}, fmt.Errorf("reconciling prices and services: %w", err)
 	}
-	if !termBoundary.IsZero() && (nextBoundary.IsZero() || termBoundary.Before(nextBoundary)) {
-		nextBoundary = termBoundary
+	if !servicesBoundary.IsZero() && (nextBoundary.IsZero() || servicesBoundary.Before(nextBoundary)) {
+		nextBoundary = servicesBoundary
 	}
 
 	if err := r.client.Status().Update(ctx, &account); err != nil {
 		return ctrl.Result{}, fmt.Errorf("failed to update status: %w", err)
 	}
 	recordInvoicingTransition(r.recorder, &account, invoicingBefore, pastDueInvoice)
-	termAfter, renewalAfter := contractTermStatus(&account)
-	recordContractTermTransition(r.recorder, &account, termBefore, termAfter, renewalBefore, renewalAfter)
 
 	logger.Info("reconciled billing account",
 		"phase", targetPhase,
 		"linkedProjects", linkedCount,
 	)
 
-	// Requeue when an arrangement starts or ends, or the contract's term
-	// reaches a renewal date, an end or a stop, so PaymentReady and
-	// ContractRenewalDue flip on time rather than on the next unrelated
-	// event.
+	// Requeue when an arrangement starts or ends, or a service changes, so
+	// PaymentReady and status.services change on time rather than on the
+	// next unrelated event.
 	return requeueAt(nextBoundary, now), nil
 }
 
@@ -371,11 +367,10 @@ func (r *BillingAccountReconciler) reconcileDefaultPaymentMethodCondition(
 
 // reconcileEntitlementSummary publishes the prices and discounts of the
 // Offer the account is entitled to on status.prices and status.discounts,
-// its entitlement's contract on status.contract, with the
-// ContractRenewalDue condition, the services it has on status.services, and
-// when it's invoiced on status.invoiceSchedule. An account without a BillingEntitlement, or
-// whose Offer isn't published yet, has none of them. It returns the next
-// time the contract's term state changes, or the zero time.
+// the services it has on status.services, and when it's invoiced on
+// status.invoiceSchedule. An account without a BillingEntitlement, or whose
+// Offer isn't published yet, has none of them. It returns the next time
+// its services change, or the zero time.
 func (r *BillingAccountReconciler) reconcileEntitlementSummary(
 	ctx context.Context,
 	account *billingv1alpha1.BillingAccount,
@@ -385,9 +380,7 @@ func (r *BillingAccountReconciler) reconcileEntitlementSummary(
 	if err != nil {
 		return time.Time{}, err
 	}
-	invoiceDay := validation.AccountInvoiceDay(account)
 	account.Status.Discounts = accountDiscounts(offer)
-	account.Status.Contract = accountContract(entitlement, offer, invoiceDay, now)
 	account.Status.Prices = accountPrices(offer)
 	// Whatever has become of its Offer, the account is still invoiced.
 	account.Status.InvoiceSchedule = nil
@@ -401,40 +394,14 @@ func (r *BillingAccountReconciler) reconcileEntitlementSummary(
 		return time.Time{}, err
 	}
 	account.Status.Services = services
-
-	var contract *billingv1alpha1.BillingContract
-	if account.Status.Contract != nil {
-		contract = entitlement.Spec.Contract
-	}
-	state, ok := validation.ContractTermAt(contract, invoiceDay, now)
-	setContractRenewalDueCondition(account, contract, state, ok, now)
-	next := validation.NextContractTermBoundary(state, ok, now)
-
-	blocked, err := r.contractStopBlocked(ctx, entitlement, state, now)
-	if err != nil {
-		return time.Time{}, err
-	}
-	if blocked != "" || stopCheckDue(entitlement, state, now) {
-		// Look again within the hour: the Offer to move onto may be fixed,
-		// or retired, without anything here being told.
-		if recheck := now.Add(contractStopRecheck); next.IsZero() || recheck.Before(next) {
-			next = recheck
-		}
-	}
-	if !servicesChange.IsZero() && (next.IsZero() || servicesChange.Before(next)) {
-		next = servicesChange
-	}
-	if blocked != "" {
-		apimeta.SetStatusCondition(&account.Status.Conditions, metav1.Condition{
-			Type:               billingv1alpha1.BillingAccountConditionContractRenewalDue,
-			Status:             metav1.ConditionTrue,
-			ObservedGeneration: account.Generation,
-			Reason:             billingv1alpha1.ContractRenewalDueReasonStopBlocked,
-			Message:            blocked,
-		})
-	}
-	return next, nil
+	// The contract's ContractRenewalDue condition went with it.
+	apimeta.RemoveStatusCondition(&account.Status.Conditions, contractRenewalDueCondition)
+	return servicesChange, nil
 }
+
+// contractRenewalDueCondition is the condition billing set while accounts
+// had a contract. It's removed from accounts that still have it.
+const contractRenewalDueCondition = "ContractRenewalDue"
 
 // invoicingChanged passes an entitlement whose invoice schedule or services
 // changed, which are on its status.
@@ -445,66 +412,6 @@ func invoicingChanged() predicate.Predicate {
 		return ok1 && ok2 && (!apiequality.Semantic.DeepEqual(before.Status.InvoiceSchedule, after.Status.InvoiceSchedule) ||
 			!apiequality.Semantic.DeepEqual(before.Status.Services, after.Status.Services))
 	}}
-}
-
-// contractStopRecheck is how often billing checks again that an account can
-// move onto the Offer its contract stops to, from the renewal notice until
-// it has.
-const contractStopRecheck = time.Hour
-
-// contractStopGrace is how long after a contract's stop billing waits for
-// the BillingEntitlement controller to move the account before it reports
-// the stop as blocked.
-const contractStopGrace = 10 * time.Minute
-
-// contractMoved reports whether billing has moved the account onto the
-// Offer its contract stopped to.
-func contractMoved(entitlement *billingv1alpha1.BillingEntitlement) bool {
-	_, moved := entitlement.Annotations[billingv1alpha1.BillingEntitlementContractStoppedAtAnnotation]
-	return moved
-}
-
-// stopCheckDue reports whether a contract set to stop is close enough to its
-// stop, or past it without the account having moved, for billing to check
-// the Offer it moves onto: from the renewal notice before the stop.
-func stopCheckDue(entitlement *billingv1alpha1.BillingEntitlement, state validation.ContractTermState, now time.Time) bool {
-	return !state.StopsAt.IsZero() && entitlement != nil && !contractMoved(entitlement) &&
-		!now.Before(state.StopsAt.AddDate(0, 0, -validation.ContractRenewalNoticeDays))
-}
-
-// contractStopBlocked says why the account can't be moved onto the Offer its
-// contract stops to, from the renewal notice before the stop until it has
-// moved, or returns "". Staff can then pick another Offer before the stop,
-// or after it, since the account stays on the contract's prices until
-// billing moves it.
-func (r *BillingAccountReconciler) contractStopBlocked(
-	ctx context.Context,
-	entitlement *billingv1alpha1.BillingEntitlement,
-	state validation.ContractTermState,
-	now time.Time,
-) (string, error) {
-	if !stopCheckDue(entitlement, state, now) {
-		return "", nil
-	}
-	name := entitlement.Spec.Contract.Term.OfferAfterRef.Name
-	stopped := state.Phase == billingv1alpha1.ContractTermPhaseStopped
-	problem, err := validation.OfferAfterRefProblem(ctx, r.client, name)
-	if err != nil {
-		return "", err
-	}
-	if problem == "" && stopped && !now.Before(state.StopsAt.Add(contractStopGrace)) {
-		problem = "billing hasn't moved it there yet"
-	}
-	if problem == "" {
-		return "", nil
-	}
-	const fix = " Point spec.contract.term.offerAfterRef at another Offer."
-	if stopped {
-		return fmt.Sprintf("The contract was due to stop on %s, but the account is still billed at the contract's prices: it can't move onto offer %q: %s.%s",
-			formatEventDate(state.StopsAt), name, problem, fix), nil
-	}
-	return fmt.Sprintf("The contract stops on %s, but the account can't move onto offer %q then: %s.%s",
-		formatEventDate(state.StopsAt), name, problem, fix), nil
 }
 
 // entitledOffer returns the account's BillingEntitlement and the published
@@ -749,149 +656,6 @@ func accountService(sp billingv1alpha1.ServicePricingSnapshot) billingv1alpha1.B
 	return svc
 }
 
-// accountContract summarises the entitlement's contract with the fixed fees
-// in its Offer's snapshot, or nil when the entitlement has no contract or
-// the Offer isn't published. The Offer is the contract's from when the
-// contract is added, so its fees show before it starts. invoiceDay is the
-// account's, which a contract billed on the invoice day bills on.
-//
-// A contract that has stopped keeps its start, billing day and term, and,
-// once billing has moved the account onto the Offer it stops to, has no
-// fees: the account's Offer is no longer the contract's.
-func accountContract(entitlement *billingv1alpha1.BillingEntitlement, offer *billingv1alpha1.Offer,
-	invoiceDay int32, now time.Time) *billingv1alpha1.BillingAccountContract {
-	if entitlement == nil || entitlement.Spec.Contract == nil || offer == nil {
-		return nil
-	}
-
-	terms := entitlement.Spec.Contract
-	startsAt := terms.StartsAt
-	contract := &billingv1alpha1.BillingAccountContract{
-		StartsAt:          startsAt,
-		BillingDayOfMonth: int32(startsAt.UTC().Day()),
-		BillingDay:        billingv1alpha1.ContractBillingDayStartDate,
-	}
-	if day, ok := validation.ContractSetBillingDay(terms, invoiceDay); ok {
-		contract.BillingDayOfMonth = day
-		contract.BillingDay = terms.BillingDay
-	}
-	if state, ok := validation.ContractTermAt(terms, invoiceDay, now); ok {
-		contract.Term = accountContractTerm(terms.Term, state)
-		// Until billing has moved the account onto the Offer it stops to,
-		// it's still billed the contract's fees.
-		if state.Phase == billingv1alpha1.ContractTermPhaseStopped && contractMoved(entitlement) {
-			return contract
-		}
-	}
-	for _, sp := range offer.Spec.ServicePricings {
-		switch sp.Spec.ChargeType {
-		case billingv1alpha1.ChargeTypeUsage:
-			contract.UsageBilled = true
-		case billingv1alpha1.ChargeTypeOneTime, billingv1alpha1.ChargeTypeRecurring:
-			fee := billingv1alpha1.BillingAccountContractFee{
-				Name:          sp.Name,
-				Key:           lineKey(sp),
-				Location:      sp.Location,
-				DisplayName:   sp.Spec.DisplayName,
-				SKU:           sp.Spec.SKU,
-				ServiceRef:    sp.Spec.ServiceRef,
-				ChargeType:    sp.Spec.ChargeType,
-				Amount:        sp.Spec.Amount,
-				Quantity:      validation.SnapshotQuantity(sp),
-				PricingUnit:   sp.Spec.PricingUnit,
-				Currency:      sp.Spec.Currency,
-				Interval:      sp.Spec.Interval,
-				BillingTiming: validation.SnapshotBillingTiming(sp),
-			}
-			if sp.Spec.ChargeType == billingv1alpha1.ChargeTypeRecurring && sp.Periods > 0 {
-				fee.Periods = sp.Periods
-				endsAt := metav1.NewTime(validation.ContractFeeEndsAt(terms, invoiceDay, sp.Spec.Interval, sp.Periods))
-				fee.EndsAt = &endsAt
-			}
-			fee.Description = sp.Spec.Description
-			fee.Tax = sp.Spec.Tax.DeepCopy()
-			if sp.Spec.ChargeType == billingv1alpha1.ChargeTypeOneTime && sp.ServicePeriod != nil {
-				fee.ServicePeriod = sp.ServicePeriod.DeepCopy()
-			}
-			contract.Fees = append(contract.Fees, fee)
-		}
-	}
-	return contract
-}
-
-// accountContractTerm publishes a contract's term and where it is now.
-func accountContractTerm(term *billingv1alpha1.ContractTerm, state validation.ContractTermState) *billingv1alpha1.BillingAccountContractTerm {
-	atEnd := validation.ContractTermAtEnd(term)
-	status := &billingv1alpha1.BillingAccountContractTerm{
-		Months:              term.Months,
-		AtEnd:               atEnd,
-		Phase:               state.Phase,
-		CurrentTermStartsAt: metav1.NewTime(state.CurrentTermStartsAt),
-		EndsAt:              metav1.NewTime(state.EndsAt),
-	}
-	if atEnd == billingv1alpha1.ContractTermAtEndRenew {
-		status.RenewMonths = validation.ContractRenewMonths(term)
-		status.Renewals = state.Renewals
-	}
-	if !state.RenewalDueAt.IsZero() {
-		due := metav1.NewTime(state.RenewalDueAt)
-		status.RenewalDueAt = &due
-	}
-	if !state.StopsAt.IsZero() {
-		stopsAt := metav1.NewTime(state.StopsAt)
-		status.StopsAt = &stopsAt
-	}
-	return status
-}
-
-// setContractRenewalDueCondition sets ContractRenewalDue from where the
-// account's contract is in its term. contract is nil when the account has
-// no published contract. An account without a contract with a term has no
-// condition.
-func setContractRenewalDueCondition(account *billingv1alpha1.BillingAccount, contract *billingv1alpha1.BillingContract,
-	state validation.ContractTermState, ok bool, now time.Time) {
-	reason, due := validation.ContractRenewalDue(state, ok, now)
-	if reason == "" {
-		apimeta.RemoveStatusCondition(&account.Status.Conditions, billingv1alpha1.BillingAccountConditionContractRenewalDue)
-		return
-	}
-	cond := metav1.Condition{
-		Type:               billingv1alpha1.BillingAccountConditionContractRenewalDue,
-		Status:             metav1.ConditionFalse,
-		ObservedGeneration: account.Generation,
-		Reason:             reason,
-	}
-	if due {
-		cond.Status = metav1.ConditionTrue
-	}
-	switch reason {
-	case billingv1alpha1.ContractRenewalDueReasonStopped:
-		cond.Message = fmt.Sprintf("The contract stopped on %s.", formatEventDate(state.EndsAt))
-	case billingv1alpha1.ContractRenewalDueReasonMonthToMonth:
-		cond.Message = fmt.Sprintf("The contract's term ended on %s, and it carries on month to month", formatEventDate(state.EndsAt))
-		if !state.StopsAt.IsZero() {
-			cond.Message += fmt.Sprintf(" until it stops on %s", formatEventDate(state.StopsAt))
-		}
-		cond.Message += "."
-	default:
-		cond.Message = fmt.Sprintf("The contract's term ends on %s, and %s.",
-			formatEventDate(state.EndsAt), contractAtEndPhrase(contract.Term))
-	}
-	apimeta.SetStatusCondition(&account.Status.Conditions, cond)
-}
-
-// contractAtEndPhrase says what happens when term ends, as "it will …".
-func contractAtEndPhrase(term *billingv1alpha1.ContractTerm) string {
-	switch validation.ContractTermAtEnd(term) {
-	case billingv1alpha1.ContractTermAtEndRenew:
-		return fmt.Sprintf("it will renew for %d months", validation.ContractRenewMonths(term))
-	case billingv1alpha1.ContractTermAtEndStop:
-		return "it will stop"
-	default:
-		return "it will carry on month to month"
-	}
-}
-
 // reconcilePaymentReadyCondition publishes the active BillingArrangement
 // on status.paymentArrangement and sets PaymentReady from it and the
 // DefaultPaymentMethodReady condition. It returns the next time any of
@@ -912,14 +676,9 @@ func (r *BillingAccountReconciler) reconcilePaymentReadyCondition(
 		return time.Time{}, fmt.Errorf("listing billing arrangements: %w", err)
 	}
 
-	contractStop, err := validation.AccountContractStop(ctx, r.client, account.Namespace, account.Name, account)
-	if err != nil {
-		return time.Time{}, err
-	}
-
 	var next time.Time
 	for i := range arrList.Items {
-		b := nextArrangementBoundary(&arrList.Items[i], contractStop, now)
+		b := nextArrangementBoundary(&arrList.Items[i], now)
 		if !b.IsZero() && (next.IsZero() || b.Before(next)) {
 			next = b
 		}
@@ -930,18 +689,17 @@ func (r *BillingAccountReconciler) reconcilePaymentReadyCondition(
 		return time.Time{}, err
 	}
 
-	picked := pickArrangements(arrList.Items, account.UID, contractStop, now)
+	picked := pickArrangements(arrList.Items, account.UID, now)
 	active := picked.active
 	account.Status.PaymentArrangement = nil
 	if active != nil {
 		start := metav1.NewTime(arrangementStart(active))
 		account.Status.PaymentArrangement = &billingv1alpha1.BillingAccountPaymentArrangement{
-			Name:             active.Name,
-			Type:             active.Spec.Type,
-			StartsAt:         &start,
-			EndsAt:           validation.ArrangementEnd(active, contractStop).DeepCopy(),
-			EndsWithContract: active.Spec.EndsWithContract,
-			Invoice:          active.Spec.Invoice.DeepCopy(),
+			Name:     active.Name,
+			Type:     active.Spec.Type,
+			StartsAt: &start,
+			EndsAt:   validation.ArrangementEnd(active).DeepCopy(),
+			Invoice:  active.Spec.Invoice.DeepCopy(),
 		}
 	}
 
@@ -986,7 +744,7 @@ func (r *BillingAccountReconciler) reconcilePaymentReadyCondition(
 		cond.Status = metav1.ConditionFalse
 		cond.Reason = "ArrangementEnded"
 		cond.Message = fmt.Sprintf("Payment terms under arrangement %q ended at %s. Add a payment method to continue.",
-			picked.lastEnded.Name, validation.ArrangementEnd(picked.lastEnded, contractStop).UTC().Format(time.RFC3339))
+			picked.lastEnded.Name, validation.ArrangementEnd(picked.lastEnded).UTC().Format(time.RFC3339))
 	default:
 		cond.Status = metav1.ConditionFalse
 		cond.Reason = "NotConfigured"

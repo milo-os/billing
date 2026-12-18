@@ -109,7 +109,7 @@ func TestBackdatedAmendment(t *testing.T) {
 }
 
 // A one-time fee is the same fee on a later Offer when its date is too: a
-// new contract's setup fee dated for that contract is charged again, and a
+// new setup fee dated for a new start is charged again, and a
 // fee without a date is never charged twice.
 func TestOneTimeFeeOnALaterOffer(t *testing.T) {
 	setup := func(date string) billingv1alpha1.ServicePricingSnapshot {

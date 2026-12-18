@@ -555,7 +555,7 @@ func pricedAccount() *billingv1alpha1.BillingAccount {
 
 // pricesGolden is SummarizePrices' JSON for pricedAccount before the
 // standard price was added. It must not change (NFR-3), except that a fee
-// is no longer marked as a contract's.
+// is no longer marked as part of a contract.
 const pricesGolden = `[{"name":"Dedicated server","type":"Recurring","price":"$2,400 / month","quantity":"2 × $1,200","discountPercent":10,"priceAfterDiscount":"$2,160 / month"},{"name":"Setup","type":"OneTime","price":"$250","billed":"Once"},{"name":"Model tokens","service":"AI","type":"Usage","meter":"ai.datumapis.com/tokens","rates":[{"for":"model: large","price":"$15.00 per million tokens"},{"for":"Everything else","price":"$3.00 per million tokens"}]},{"name":"Compute vCPU","service":"Compute","type":"Usage","meter":"compute.datumapis.com/cpu","price":"$0.00001400 per vCPU per second","perHour":"$0.0504 per vCPU per hour"},{"name":"ALB Egress","service":"Networking","type":"Usage","meter":"networking.datumapis.com/egress","tiers":[{"range":"0 – 200 GB","price":"Free"},{"range":"200 GB+","price":"$0.05 per GB"}],"discountPercent":20}]`
 
 func TestSummarizePricesJSONIsUnchanged(t *testing.T) {

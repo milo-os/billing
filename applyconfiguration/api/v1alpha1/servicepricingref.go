@@ -38,14 +38,14 @@ type ServicePricingRefApplyConfiguration struct {
 	// BillingTiming is when a Recurring fee is invoiced: InArrears at the
 	// end of each period with that period's usage, or InAdvance at its
 	// start. Unset, the fee is billed in advance, as every fee was before
-	// this field existed; the staff portal sets InArrears on new contract
-	// fees unless staff choose in advance. Only allowed on a Recurring
+	// this field existed; the staff portal sets InArrears on a customer's
+	// own fees unless staff choose in advance. Only allowed on a Recurring
 	// pricing: a OneTime fee is always invoiced when it's charged and usage
 	// at the end of the period, and the Offer controller won't publish an
 	// Offer that sets it on either.
 	BillingTiming *apiv1alpha1.BillingTiming `json:"billingTiming,omitempty"`
 	// Periods is how many of its intervals a Recurring fee is charged for,
-	// counted from the contract's start: 36 on a monthly fee is three
+	// counted from the service's start: 36 on a monthly fee is three
 	// years, and 4 on an annual fee is four. The fee stops after its last
 	// period. Unset, it's charged for as long as the account is on the
 	// Offer. Only allowed on a Recurring pricing: the Offer controller
@@ -63,8 +63,8 @@ type ServicePricingRefApplyConfiguration struct {
 	// A line with the same key on the next version is the same service,
 	// and keeps its billing history. Defaults to the pricing's name, with
 	// "-" and its location when it has one. Two lines on an Offer can't have
-	// the same key. Staff set it on contract fees, whose pricings get a new name on
-	// every amendment, so the fee keeps its key.
+	// the same key. Staff set it on a customer's own fees, whose pricings get
+	// a new name on every change, so the fee keeps its key.
 	Key *string `json:"key,omitempty"`
 	// StartsAt is when the customer gets a Recurring service, at midnight
 	// UTC. It can be in the past. Unset, it's when the account moves onto

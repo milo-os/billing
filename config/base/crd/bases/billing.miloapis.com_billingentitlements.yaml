@@ -21,10 +21,6 @@ spec:
     - jsonPath: .spec.offerRef.name
       name: Offer
       type: string
-    - jsonPath: .spec.contract.startsAt
-      name: Contract Start
-      priority: 1
-      type: date
     - jsonPath: .spec.invoiceDay
       name: Invoice Day
       priority: 1
@@ -76,173 +72,6 @@ spec:
                 required:
                 - name
                 type: object
-              contract:
-                description: |-
-                  Contract holds the terms of a negotiated contract, such as a bare
-                  metal customer's. Without it, the account's charges start when the
-                  entitlement is created and bill on the 1st of each month.
-
-                  A contract can be added to an existing entitlement, usually together
-                  with offerRef, to move an account onto it. The account is billed as
-                  before until the contract starts, and by offerRef from then on. Once
-                  set, a contract can't be removed.
-
-                  After a contract starts, changing offerRef amends it: billing
-                  providers apply the new Offer from the account's next billing date,
-                  so the current month is billed as agreed.
-                properties:
-                  billingDay:
-                    description: |-
-                      BillingDay is the day of the month the contract bills on.
-
-                      StartDate, the default, bills on the day it starts, so every period
-                      is a full one: a contract starting on the 15th bills the 15th to the
-                      15th.
-
-                      DayOfMonth bills on billingDayOfMonth, and works as InvoiceDay does,
-                      below, on that day instead of the account's invoice day.
-
-                      InvoiceDay bills on the account's invoice day (its payment terms'
-                      invoiceDayOfMonth, the 1st under the standard terms), like an account
-                      without a contract. The first period runs from the start to the next
-                      invoice day, and its recurring fees are prorated: a monthly fee on a
-                      contract starting on the 15th is charged for the 15th to the 1st,
-                      then for whole months. Quarterly and annual fees bill on the invoice
-                      day of January, April, July and October, and of January, so their
-                      first period runs to the next of those. A fee with periods runs for
-                      that many whole periods after the prorated one.
-
-                      Immutable.
-                    enum:
-                    - StartDate
-                    - InvoiceDay
-                    - DayOfMonth
-                    type: string
-                  billingDayOfMonth:
-                    description: |-
-                      BillingDayOfMonth is the day of the month, 1 to 28, a contract whose
-                      billingDay is DayOfMonth bills on. Required then, and not allowed
-                      otherwise. Immutable.
-                    format: int32
-                    maximum: 28
-                    minimum: 1
-                    type: integer
-                  startsAt:
-                    description: |-
-                      StartsAt is when the contract starts, at midnight UTC. The Offer's
-                      charges start on this day, so a one-time setup fee is charged then,
-                      and, when billingDay is StartDate, monthly charges bill on this day
-                      of each month: a contract starting on the 18th bills on the 18th, and
-                      one starting on the 29th, 30th or 31st bills on the last day of
-                      shorter months.
-
-                      When the contract is set, it may be up to a year ahead, or up to 31
-                      days in the past. A contract set after its start moves the account
-                      onto its Offer straight away, and its recurring fees are still
-                      charged from startsAt: billing providers that can't start charging
-                      in the past, such as OpenMeter, charge the days in between on the
-                      first invoice, as part of each fee's first period. The account's
-                      usage before it's moved stays on its previous Offer. A contract
-                      can't start in the past when that Offer charges recurring fees,
-                      which would charge the same days twice.
-
-                      Immutable.
-                    format: date-time
-                    type: string
-                    x-kubernetes-validations:
-                    - message: contract.startsAt is immutable
-                      rule: self == oldSelf
-                  term:
-                    description: |-
-                      Term is how long the contract runs and what happens when it ends.
-                      Without one, the contract runs until it's changed.
-                    properties:
-                      atEnd:
-                        default: MonthToMonth
-                        description: |-
-                          AtEnd is what happens when the term ends. MonthToMonth, the default,
-                          carries the contract on at the same prices until someone decides
-                          otherwise. Renew starts another term of renewMonths. Stop stops the
-                          contract's charges and moves the account onto offerAfterRef.
-                        enum:
-                        - MonthToMonth
-                        - Renew
-                        - Stop
-                        type: string
-                      months:
-                        description: |-
-                          Months is the term's length. It's counted the way a fee's periods
-                          are, so the term ends on a billing date: from startsAt, or, for a
-                          contract billed on the invoice day, from its first billing date, so
-                          the prorated first period isn't counted. It must be a whole number
-                          of every recurring fee's interval in the Offer.
-                        format: int32
-                        maximum: 120
-                        minimum: 1
-                        type: integer
-                      offerAfterRef:
-                        description: |-
-                          OfferAfterRef is the Offer the account moves onto when the contract
-                          stops. Required when atEnd is Stop, and not allowed otherwise. It
-                          must be a published Offer with no one-time fees. At the stop, billing
-                          sets offerRef to it.
-                        properties:
-                          name:
-                            description: Name of the Offer.
-                            maxLength: 253
-                            minLength: 1
-                            type: string
-                        required:
-                        - name
-                        type: object
-                      renewMonths:
-                        description: |-
-                          RenewMonths is the length of each renewal, when atEnd is Renew.
-                          Defaults to months. Renewals are counted from the contract's start,
-                          so they end on its billing day.
-                        format: int32
-                        maximum: 120
-                        minimum: 1
-                        type: integer
-                      stopsAt:
-                        description: |-
-                          StopsAt is when a contract that's already running month to month
-                          stops, at midnight UTC. Only allowed once the term has ended, and
-                          then required when atEnd is Stop: a contract in its term stops at
-                          the term's end. It must be a billing date on or after the contract's
-                          next one, and end the period of every quarterly and annual fee billed
-                          in advance.
-                        format: date-time
-                        type: string
-                    required:
-                    - months
-                    type: object
-                    x-kubernetes-validations:
-                    - message: term.renewMonths is only allowed when atEnd is Renew
-                      rule: '!has(self.renewMonths) || (has(self.atEnd) && self.atEnd
-                        == ''Renew'')'
-                    - message: term.offerAfterRef is required when atEnd is Stop,
-                        and not allowed otherwise
-                      rule: has(self.offerAfterRef) == (has(self.atEnd) && self.atEnd
-                        == 'Stop')
-                    - message: term.stopsAt is only allowed when atEnd is Stop
-                      rule: '!has(self.stopsAt) || (has(self.atEnd) && self.atEnd
-                        == ''Stop'')'
-                required:
-                - startsAt
-                type: object
-                x-kubernetes-validations:
-                - message: contract.billingDay is immutable
-                  rule: '(has(oldSelf.billingDay) ? oldSelf.billingDay : ''StartDate'')
-                    == (has(self.billingDay) ? self.billingDay : ''StartDate'')'
-                - message: contract.billingDayOfMonth is immutable
-                  rule: '(has(oldSelf.billingDayOfMonth) ? oldSelf.billingDayOfMonth
-                    : 0) == (has(self.billingDayOfMonth) ? self.billingDayOfMonth
-                    : 0)'
-                - message: contract.billingDayOfMonth is required when billingDay
-                    is DayOfMonth, and not allowed otherwise
-                  rule: has(self.billingDayOfMonth) == (has(self.billingDay) && self.billingDay
-                    == 'DayOfMonth')
               invoiceDay:
                 description: |-
                   InvoiceDay is the day of the month, 1 to 28, the account is invoiced
@@ -251,8 +80,7 @@ spec:
                   to the 31st to the 1st. It stays fixed after that: staff can move it
                   as an exception. The next invoice is then the first time the new day
                   comes round, and covers the days since the last one. Once set, it
-                  can't be removed. It replaces contract.billingDay and
-                  billingDayOfMonth, which billing providers read until then.
+                  can't be removed.
                 format: int32
                 maximum: 28
                 minimum: 1
@@ -302,8 +130,6 @@ spec:
             - offerRef
             type: object
             x-kubernetes-validations:
-            - message: a contract can't be removed
-              rule: '!has(oldSelf.contract) || has(self.contract)'
             - message: invoiceDay can't be removed once set
               rule: '!has(oldSelf.invoiceDay) || has(self.invoiceDay)'
           status:
@@ -450,7 +276,7 @@ spec:
                     from:
                       description: |-
                         From is when the Offer started applying to the account. It can be
-                        before MadeAt, for a contract that starts in the past.
+                        before MadeAt, for an Offer that applies from a day gone by.
                       format: date-time
                       type: string
                     madeAt:

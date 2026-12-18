@@ -3,8 +3,6 @@
 package v1alpha1
 
 import (
-	"time"
-
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -74,31 +72,6 @@ const BillingAccountConditionInvoicingReady = "InvoicingReady"
 // accounts where it's True, so none waits for the writer and then bills
 // late, and none reaches Stripe without its product, quantity and note.
 const BillingAccountConditionInvoiceWriterReady = "InvoiceWriterReady"
-
-// BillingAccountConditionContractRenewalDue is set by the billing service
-// controller and is True when the account's contract needs a decision about
-// what happens next: its term ends within ContractRenewalNotice, or it has
-// ended and the contract carries on month to month. Only an account whose
-// contract has a term has it.
-//
-// Reasons:
-//   - TermEndingSoon — the current term ends within the notice (True)
-//   - MonthToMonth — the term has ended and the contract carries on month to month (True)
-//   - InTerm — the current term ends after the notice (False)
-//   - Stopped — the contract has stopped (False)
-//   - StopBlocked — the contract is set to stop, but the account can't move
-//     onto term.offerAfterRef: from the notice before the stop, and after it
-//     until billing has moved the account (True)
-const BillingAccountConditionContractRenewalDue = "ContractRenewalDue"
-
-// Reasons for the ContractRenewalDue condition.
-const (
-	ContractRenewalDueReasonTermEndingSoon = "TermEndingSoon"
-	ContractRenewalDueReasonMonthToMonth   = "MonthToMonth"
-	ContractRenewalDueReasonInTerm         = "InTerm"
-	ContractRenewalDueReasonStopped        = "Stopped"
-	ContractRenewalDueReasonStopBlocked    = "StopBlocked"
-)
 
 // BillingAccountSpec defines the desired state of a BillingAccount.
 type BillingAccountSpec struct {
@@ -373,8 +346,8 @@ type BillingAccountStatus struct {
 
 	// InvoiceSchedule is when the account is invoiced, and next will be,
 	// copied from its BillingEntitlement so customers can see it. It comes
-	// before spec.paymentTerms.invoiceDayOfMonth and a contract's billing
-	// day. Unset until billing builds the account's invoices, when those say.
+	// before spec.paymentTerms.invoiceDayOfMonth. Unset until billing builds
+	// the account's invoices, when that says.
 	//
 	// +kubebuilder:validation:Optional
 	InvoiceSchedule *InvoiceSchedule `json:"invoiceSchedule,omitempty"`
@@ -388,16 +361,6 @@ type BillingAccountStatus struct {
 	// +kubebuilder:validation:Optional
 	// +listType=atomic
 	Discounts []BillingAccountDiscount `json:"discounts,omitempty"`
-
-	// Contract summarises the contract on the account's BillingEntitlement,
-	// copied with its fees from the contract's published Offer so customers
-	// can see their contract without reading the entitlement or the Offer.
-	// Set from when the contract is added, including before it starts.
-	// Cleared when the account has no contract, or its Offer isn't
-	// published.
-	//
-	// +kubebuilder:validation:Optional
-	Contract *BillingAccountContract `json:"contract,omitempty"`
 
 	// Prices lists every service pricing in the account's Offer, copied from the
 	// Offer's published snapshot so customers can see what they're billed at
@@ -445,19 +408,10 @@ type BillingAccountPaymentArrangement struct {
 	// +kubebuilder:validation:Optional
 	StartsAt *metav1.Time `json:"startsAt,omitempty"`
 
-	// EndsAt is when the arrangement ends, if it has a fixed end. For
-	// terms that end with the contract, it's the contract's stop date once
-	// the contract is set to stop, and empty while it will carry on.
+	// EndsAt is when the arrangement ends, if it has a fixed end.
 	//
 	// +kubebuilder:validation:Optional
 	EndsAt *metav1.Time `json:"endsAt,omitempty"`
-
-	// EndsWithContract is true when the terms last as long as the
-	// account's contract and end when it stops.
-	//
-	// +kubebuilder:validation:Optional
-	EndsWithContract bool `json:"endsWithContract,omitempty"`
-
 	// Invoice carries the invoice terms when type is Invoice.
 	//
 	// +kubebuilder:validation:Optional
@@ -511,266 +465,6 @@ type BillingAccountDiscount struct {
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=100
 	Percentage int32 `json:"percentage"`
-}
-
-// BillingAccountContract is the contract an account is billed under.
-type BillingAccountContract struct {
-	// StartsAt is when the contract starts, at midnight UTC: its one-time
-	// fees are charged then, and its monthly fees bill from then.
-	//
-	// +kubebuilder:validation:Required
-	StartsAt metav1.Time `json:"startsAt"`
-
-	// BillingDayOfMonth is the day of the month the contract bills on: the
-	// day it starts, the account's invoice day for a contract whose
-	// billingDay is InvoiceDay, or its own billingDayOfMonth for one whose
-	// billingDay is DayOfMonth. Months shorter than it bill on their last
-	// day.
-	//
-	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:validation:Maximum=31
-	BillingDayOfMonth int32 `json:"billingDayOfMonth"`
-
-	// BillingDay is how the contract chose its billing day, from its
-	// contract.billingDay: StartDate bills on the day it starts, so every
-	// period is whole; InvoiceDay bills on the account's invoice day, and
-	// DayOfMonth on the contract's own billingDayOfMonth, so the first
-	// period runs from the start to the next billing date and is prorated,
-	// and quarterly and annual fees bill in January, April, July and
-	// October, and in January.
-	//
-	// +kubebuilder:validation:Optional
-	BillingDay ContractBillingDay `json:"billingDay,omitempty"`
-
-	// Fees are the contract's fixed fees, before discounts: its one-time
-	// fees, such as a setup fee, and its recurring ones, such as a monthly
-	// fee. Discounts on them are listed in status.discounts. A contract
-	// amended after it started omits the one-time fees already charged.
-	//
-	// +kubebuilder:validation:Optional
-	// +listType=atomic
-	Fees []BillingAccountContractFee `json:"fees,omitempty"`
-
-	// UsageBilled is true when the contract also bills usage, at the rates
-	// in its Offer, on top of its fees.
-	//
-	// +kubebuilder:validation:Optional
-	UsageBilled bool `json:"usageBilled"`
-
-	// Term is how long the contract runs, what happens when it ends, and
-	// where it is now. Empty for a contract without a term.
-	//
-	// +kubebuilder:validation:Optional
-	Term *BillingAccountContractTerm `json:"term,omitempty"`
-}
-
-// StoppedBy reports whether the contract stopped at or before now, after
-// which the account bills on its invoice day again.
-func (c *BillingAccountContract) StoppedBy(now time.Time) bool {
-	term := c.Term
-	if term == nil {
-		return false
-	}
-	if term.Phase == ContractTermPhaseStopped {
-		return !now.Before(term.EndsAt.Time)
-	}
-	return term.StopsAt != nil && !now.Before(term.StopsAt.Time)
-}
-
-// ContractTermPhase is where a contract is in its term.
-//
-// +kubebuilder:validation:Enum=InTerm;MonthToMonth;Stopped
-type ContractTermPhase string
-
-const (
-	// ContractTermPhaseInTerm is a contract in its first term or a
-	// renewal, including before it starts.
-	ContractTermPhaseInTerm ContractTermPhase = "InTerm"
-	// ContractTermPhaseMonthToMonth is a contract whose term has ended and
-	// that carries on month to month.
-	ContractTermPhaseMonthToMonth ContractTermPhase = "MonthToMonth"
-	// ContractTermPhaseStopped is a contract that has stopped.
-	ContractTermPhaseStopped ContractTermPhase = "Stopped"
-)
-
-// BillingAccountContractTerm is a contract's term, as agreed and as it
-// stands now.
-type BillingAccountContractTerm struct {
-	// Months is the first term's length.
-	//
-	// +kubebuilder:validation:Required
-	Months int32 `json:"months"`
-
-	// AtEnd is what happens when the term ends: MonthToMonth, Renew or
-	// Stop.
-	//
-	// +kubebuilder:validation:Required
-	AtEnd ContractTermAtEnd `json:"atEnd"`
-
-	// RenewMonths is the length of each renewal, when atEnd is Renew.
-	//
-	// +kubebuilder:validation:Optional
-	RenewMonths int32 `json:"renewMonths,omitempty"`
-
-	// Phase is InTerm, MonthToMonth or Stopped.
-	//
-	// +kubebuilder:validation:Required
-	Phase ContractTermPhase `json:"phase"`
-
-	// CurrentTermStartsAt is when the current term started: the contract's
-	// start, or the start of its latest renewal. Month to month or
-	// stopped, it's when the last term started.
-	//
-	// +kubebuilder:validation:Required
-	CurrentTermStartsAt metav1.Time `json:"currentTermStartsAt"`
-
-	// EndsAt is when the current term ends. Month to month, it's when the
-	// last term ended. Stopped, it's when the contract stopped.
-	//
-	// +kubebuilder:validation:Required
-	EndsAt metav1.Time `json:"endsAt"`
-
-	// Renewals counts the renewals so far, when atEnd is Renew.
-	//
-	// +kubebuilder:validation:Optional
-	Renewals int32 `json:"renewals,omitempty"`
-
-	// RenewalDueAt is when the ContractRenewalDue condition turns on for
-	// the current term: ContractRenewalNotice before endsAt. Empty once the
-	// contract has stopped.
-	//
-	// +kubebuilder:validation:Optional
-	RenewalDueAt *metav1.Time `json:"renewalDueAt,omitempty"`
-
-	// StopsAt is when a contract set to stop stops: the term's end, or the
-	// contract's stopsAt once it's month to month.
-	//
-	// +kubebuilder:validation:Optional
-	StopsAt *metav1.Time `json:"stopsAt,omitempty"`
-}
-
-// BillingAccountContractFee is one of a contract's fixed fees.
-type BillingAccountContractFee struct {
-	// Name is the metadata.name of the fee's ServicePricing.
-	//
-	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=253
-	Name string `json:"name"`
-
-	// Key is the Offer line's key, when it isn't the pricing's name: a fee
-	// staff gave a key, or one at a location. The same pricing is listed
-	// once for each.
-	//
-	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:MaxLength=63
-	Key string `json:"key,omitempty"`
-
-	// Location is the Milo Location the fee is supplied at. Empty for one
-	// that isn't at any.
-	//
-	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:MaxLength=63
-	Location string `json:"location,omitempty"`
-
-	// DisplayName is the fee's label, as invoices show it (e.g. "Setup
-	// fee").
-	//
-	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:MaxLength=128
-	DisplayName string `json:"displayName,omitempty"`
-
-	// SKU is the fee's product code, from its pricing. Empty when it has none.
-	//
-	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:MaxLength=64
-	SKU string `json:"sku,omitempty"`
-
-	// ServiceRef is the service the fee is for. Empty for a fee that isn't
-	// for any one service.
-	//
-	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:MaxLength=253
-	ServiceRef string `json:"serviceRef,omitempty"`
-
-	// ChargeType is OneTime for a fee charged once, when the contract
-	// starts, or Recurring for one charged every interval.
-	//
-	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:Enum=OneTime;Recurring
-	ChargeType ChargeType `json:"chargeType"`
-
-	// Amount is the fee's unit amount as a decimal string in currency (e.g.
-	// "2400.00"). The contract charges it quantity times.
-	//
-	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:Pattern=`^(0|[1-9]\d*)(\.\d+)?$`
-	Amount string `json:"amount"`
-
-	// Quantity is how many of the fee the contract charges, so the fee
-	// charged is amount times quantity (e.g. 3 × "1000.00").
-	//
-	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:Minimum=1
-	Quantity int32 `json:"quantity,omitempty"`
-
-	// PricingUnit is what amount is per (e.g. "port"), so the fee reads
-	// "4 port × $300.00". Empty when the quantity is a count of the fee.
-	//
-	// +kubebuilder:validation:Optional
-	PricingUnit string `json:"pricingUnit,omitempty"`
-
-	// Currency is the ISO 4217 currency code of amount.
-	//
-	// +kubebuilder:validation:Required
-	Currency string `json:"currency"`
-
-	// Interval is how often a Recurring fee is charged (monthly, quarterly
-	// or annual), so amount is per interval. Empty for a OneTime fee.
-	//
-	// +kubebuilder:validation:Optional
-	Interval ChargeInterval `json:"interval,omitempty"`
-
-	// BillingTiming is when a Recurring fee is invoiced: InAdvance at the
-	// start of each period, or InArrears at its end, with that period's
-	// usage. Empty for a OneTime fee, which is invoiced when it's charged.
-	//
-	// +kubebuilder:validation:Optional
-	BillingTiming BillingTiming `json:"billingTiming,omitempty"`
-
-	// Periods is how many intervals a Recurring fee is charged for,
-	// counted from startsAt. Empty when the fee has no end.
-	//
-	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:Minimum=1
-	Periods int32 `json:"periods,omitempty"`
-
-	// EndsAt is when a Recurring fee with periods stops: the end of its
-	// last period, on the contract's billing day. Empty when the fee has
-	// no end.
-	//
-	// +kubebuilder:validation:Optional
-	EndsAt *metav1.Time `json:"endsAt,omitempty"`
-
-	// Description is the pricing's description of what the fee is for.
-	//
-	// +kubebuilder:validation:Optional
-	Description string `json:"description,omitempty"`
-
-	// ServicePeriod is a OneTime fee's supply date, from the contract.
-	// Empty when the fee's period is the day it's charged.
-	//
-	// +kubebuilder:validation:Optional
-	ServicePeriod *ServicePeriod `json:"servicePeriod,omitempty"`
-
-	// Tax is how the fee is taxed, from its pricing: the tax code for what
-	// it sells, and whether it's taxable at all. Empty when the pricing
-	// doesn't say, so the billing profile's default applies. What a
-	// customer is charged in tax is on each invoice.
-	//
-	// +kubebuilder:validation:Optional
-	Tax *PricingTax `json:"tax,omitempty"`
 }
 
 // BillingAccountPrice is one service pricing in the account's Offer, as its

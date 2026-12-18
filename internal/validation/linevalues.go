@@ -29,19 +29,6 @@ const (
 	servicePeriodMaxYearsLong  = 5
 )
 
-// accountBillingDay is the day of the month an account bills on, for a
-// line's default service period: its contract's billing day from the
-// contract's start until it stops, and otherwise its invoice day.
-func accountBillingDay(account *billingv1alpha1.BillingAccount, now time.Time) int32 {
-	if account != nil && account.Status.Contract != nil &&
-		account.Status.Contract.BillingDayOfMonth > 0 &&
-		!account.Status.Contract.StartsAt.After(now) &&
-		!account.Status.Contract.StoppedBy(now) {
-		return account.Status.Contract.BillingDayOfMonth
-	}
-	return AccountInvoiceDay(account)
-}
-
 // billingPeriodContaining is the billing period now's UTC day is in, for an
 // account billed on billingDay.
 func billingPeriodContaining(billingDay int32, now time.Time) billingv1alpha1.ServicePeriod {
@@ -166,9 +153,9 @@ func equalDays(a, b *int32) bool {
 	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }
 
-// accountContractHasPricing reports whether the account's Offer, through
-// its BillingEntitlement, references the named pricing.
-func accountContractHasPricing(ctx context.Context, c client.Reader, account *billingv1alpha1.BillingAccount,
+// accountOfferHasPricing reports whether the account's Offer, through its
+// BillingEntitlement, references the named pricing.
+func accountOfferHasPricing(ctx context.Context, c client.Reader, account *billingv1alpha1.BillingAccount,
 	pricingNamespace, pricingName string) (bool, error) {
 	var entitlements billingv1alpha1.BillingEntitlementList
 	if err := c.List(ctx, &entitlements, client.InNamespace(account.Namespace)); err != nil {

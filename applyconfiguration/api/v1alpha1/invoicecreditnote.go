@@ -23,6 +23,14 @@ type InvoiceCreditNoteApplyConfiguration struct {
 	Status *apiv1alpha1.InvoiceCreditNoteStatus `json:"status,omitempty"`
 	// Amount is what the credit note takes off the invoice, tax included,
 	// as a decimal string.
+	//
+	// Where the money went is reported separately: as a refund in refunds,
+	// as credit on the customer's balance, or as less due on an unpaid
+	// invoice. A part settled outside the provider, such as a refund made
+	// by bank transfer, is reported as a Succeeded refund with this credit
+	// note's ID as its CreditNoteID and no PaymentID. Without that refund
+	// the account would show credit it doesn't hold.
+	//
 	Amount *string `json:"amount,omitempty"`
 	// IssuedAt is when it was issued.
 	IssuedAt *v1.Time `json:"issuedAt,omitempty"`

@@ -67,7 +67,7 @@ func runDay(s string) time.Time {
 
 // runWorld is an account invoiced on the 15th, on an Offer with two racks
 // billed monthly in advance and CPU usage, since 15 December.
-func runWorld(t *testing.T, invoiceDay int32, contract ...*billingv1alpha1.BillingContract) client.Client {
+func runWorld(t *testing.T, invoiceDay int32) client.Client {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := billingv1alpha1.AddToScheme(scheme); err != nil {
@@ -102,9 +102,6 @@ func runWorld(t *testing.T, invoiceDay int32, contract ...*billingv1alpha1.Billi
 	account := &billingv1alpha1.BillingAccount{
 		ObjectMeta: metav1.ObjectMeta{Namespace: runNS, Name: "acme"},
 		Spec:       billingv1alpha1.BillingAccountSpec{PaymentTerms: &billingv1alpha1.PaymentTerms{InvoiceDayOfMonth: 15}},
-	}
-	if len(contract) > 0 {
-		be.Spec.Contract = contract[0]
 	}
 	return fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(offer, be, account).
@@ -239,19 +236,12 @@ func TestInvoiceRunDoesNotSwitch(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
 		invoiceDay int32
-		contract   *billingv1alpha1.BillingContract
 		reason     string
 	}{
-		{"an invoice day other than OpenMeter's", 1, nil, "InvoiceDayMismatch"},
-		{"a contract billed on the 30th", 0, &billingv1alpha1.BillingContract{StartsAt: metav1.NewTime(runDay("2026-11-30"))}, "BillingDayNotSupported"},
-		{"a contract that hasn't started", 0, &billingv1alpha1.BillingContract{StartsAt: metav1.NewTime(runDay("2027-02-01"))}, "ContractNotStarted"},
+		{"an invoice day other than OpenMeter's", 1, "InvoiceDayMismatch"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			var contracts []*billingv1alpha1.BillingContract
-			if tt.contract != nil {
-				contracts = append(contracts, tt.contract)
-			}
-			cl := runWorld(t, tt.invoiceDay, contracts...)
+			cl := runWorld(t, tt.invoiceDay)
 			reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
 			be := getEntitlement(t, cl)
 			if _, ok := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; ok {
@@ -356,10 +346,11 @@ func TestInvoiceRun(t *testing.T) {
 }
 
 // TestInvoiceRunSwitchesWhereNoPeriodRunsAcross: with power billed
-// quarterly from 15 December, on a contract billed from its start, the
-// switch date is the first billing day that starts a new quarter.
+// quarterly, its quarters starting on the 15th of January, April, July and
+// October, the switch date is the first billing day that starts a new
+// quarter.
 func TestInvoiceRunSwitchesWhereNoPeriodRunsAcross(t *testing.T) {
-	cl := runWorld(t, 15, &billingv1alpha1.BillingContract{StartsAt: metav1.NewTime(runDay("2026-12-15"))})
+	cl := runWorld(t, 15)
 	var offer billingv1alpha1.Offer
 	if err := cl.Get(context.Background(), types.NamespacedName{Name: "acme-v1"}, &offer); err != nil {
 		t.Fatal(err)
@@ -377,34 +368,33 @@ func TestInvoiceRunSwitchesWhereNoPeriodRunsAcross(t *testing.T) {
 
 	// Its Offer is locked from switching to the switch date, so it waits
 	// until the billing day before.
-	res := reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
+	res := reconcileRun(t, cl, &fakeUsage{}, "2027-02-10T00:00:00Z")
 	be := getEntitlement(t, cl)
 	if _, ok := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; ok {
 		t.Fatal("switched two months ahead of its switch date")
 	}
 	if c := apimeta.FindStatusCondition(be.Status.Conditions, billingv1alpha1.BillingEntitlementConditionInvoiceRun); c == nil ||
-		c.Reason != "WaitingForSwitchDate" || !strings.Contains(c.Message, "2027-03-15") {
-		t.Errorf("InvoiceRun condition = %+v, want WaitingForSwitchDate for 2027-03-15", c)
+		c.Reason != "WaitingForSwitchDate" || !strings.Contains(c.Message, "2027-04-15") {
+		t.Errorf("InvoiceRun condition = %+v, want WaitingForSwitchDate for 2027-04-15", c)
 	}
-	if want := runDay("2027-02-15").Sub(runDay("2027-01-10")) + time.Minute; res.RequeueAfter != want {
-		t.Errorf("requeue after %s, want %s, on 15 February", res.RequeueAfter, want)
+	if want := runDay("2027-03-15").Sub(runDay("2027-02-10")) + time.Minute; res.RequeueAfter != want {
+		t.Errorf("requeue after %s, want %s, on 15 March", res.RequeueAfter, want)
 	}
 
-	reconcileRun(t, cl, &fakeUsage{}, "2027-02-15T00:01:00Z")
-	if got := getEntitlement(t, cl).Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; got != "2027-03-15" {
-		t.Errorf("switch date = %q, want 2027-03-15, when the next quarter starts", got)
+	reconcileRun(t, cl, &fakeUsage{}, "2027-03-15T00:01:00Z")
+	if got := getEntitlement(t, cl).Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; got != "2027-04-15" {
+		t.Errorf("switch date = %q, want 2027-04-15, when the next quarter starts", got)
 	}
 }
 
-// TestInvoiceRunKeepsOpenMetersFeePeriods: a contract from 20 November
-// billed on the 15th. OpenMeter renews its quarterly fee on 15 January, so
-// the account switches there, and billing's first invoice starts the next
-// quarter.
+// TestInvoiceRunKeepsOpenMetersFeePeriods: fees from 20 November on an
+// account billed on the 15th. OpenMeter renews its quarterly fee on 15
+// January, so the account switches there, and billing's first invoice
+// starts the next quarter.
 func TestInvoiceRunKeepsOpenMetersFeePeriods(t *testing.T) {
 	const anchor = billingv1alpha1.BillingEntitlementInvoiceRunPeriodAnchorAnnotation
 	ctx := context.Background()
-	cl := runWorld(t, 15, &billingv1alpha1.BillingContract{StartsAt: metav1.NewTime(runDay("2026-11-20")),
-		BillingDay: billingv1alpha1.ContractBillingDayDayOfMonth, BillingDayOfMonth: 15})
+	cl := runWorld(t, 15)
 	var offer billingv1alpha1.Offer
 	if err := cl.Get(ctx, types.NamespacedName{Name: "acme-v1"}, &offer); err != nil {
 		t.Fatal(err)
@@ -442,6 +432,17 @@ func TestInvoiceRunKeepsOpenMetersFeePeriods(t *testing.T) {
 		t.Fatalf("draft:\n%s\nwant:\n%s", got, want)
 	}
 
+	// An account switched before billing recorded the anchor gets it.
+	be = getEntitlement(t, cl)
+	delete(be.Annotations, anchor)
+	if err := cl.Update(ctx, be); err != nil {
+		t.Fatal(err)
+	}
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-11T00:00:00Z")
+	if got := getEntitlement(t, cl).Annotations[anchor]; got != "2025-01-15" {
+		t.Errorf("period anchor = %q, want it recorded as 2025-01-15", got)
+	}
+
 	// Payment terms that change later don't move the fees.
 	var account billingv1alpha1.BillingAccount
 	if err := cl.Get(ctx, types.NamespacedName{Namespace: runNS, Name: "acme"}, &account); err != nil {
@@ -451,43 +452,9 @@ func TestInvoiceRunKeepsOpenMetersFeePeriods(t *testing.T) {
 	if err := cl.Update(ctx, &account); err != nil {
 		t.Fatal(err)
 	}
-	reconcileRun(t, cl, &fakeUsage{}, "2027-01-11T00:00:00Z")
+	reconcileRun(t, cl, &fakeUsage{}, "2027-01-11T00:00:01Z")
 	if got := showDraft(getDraft(t, cl, "acme-2027-01-15")); got != want {
 		t.Fatalf("draft after a change of invoice day:\n%s\nwant:\n%s", got, want)
-	}
-
-	// An account switched before billing recorded the anchor gets it.
-	be = getEntitlement(t, cl)
-	delete(be.Annotations, anchor)
-	if err := cl.Update(ctx, be); err != nil {
-		t.Fatal(err)
-	}
-	reconcileRun(t, cl, &fakeUsage{}, "2027-01-11T00:00:01Z")
-	if got := getEntitlement(t, cl).Annotations[anchor]; got != "2025-01-15" {
-		t.Errorf("period anchor = %q, want it recorded as 2025-01-15", got)
-	}
-}
-
-// TestInvoiceRunSwitchesAfterAContractStopped: a contract from 3 November,
-// billed on the 3rd, has stopped. OpenMeter bills the account on its
-// invoice day, the 15th, again.
-func TestInvoiceRunSwitchesAfterAContractStopped(t *testing.T) {
-	cl := runWorld(t, 0, &billingv1alpha1.BillingContract{StartsAt: metav1.NewTime(runDay("2026-11-03"))})
-	be := getEntitlement(t, cl)
-	be.Annotations = map[string]string{billingv1alpha1.BillingEntitlementContractStoppedAtAnnotation: "2026-12-03T00:00:00Z"}
-	if err := cl.Update(context.Background(), be); err != nil {
-		t.Fatal(err)
-	}
-	openMeterReports(t, cl, openMeterReasonSynced)
-	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:00Z")
-	openMeterReports(t, cl, openMeterReasonSynced)
-	reconcileRun(t, cl, &fakeUsage{}, "2027-01-10T00:00:01Z")
-	be = getEntitlement(t, cl)
-	if got := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunSwitchDateAnnotation]; be.Spec.InvoiceDay != 15 || got != "2027-01-15" {
-		t.Errorf("invoice day %d, switch date %q, want 15 and 2027-01-15", be.Spec.InvoiceDay, got)
-	}
-	if got := be.Annotations[billingv1alpha1.BillingEntitlementInvoiceRunPeriodAnchorAnnotation]; got != "2025-01-15" {
-		t.Errorf("period anchor = %q, want 2025-01-15", got)
 	}
 }
 

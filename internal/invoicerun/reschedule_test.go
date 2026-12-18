@@ -186,7 +186,7 @@ func monthsInvoiced(t *testing.T, history []OfferAt) int {
 }
 
 // A fee charged for three months that's run its course isn't charged again
-// when the contract changes around it.
+// when the Offer changes around it.
 func TestFinishedFeeCarriedOver(t *testing.T) {
 	setup, rack := forPeriods(fee("install", "install", "100", 1), 3), fee("rack-v1", "rack", "0", 1)
 	history := []OfferAt{

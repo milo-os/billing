@@ -16,7 +16,7 @@ import (
 // One price at two places is a line for each, saying where it is and
 // carrying its Location. Usage isn't at one.
 func TestInvoiceRunLinesSayWhere(t *testing.T) {
-	cl := newAccount(t, "2026-12-15", contractFrom("2026-12-15"))
+	cl := newAccount(t, "2026-12-15", true)
 	for name, city := range map[string]string{"us-central-1": "Dallas", "chi-1": ""} {
 		loc := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{}}}
 		loc.SetGroupVersionKind(schema.GroupVersionKind{Group: "locations.miloapis.com", Version: "v1alpha1", Kind: "Location"})

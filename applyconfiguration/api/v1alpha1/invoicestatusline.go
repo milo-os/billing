@@ -19,7 +19,7 @@ type InvoiceStatusLineApplyConfiguration struct {
 	// such as on an invoice it didn't write.
 	Source *InvoiceStatusLineSourceApplyConfiguration `json:"source,omitempty"`
 	// TaxCode is the tax engine's code the line was taxed under: its
-	// pricing's, the charge's own, or the billing profile's default.
+	// pricing's, the line's own, or the billing profile's default.
 	TaxCode *string `json:"taxCode,omitempty"`
 }
 

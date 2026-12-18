@@ -16,8 +16,7 @@ import (
 
 // Billing copies every pricing in the account's Offer onto
 // BillingAccount.status.prices, and what's known of each fee onto
-// status.services (status.contract, before it had that), because customers
-// can't read the Offer. The summaries
+// status.services, because customers can't read the Offer. The summaries
 // here write them the way the cloud portal's Billing page and the public
 // pricing page do. A pricing's SKU is internal and is never copied into a
 // summary.
@@ -104,9 +103,9 @@ const (
 )
 
 // SummarizePrices lists everything the account is charged for, in the
-// portal's order: the contract's fees, then other fees on the plan, then
-// usage rates by service and name. It is empty when billing publishes no
-// prices, which is the case until the account's plan is published.
+// portal's order: the fees on the plan, then usage rates by service and
+// name. It is empty when billing publishes no prices, which is the case
+// until the account's plan is published.
 func SummarizePrices(a *billingv1alpha1.BillingAccount, filter PriceFilter) []PriceSummary {
 	prices, _ := ComparePrices(a, filter, nil)
 	return prices
@@ -277,7 +276,7 @@ func tiers(bands []billingv1alpha1.PricingTierBand, unit rateUnit, currency stri
 	return out
 }
 
-// fee is what a contract fee and a fee on the plan have in common.
+// fee is what a service and a fee on the plan have in common.
 type fee struct {
 	name, displayName, serviceRef string
 	chargeType                    billingv1alpha1.ChargeType
