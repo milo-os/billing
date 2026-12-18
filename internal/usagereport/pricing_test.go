@@ -7,9 +7,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
-
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 )
@@ -136,7 +133,7 @@ func planFee(name, display string, chargeType billingv1alpha1.ChargeType, interv
 // contractAccount has a contract with a server fee, in arrears for eight
 // months and 10% off, and a setup fee; a support fee on the plan; and two
 // usage prices.
-func contractAccount() *billingv1alpha1.BillingAccount {
+func feeAccount() *billingv1alpha1.BillingAccount {
 	server := planFee("server-v1", "Dedicated server", billingv1alpha1.ChargeTypeRecurring, billingv1alpha1.ChargeIntervalMonthly, "1000", 0)
 	server.DiscountPercentage = 10
 	a := accountWithPrices(
@@ -145,52 +142,23 @@ func contractAccount() *billingv1alpha1.BillingAccount {
 		server,
 		usagePrice("cpu", "Compute vCPU", "compute.datumapis.com", "vcpu-second", flat("0.000014")),
 	)
-	endsAt := metav1.NewTime(time.Date(2027, time.July, 12, 0, 0, 0, 0, time.UTC))
-	a.Status.Contract = &billingv1alpha1.BillingAccountContract{
-		StartsAt:          metav1.NewTime(time.Date(2026, time.November, 12, 0, 0, 0, 0, time.UTC)),
-		BillingDayOfMonth: 12,
-		BillingDay:        billingv1alpha1.ContractBillingDayStartDate,
-		UsageBilled:       true,
-		Fees: []billingv1alpha1.BillingAccountContractFee{
-			{
-				Name: "server-v1", DisplayName: "Dedicated server", SKU: "SKU-SRV-1", ChargeType: billingv1alpha1.ChargeTypeRecurring,
-				Interval: billingv1alpha1.ChargeIntervalMonthly, Currency: "USD", Amount: "1000", Quantity: 4, PricingUnit: "server",
-				BillingTiming: billingv1alpha1.BillingTimingInArrears, Periods: 8, EndsAt: &endsAt,
-			},
-			{Name: "setup-v1", DisplayName: "Setup", SKU: "SKU-SETUP", ChargeType: billingv1alpha1.ChargeTypeOneTime, Currency: "USD", Amount: "2500"},
-		},
-	}
 	return a
 }
 
-func TestSummarizePricesListsContractFeesThenPlanFeesThenUsage(t *testing.T) {
-	a := contractAccount()
-	got := SummarizePrices(a, PriceFilter{})
+func TestSummarizePricesListsFeesThenUsage(t *testing.T) {
+	got := SummarizePrices(feeAccount(), PriceFilter{})
 
 	var labels []string
 	for _, p := range got {
 		labels = append(labels, p.Name)
 	}
-	if want := []string{"Dedicated server", "Setup", "Support", "Compute vCPU", "ALB Requests"}; !reflect.DeepEqual(labels, want) {
+	if want := []string{"Support", "Dedicated server", "Compute vCPU", "ALB Requests"}; !reflect.DeepEqual(labels, want) {
 		t.Fatalf("order = %v, want %v", labels, want)
 	}
-
-	server := got[0]
-	want := PriceSummary{
-		Name: "Dedicated server", Type: "Recurring", Price: "$4,000 / month", Quantity: "4 × $1,000 / server",
-		Billed: "In arrears", Duration: "For 8 months", EndsAt: "2027-07-12", InContract: true,
-		DiscountPercent: 10, PriceAfterDiscount: "$3,600 / month",
+	if server := got[1]; server.Price != "$1,000 / month" || server.DiscountPercent != 10 || server.PriceAfterDiscount != "$900 / month" {
+		t.Errorf("server fee = %+v", server)
 	}
-	if !reflect.DeepEqual(server, want) {
-		t.Errorf("server fee:\n got %+v\nwant %+v", server, want)
-	}
-	if setup := got[1]; setup.Price != "$2,500" || setup.Billed != "Once" || !setup.InContract {
-		t.Errorf("setup fee = %+v", setup)
-	}
-	if support := got[2]; support.Price != "$500 / month" || support.InContract || support.Billed != "" {
-		t.Errorf("support fee = %+v", support)
-	}
-	if cpu := got[3]; cpu.Service != "Compute" || cpu.Meter != "compute.datumapis.com/cpu" {
+	if cpu := got[2]; cpu.Service != "Compute" || cpu.Meter != "compute.datumapis.com/cpu" {
 		t.Errorf("cpu = %+v", cpu)
 	}
 
@@ -219,14 +187,14 @@ func TestPlanFeeFormats(t *testing.T) {
 }
 
 func TestPriceFilter(t *testing.T) {
-	a := contractAccount()
+	a := feeAccount()
 	count := func(f PriceFilter) int { return len(SummarizePrices(a, f)) }
 	for _, c := range []struct {
 		filter PriceFilter
 		want   int
 	}{
 		{PriceFilter{Type: PriceTypeUsage}, 2},
-		{PriceFilter{Type: PriceTypeFees}, 3},
+		{PriceFilter{Type: PriceTypeFees}, 2},
 		{PriceFilter{Search: "COMPUTE"}, 1},                      // by service
 		{PriceFilter{Search: "datumapis.com/requests"}, 1},       // by meter
 		{PriceFilter{Search: "server", Type: PriceTypeFees}, 1},  // by name
@@ -274,30 +242,19 @@ func TestFormatPricingUnit(t *testing.T) {
 
 // A fee at two places is listed for each, with that place's discount.
 func TestSummarizePricesByLocation(t *testing.T) {
-	a := contractAccount()
+	a := feeAccount()
 	a.Status.Prices = nil
-	fee := func(location string) billingv1alpha1.BillingAccountContractFee {
-		return billingv1alpha1.BillingAccountContractFee{
-			Name: "rack-v1", Key: "rack-v1-" + location, Location: location, DisplayName: "Rack", Currency: "USD", Amount: "1000", Quantity: 1,
-			ChargeType: billingv1alpha1.ChargeTypeRecurring, Interval: billingv1alpha1.ChargeIntervalMonthly,
-		}
-	}
-	a.Status.Contract.Fees = []billingv1alpha1.BillingAccountContractFee{fee("dal-1"), fee("chi-1")}
-	for _, f := range a.Status.Contract.Fees {
+	for _, location := range []string{"dal-1", "chi-1"} {
 		p := planFee("rack-v1", "Rack", billingv1alpha1.ChargeTypeRecurring, billingv1alpha1.ChargeIntervalMonthly, "1000", 1)
-		p.Key, p.Location = f.Key, f.Location
-		if f.Location == "dal-1" {
+		p.Key, p.Location = "rack-v1-"+location, location
+		if location == "dal-1" {
 			p.DiscountPercentage = 10
 		}
 		a.Status.Prices = append(a.Status.Prices, p)
 	}
-	for name, prices := range map[string][]PriceSummary{
-		"prices":   SummarizePrices(a, PriceFilter{}),
-		"contract": SummarizeContract(a, time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)).Fees,
-	} {
-		if len(prices) != 2 || prices[0].Location != "dal-1" || prices[0].DiscountPercent != 10 ||
-			prices[1].Location != "chi-1" || prices[1].DiscountPercent != 0 {
-			t.Errorf("%s = %+v, want one at dal-1 with 10%% off and one at chi-1", name, prices)
-		}
+	prices := SummarizePrices(a, PriceFilter{})
+	if len(prices) != 2 || prices[0].Location != "dal-1" || prices[0].DiscountPercent != 10 ||
+		prices[1].Location != "chi-1" || prices[1].DiscountPercent != 0 {
+		t.Errorf("prices = %+v, want one at dal-1 with 10%% off and one at chi-1", prices)
 	}
 }

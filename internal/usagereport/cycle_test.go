@@ -53,79 +53,23 @@ func TestBillingCyclesQuarterly(t *testing.T) {
 	}
 }
 
-func TestCycleTermsFollowAStartedContract(t *testing.T) {
+func TestAccountCyclesFollowPaymentTerms(t *testing.T) {
 	account := &billingv1alpha1.BillingAccount{
 		Spec: billingv1alpha1.BillingAccountSpec{
-			PaymentTerms: &billingv1alpha1.PaymentTerms{InvoiceFrequency: "Monthly", InvoiceDayOfMonth: 1, NetDays: 30},
-		},
-		Status: billingv1alpha1.BillingAccountStatus{
-			Contract: &billingv1alpha1.BillingAccountContract{
-				StartsAt:          metav1.NewTime(date(2026, time.March, 31)),
-				BillingDayOfMonth: 31,
-			},
+			PaymentTerms: &billingv1alpha1.PaymentTerms{InvoiceFrequency: "Monthly", InvoiceDayOfMonth: 15, NetDays: 30},
 		},
 	}
-
-	// Before the contract starts, the payment terms decide.
-	if got := CycleTerms(account, date(2026, time.March, 30)); got.InvoiceDayOfMonth != 1 {
-		t.Errorf("before the start, day = %d, want 1", got.InvoiceDayOfMonth)
+	current, previous := AccountCycles(account, date(2026, time.April, 10))
+	if !current.Start.Equal(date(2026, time.March, 15)) || !current.PeriodEnd.Equal(date(2026, time.April, 15)) {
+		t.Errorf("current = %v - %v, want 15 Mar - 15 Apr", current.Start, current.PeriodEnd)
+	}
+	if !previous.Start.Equal(date(2026, time.February, 15)) {
+		t.Errorf("previous starts %v, want 15 Feb", previous.Start)
 	}
 
-	// Once it has, the contract's day does, clamped in shorter months.
-	terms := CycleTerms(account, date(2026, time.April, 10))
-	if terms.InvoiceDayOfMonth != 31 || terms.NetDays != 30 {
-		t.Errorf("terms = %+v, want the contract's day and the account's net days", terms)
-	}
-	if account.Spec.PaymentTerms.InvoiceDayOfMonth != 1 {
-		t.Error("CycleTerms changed the account's own terms")
-	}
-	current, previous := BillingCycles(terms, date(2026, time.April, 10))
-	if !current.Start.Equal(date(2026, time.March, 31)) || !current.PeriodEnd.Equal(date(2026, time.April, 30)) {
-		t.Errorf("current = %v - %v, want 31 Mar - 30 Apr", current.Start, current.PeriodEnd)
-	}
-	if !previous.Start.Equal(date(2026, time.February, 28)) {
-		t.Errorf("previous starts %v, want 28 Feb", previous.Start)
-	}
-
-	// A contract account without payment terms still bills monthly on its day.
-	account.Spec.PaymentTerms = nil
-	if got := CycleTerms(account, date(2026, time.April, 10)); got.InvoiceFrequency != "Monthly" || got.InvoiceDayOfMonth != 31 {
-		t.Errorf("without payment terms = %+v", got)
-	}
-	if got := CycleTerms(nil, date(2026, time.April, 10)); got != nil {
-		t.Errorf("no account = %+v, want nil", got)
-	}
-}
-
-func TestCycleTermsAfterAContractStops(t *testing.T) {
-	stopsAt := metav1.NewTime(date(2029, time.April, 18))
-	account := &billingv1alpha1.BillingAccount{
-		Spec: billingv1alpha1.BillingAccountSpec{
-			PaymentTerms: &billingv1alpha1.PaymentTerms{InvoiceFrequency: "Monthly", InvoiceDayOfMonth: 1, NetDays: 30},
-		},
-		Status: billingv1alpha1.BillingAccountStatus{
-			Contract: &billingv1alpha1.BillingAccountContract{
-				StartsAt:          metav1.NewTime(date(2026, time.April, 18)),
-				BillingDayOfMonth: 18,
-				Term: &billingv1alpha1.BillingAccountContractTerm{
-					Months: 36, AtEnd: billingv1alpha1.ContractTermAtEndStop, Phase: billingv1alpha1.ContractTermPhaseInTerm,
-					EndsAt: stopsAt, StopsAt: &stopsAt,
-				},
-			},
-		},
-	}
-	if got := CycleTerms(account, date(2029, time.April, 17)); got.InvoiceDayOfMonth != 18 {
-		t.Errorf("before the stop, day = %d, want the contract's 18", got.InvoiceDayOfMonth)
-	}
-	// From the stop the invoice day decides again, even before status
-	// catches up with it.
-	if got := CycleTerms(account, date(2029, time.April, 18)); got.InvoiceDayOfMonth != 1 {
-		t.Errorf("at the stop, day = %d, want the invoice day", got.InvoiceDayOfMonth)
-	}
-	account.Status.Contract.Term.Phase = billingv1alpha1.ContractTermPhaseStopped
-	account.Status.Contract.Term.StopsAt = nil
-	if got := CycleTerms(account, date(2029, time.May, 2)); got.InvoiceDayOfMonth != 1 {
-		t.Errorf("stopped, day = %d, want the invoice day", got.InvoiceDayOfMonth)
+	// Without an account, cycles are calendar months.
+	if current, _ := AccountCycles(nil, date(2026, time.April, 10)); !current.Start.Equal(date(2026, time.April, 1)) {
+		t.Errorf("no account: current starts %v, want 1 Apr", current.Start)
 	}
 }
 

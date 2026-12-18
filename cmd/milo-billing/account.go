@@ -216,26 +216,7 @@ func renderAccount(out io.Writer, target billingAccount, s usagereport.AccountSu
 	if len(s.Services) > 0 {
 		return renderServices(out, s.Services)
 	}
-	c := s.Contract
-	if c == nil {
-		return nil
-	}
-	_, _ = fmt.Fprintf(out, "\nContract\n  %s\n", c.Summary)
-	if c.Billing != "" {
-		_, _ = fmt.Fprintf(out, "  %s\n", c.Billing)
-	}
-	if t := c.Term; t != nil && t.Notice != "" {
-		_, _ = fmt.Fprintf(out, "  %s\n", t.Notice)
-	}
-	if len(c.Fees) == 0 {
-		return nil
-	}
-	_, _ = fmt.Fprintln(out)
-	rows := make([][]string, 0, len(c.Fees))
-	for _, fee := range c.Fees {
-		rows = append(rows, []string{fee.Name, feePrice(fee), discountCell(fee), dash(fee.Billed), dash(fee.EndsAt)})
-	}
-	return printTable(out, []string{"FEE", "PRICE", "DISCOUNT", "BILLED", "ENDS"}, rows)
+	return nil
 }
 
 func renderServices(out io.Writer, services []usagereport.ServiceSummary) error {

@@ -6,7 +6,7 @@ description: Use when someone asks what they will pay on Datum Cloud, what a ser
 # What will I pay
 
 A bill is the account's usage at its own prices, less its discounts, plus
-any contract fees, less credits, plus tax. Read each part; don't assume the
+any fees for services, less credits, plus tax. Read each part; don't assume the
 public price list applies.
 
 ## Steps
@@ -46,7 +46,7 @@ public price list applies.
    ```
 
 4. **What this period costs so far.** `datumctl billing usage` gives spend
-   for the current billing cycle, already after discounts. A contract's fees
+   for the current billing cycle, already after discounts. Fees for services
    are on `datumctl billing account` (see `contract`).
 
 5. **An estimate for a month.** For "what would a month of this cost", a
@@ -103,7 +103,7 @@ public price list applies.
   give it after, labelled as the standard public price. It can be higher or
   lower than the account's (an older plan, or negotiated prices); say so
   neutrally, don't advise switching, and point to support for a plan change.
-  A contract's fees and a discount alone never have a standard price.
+  A discount alone never has a standard price.
 - Quote a public price only labelled as Datum's public price, never as the
   account's. When the account's prices aren't published, give the public
   price from `--public` and say it is the public price, not their account's.

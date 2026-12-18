@@ -47,7 +47,7 @@ Every Datum service reports what a project consumes on meters, and
 
 - **Spend is after the plan's discounts, and before taxes, credits and
   minimum commitments.** The invoice can differ for those reasons, and
-  because a contract's fixed fees are not usage. `-o json` gives each meter's
+  because fees for services, such as racks, are not usage. `-o json` gives each meter's
   `amount`, and `amountBeforeDiscounts` and `discountAmount` when a discount
   applies.
 - Spend is per meter for the whole period. `--by` and `--daily` show usage

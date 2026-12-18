@@ -48,7 +48,7 @@ These are your account's own prices, which can differ from the public price
 list. Where one of your rates or fees differs from the public price for the
 same item, higher or lower, the STANDARD column gives the public price beside
 it. Prices are before discounts and taxes; the DISCOUNT column says what comes
-off. Fees that are part of a contract are marked.
+off.
 
 With --public, list Datum's public price list instead: what a new customer
 pays, in the pricing page's sections and order, with every tier. It needs no
@@ -140,9 +140,6 @@ func runPrices(ctx context.Context, out io.Writer, client api, target billingAcc
 		var rows [][]string
 		for _, p := range list.Prices {
 			service := p.Service
-			if p.InContract {
-				service = "Contract"
-			}
 			name := p.Name
 			if p.Location != "" {
 				name += " · " + p.Location

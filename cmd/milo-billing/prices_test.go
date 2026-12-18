@@ -285,9 +285,9 @@ func TestPricesStandardColumn(t *testing.T) {
 			t.Errorf("egress line %q = %q", line, row)
 		}
 	}
-	// The contract's fee is never compared.
-	if row := rowOf(t, out, "Contract", "Dedicated server"); row[3] != "—" {
-		t.Errorf("contract row = %q", row)
+	// A fee without a public price of its own has no standard.
+	if row := rowOf(t, out, "—", "Dedicated server"); row[3] != "—" {
+		t.Errorf("fee row = %q", row)
 	}
 
 	out = mustBilling(t, client, "prices", "--org", "acme", "-o", "json")

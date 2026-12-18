@@ -152,3 +152,27 @@ func TestSummarizeInvoicesKeepsTheNumberAsAssigned(t *testing.T) {
 		}
 	}
 }
+
+func day(y int, m time.Month, d int) metav1.Time {
+	return metav1.NewTime(time.Date(y, m, d, 0, 0, 0, 0, time.UTC))
+}
+
+func TestSummarizeAccountRenewalDueIsNoIssue(t *testing.T) {
+	a := &billingv1alpha1.BillingAccount{}
+	a.Status.PaymentArrangement = &billingv1alpha1.BillingAccountPaymentArrangement{
+		Name: "terms", Type: billingv1alpha1.BillingArrangementTypeInvoice, EndsWithContract: true,
+	}
+	a.Status.Conditions = []metav1.Condition{
+		{Type: "Ready", Status: metav1.ConditionTrue, Message: "Billing account is active."},
+		// False here means nothing is due: not an issue.
+		{Type: billingv1alpha1.BillingAccountConditionContractRenewalDue, Status: metav1.ConditionFalse, Reason: "InTerm", Message: "The term ends on 2029-11-12."},
+	}
+
+	s := SummarizeAccount(a, nil, time.Date(2026, time.November, 20, 0, 0, 0, 0, time.UTC))
+	if !s.Arrangement.EndsWithContract {
+		t.Errorf("arrangement = %+v", s.Arrangement)
+	}
+	if len(s.Issues) != 0 {
+		t.Errorf("issues = %v, want none", s.Issues)
+	}
+}

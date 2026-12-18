@@ -8,10 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"golang.org/x/text/number"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 )
@@ -80,8 +78,6 @@ type PriceSummary struct {
 	// the day it's charged.
 	ServicePeriod string `json:"servicePeriod,omitempty"`
 	Description   string `json:"description,omitempty"`
-	// InContract marks a fee that is part of the account's contract.
-	InContract bool `json:"inContract,omitempty"`
 	// DiscountPercent is the whole-number discount off the price. The
 	// price itself is before it.
 	DiscountPercent int32 `json:"discountPercent,omitempty"`
@@ -134,29 +130,14 @@ func ComparePrices(a *billingv1alpha1.BillingAccount, filter PriceFilter, public
 		summary  PriceSummary
 		compared bool
 	}
-	discounts := discountsByPricing(a)
-	inContract := map[string]bool{}
 	var all []entry
 
 	services := map[string]billingv1alpha1.BillingAccountService{}
 	for _, svc := range a.Status.Services {
 		services[svc.Key] = svc
 	}
-	// Billing that lists the account's services says as much about each fee
-	// there as on the contract, and more.
-	if contract := a.Status.Contract; contract != nil && len(services) == 0 {
-		for _, fee := range contract.Fees {
-			key := lineKey(fee.Key, fee.Name)
-			inContract[key] = true
-			s := contractFeeSummary(fee, discounts[key])
-			s.InContract = true
-			// A contract's fees are negotiated, so they never have a
-			// standard price.
-			all = append(all, entry{summary: s})
-		}
-	}
 	for _, p := range a.Status.Prices {
-		if p.ChargeType != billingv1alpha1.ChargeTypeUsage && !inContract[lineKey(p.Key, p.Name)] {
+		if p.ChargeType != billingv1alpha1.ChargeTypeUsage {
 			e := entry{summary: planFeeSummary(p)}
 			if svc, ok := services[lineKey(p.Key, p.Name)]; ok {
 				e.summary = serviceSummary(svc).PriceSummary
@@ -232,19 +213,6 @@ func lineKey(key, name string) string {
 		return key
 	}
 	return name
-}
-
-// discountsByPricing is each line's discount by its lineKey, from the
-// prices and, for a line that isn't among them, from status.discounts.
-func discountsByPricing(a *billingv1alpha1.BillingAccount) map[string]int32 {
-	out := map[string]int32{}
-	for _, d := range a.Status.Discounts {
-		out[lineKey(d.Key, d.Name)] = d.Percentage
-	}
-	for _, p := range a.Status.Prices {
-		out[lineKey(p.Key, p.Name)] = p.DiscountPercentage
-	}
-	return out
 }
 
 func usagePriceSummary(p billingv1alpha1.BillingAccountPrice) PriceSummary {
@@ -325,12 +293,6 @@ var intervalSuffix = map[billingv1alpha1.ChargeInterval]string{
 	billingv1alpha1.ChargeIntervalAnnual:    " / year",
 }
 
-var intervalPeriods = map[billingv1alpha1.ChargeInterval][2]string{
-	billingv1alpha1.ChargeIntervalMonthly:   {"month", "months"},
-	billingv1alpha1.ChargeIntervalQuarterly: {"quarter", "quarters"},
-	billingv1alpha1.ChargeIntervalAnnual:    {"year", "years"},
-}
-
 // summary is the fee as the customer is charged it. Billing publishes the
 // unit amount and how many are charged (1 when unset), so the total is
 // worked out here, to the cent.
@@ -380,36 +342,6 @@ func planFeeSummary(p billingv1alpha1.BillingAccountPrice) PriceSummary {
 		interval: p.Interval, discount: p.DiscountPercentage,
 	}.summary()
 	s.Location = p.Location
-	return s
-}
-
-func contractFeeSummary(c billingv1alpha1.BillingAccountContractFee, discount int32) PriceSummary {
-	f := fee{
-		name: c.Name, displayName: c.DisplayName, serviceRef: c.ServiceRef, chargeType: c.ChargeType,
-		amount: c.Amount, currency: c.Currency, pricingUnit: c.PricingUnit, quantity: c.Quantity,
-		interval: c.Interval, discount: discount,
-	}
-	s := f.summary()
-	s.Description, s.Location = c.Description, c.Location
-	if c.ChargeType == billingv1alpha1.ChargeTypeRecurring {
-		// Billing reads a recurring fee as in advance unless it says otherwise.
-		s.Billed = "In advance"
-		if c.BillingTiming == billingv1alpha1.BillingTimingInArrears {
-			s.Billed = "In arrears"
-		}
-		if c.Periods > 0 {
-			names := intervalPeriods[f.intervalOrMonthly()]
-			name := names[1]
-			if c.Periods == 1 {
-				name = names[0]
-			}
-			s.Duration = fmt.Sprintf("For %d %s", c.Periods, name)
-		}
-		s.EndsAt = dateOf(c.EndsAt)
-	}
-	if p := c.ServicePeriod; p != nil && p.Start != "" {
-		s.ServicePeriod = p.Start + " to " + p.End
-	}
 	return s
 }
 
@@ -644,20 +576,4 @@ func tierRange(from, upTo string, first bool, unit rateUnit) string {
 		return startN + " – " + withUnit(endN, endUnit)
 	}
 	return withUnit(startN, startUnit) + " – " + withUnit(endN, endUnit)
-}
-
-// longDate writes a date for a sentence, e.g. "18 April 2029".
-func longDate(t metav1.Time) string {
-	return t.UTC().Format("2 January 2006")
-}
-
-func longDatePtr(t *metav1.Time) string {
-	if t == nil || t.IsZero() {
-		return ""
-	}
-	return longDate(*t)
-}
-
-func reached(t *metav1.Time, now time.Time) bool {
-	return t != nil && !t.IsZero() && !now.Before(t.Time)
 }

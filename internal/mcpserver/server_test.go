@@ -38,7 +38,7 @@ type fakeMilo struct {
 	// noBalance and noGrants fail the balance and credit grant reads.
 	noBalance, noGrants bool
 	entitlementReads    int
-	// unpublished serves the account with no prices and no contract.
+	// unpublished serves the account with no prices and no services.
 	unpublished bool
 	// priceList is the public PriceList's JSON; empty serves a 404.
 	// priceListStatus fails reading it with that status instead.
@@ -93,9 +93,8 @@ func (f *fakeMilo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			        "contactInfo":{"email":"billing@acme.example","address":{"line1":"1 Main St"}}},
 			"status":{"phase":"Ready","linkedProjectsCount":2,"conditions":[{"type":"Ready","status":"True","reason":"Ready","message":"Billing account is active."}],
 			  "discounts":[{"name":"egress-v1","displayName":"ALB Egress","percentage":20},{"name":"server-v1","displayName":"Dedicated server","percentage":0}],
-			  "contract":{"startsAt":"2026-04-18T00:00:00Z","billingDayOfMonth":18,"billingDay":"StartDate","usageBilled":true,
-			    "term":{"months":36,"atEnd":"Renew","renewMonths":12,"phase":"InTerm","currentTermStartsAt":"2026-04-18T00:00:00Z","endsAt":"2029-04-18T00:00:00Z","renewalDueAt":"2029-01-18T00:00:00Z"},
-			    "fees":[{"name":"server-v1","displayName":"Dedicated server","sku":"SKU-SRV-001","chargeType":"Recurring","interval":"monthly","billingTiming":"InAdvance","amount":"1200.00","quantity":2,"currency":"USD"}]},
+			  "invoiceSchedule":{"day":18,"periodStart":"2026-10-18T00:00:00Z","nextInvoiceDate":"2026-11-18T00:00:00Z"},
+			  "services":[{"key":"server-v1","displayName":"Dedicated server","chargeType":"Recurring","interval":"monthly","billingTiming":"InAdvance","amount":"1200.00","quantity":2,"currency":"USD","startsAt":"2026-04-18T00:00:00Z"}],
 			  "prices":[
 			    {"name":"server-v1","displayName":"Dedicated server","sku":"SKU-SRV-001","chargeType":"Recurring","interval":"monthly","amount":"1200.00","quantity":2,"currency":"USD"},
 			    {"name":"egress-v1","displayName":"ALB Egress","sku":"SKU-NET-002","serviceRef":"networking.datumapis.com","chargeType":"Usage","currency":"USD","metric":"networking.datumapis.com/gateway/egress-bytes","pricingUnit":"GB",
@@ -417,12 +416,11 @@ func TestBillingAccountTools(t *testing.T) {
 	}
 	for _, want := range []string{
 		`"displayName": "Acme"`, `"netDays": 30`, `"last4": "4242"`, `"default": true`,
-		// The contract, its term and its fees, and the account's discounts.
-		`"summary": "Contract since 18 April 2026, with 1 fixed fee, plus usage at the account's rates. 36-month term, until 18 April 2029. Then it renews for 12 months at a time, at the same prices."`,
-		`"endsAt": "2029-04-18"`, `"renewalDueAt": "2029-01-18"`, `"atEnd": "Renew"`,
+		// Its services, and the account's discounts.
+		`"name": "Dedicated server"`, `"startsAt": "2026-04-18"`,
 		`"price": "$2,400 / month"`, `"quantity": "2 × $1,200"`, `"billed": "In advance"`,
 		`"summary": "Discounts on 1 of the account's 2 prices"`,
-		// A contract that has started bills on its own day.
+		// Cycles run between the account's invoices.
 		`"label": "18 Oct - 18 Nov 2026"`,
 	} {
 		if !strings.Contains(text, want) {
@@ -473,9 +471,9 @@ func TestListPrices(t *testing.T) {
 	if list.BillingAccount != "acme-main" || list.Currency != "USD" || len(list.Prices) != 3 || list.Total != 0 {
 		t.Fatalf("list = %+v", list)
 	}
-	// The contract's fee, then usage by service and name.
+	// The fee, then usage by service and name.
 	fee, egress, requests := list.Prices[0], list.Prices[1], list.Prices[2]
-	if fee.Name != "Dedicated server" || !fee.InContract || fee.Price != "$2,400 / month" {
+	if fee.Name != "Dedicated server" || fee.Price != "$2,400 / month" {
 		t.Errorf("fee = %+v", fee)
 	}
 	if egress.Name != "ALB Egress" || egress.Service != "Networking" || egress.DiscountPercent != 20 || len(egress.Tiers) != 2 ||
