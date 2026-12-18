@@ -2,7 +2,7 @@
 
 // Package agentdocs embeds the documents the assistant reads before calling
 // billing's MCP tools: a knowledge document about usage, spend, prices,
-// contracts, credits and billing accounts, and skills (runbooks) with
+// services, credits and billing accounts, and skills (runbooks) with
 // step-by-step procedures. It lives under
 // internal/ so the container build, which copies internal/, includes it.
 package agentdocs

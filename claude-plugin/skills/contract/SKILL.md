@@ -3,7 +3,7 @@ name: contract
 description: Use when someone asks what services they have with Datum Cloud or about their contract, such as how many racks and where, what each costs, when it renews or ends, or what happens after a term. Reads the services on the billing account with datumctl billing account.
 ---
 
-# Services and contract
+# Services
 
 Besides usage, an account can have services it pays for each period or once,
 such as racks, power, cross connects or support. Each has its own dates. An
@@ -23,7 +23,7 @@ account without any pays only for usage at its plan's prices.
    `--org` or `--project` for another scope, and `--account` when the
    organization has several billing accounts.
 
-2. If it shows no services and no contract, say so: the account is billed for
+2. If it shows no services, say so: the account is billed for
    usage only. Use `prices-and-credits` for what that costs.
 
 3. Otherwise answer from what it shows, using the notes below. Give dates as
@@ -44,14 +44,6 @@ account without any pays only for usage at its plan's prices.
 Each service has its own dates, so don't give one renewal or end date for the
 whole account unless they're all the same. A change to how many or the price
 shows straight away, and is billed from the next renewal.
-
-## Reading a contract
-
-Some accounts show a contract instead. Its summary says when it started, how
-long the term is and what happens at the end: it renews for a set number of
-months, carries on month to month, or stops. Its fees are listed under it.
-Until it starts, the account is billed as before. Once it has stopped, the
-account pays its plan's prices.
 
 ## Rules
 

@@ -61,7 +61,7 @@ func registerAccountTools(server *mcp.Server, t *tools) {
 			"racks or support, with the city it's in, how many, the price, when it started, when it renews and when it " +
 			"ends if it has an end. Use it for \"what do I have\", \"where are my racks\" and \"when does this renew\" " +
 			"as well as discounts and the account's status. When services is missing, say it couldn't be read, not " +
-			"that the account has none; contract then has any negotiated fees.",
+			"that the account has none.",
 		Annotations: readOnly(),
 	}, t.getBillingAccount)
 

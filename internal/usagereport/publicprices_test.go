@@ -494,22 +494,6 @@ func TestStandardFee(t *testing.T) {
 	}
 }
 
-// A contract's fee never has a standard price, even when the plan's fee of
-// the same name does.
-func TestComparePricesSkipsContractFees(t *testing.T) {
-	public := NewPublicPrices(listWith(listFee("support-v1", "Business support", "500.00", 1, billingv1alpha1.ChargeIntervalMonthly)))
-	a := accountWithPrices(billingv1alpha1.BillingAccountPrice{
-		Name: "support-v1", ChargeType: billingv1alpha1.ChargeTypeRecurring, Currency: "USD", Amount: "400.00", Interval: billingv1alpha1.ChargeIntervalMonthly,
-	})
-	a.Status.Contract = &billingv1alpha1.BillingAccountContract{Fees: []billingv1alpha1.BillingAccountContractFee{{
-		Name: "support-v1", ChargeType: billingv1alpha1.ChargeTypeRecurring, Currency: "USD", Amount: "400.00", Interval: billingv1alpha1.ChargeIntervalMonthly,
-	}}}
-	prices, compared := ComparePrices(a, PriceFilter{}, public)
-	if len(prices) != 1 || !prices[0].InContract || prices[0].Standard != nil || compared != 0 {
-		t.Errorf("prices = %+v, compared %d", prices, compared)
-	}
-}
-
 func TestComparePricesCountsTheListedPrices(t *testing.T) {
 	public := NewPublicPrices(publicList())
 	a := accountWithPrices(
@@ -554,7 +538,7 @@ func TestComparePricesWithoutAPublicList(t *testing.T) {
 	}
 }
 
-// pricedAccount has a contract fee, a plan fee, tiered, per-second and
+// pricedAccount has two fees, tiered, per-second and
 // per-dimension usage, and discounts.
 func pricedAccount() *billingv1alpha1.BillingAccount {
 	a := accountWithPrices(
@@ -566,16 +550,13 @@ func pricedAccount() *billingv1alpha1.BillingAccount {
 		usagePrice("tokens", "Model tokens", "ai.datumapis.com", "token", matchRate("model", "large", "0.000015"), flat("0.000003")),
 	)
 	a.Status.Prices[2].DiscountPercentage = 20
-	a.Status.Contract = &billingv1alpha1.BillingAccountContract{Fees: []billingv1alpha1.BillingAccountContractFee{{
-		Name: "server-v1", DisplayName: "Dedicated server", ChargeType: billingv1alpha1.ChargeTypeRecurring,
-		Interval: billingv1alpha1.ChargeIntervalMonthly, Amount: "1200.00", Quantity: 2, Currency: "USD",
-	}}}
 	return a
 }
 
 // pricesGolden is SummarizePrices' JSON for pricedAccount before the
-// standard price was added. It must not change (NFR-3).
-const pricesGolden = `[{"name":"Dedicated server","type":"Recurring","price":"$2,400 / month","quantity":"2 × $1,200","billed":"In advance","inContract":true,"discountPercent":10,"priceAfterDiscount":"$2,160 / month"},{"name":"Setup","type":"OneTime","price":"$250","billed":"Once"},{"name":"Model tokens","service":"AI","type":"Usage","meter":"ai.datumapis.com/tokens","rates":[{"for":"model: large","price":"$15.00 per million tokens"},{"for":"Everything else","price":"$3.00 per million tokens"}]},{"name":"Compute vCPU","service":"Compute","type":"Usage","meter":"compute.datumapis.com/cpu","price":"$0.00001400 per vCPU per second","perHour":"$0.0504 per vCPU per hour"},{"name":"ALB Egress","service":"Networking","type":"Usage","meter":"networking.datumapis.com/egress","tiers":[{"range":"0 – 200 GB","price":"Free"},{"range":"200 GB+","price":"$0.05 per GB"}],"discountPercent":20}]`
+// standard price was added. It must not change (NFR-3), except that a fee
+// is no longer marked as a contract's.
+const pricesGolden = `[{"name":"Dedicated server","type":"Recurring","price":"$2,400 / month","quantity":"2 × $1,200","discountPercent":10,"priceAfterDiscount":"$2,160 / month"},{"name":"Setup","type":"OneTime","price":"$250","billed":"Once"},{"name":"Model tokens","service":"AI","type":"Usage","meter":"ai.datumapis.com/tokens","rates":[{"for":"model: large","price":"$15.00 per million tokens"},{"for":"Everything else","price":"$3.00 per million tokens"}]},{"name":"Compute vCPU","service":"Compute","type":"Usage","meter":"compute.datumapis.com/cpu","price":"$0.00001400 per vCPU per second","perHour":"$0.0504 per vCPU per hour"},{"name":"ALB Egress","service":"Networking","type":"Usage","meter":"networking.datumapis.com/egress","tiers":[{"range":"0 – 200 GB","price":"Free"},{"range":"200 GB+","price":"$0.05 per GB"}],"discountPercent":20}]`
 
 func TestSummarizePricesJSONIsUnchanged(t *testing.T) {
 	data, err := json.Marshal(SummarizePrices(pricedAccount(), PriceFilter{}))

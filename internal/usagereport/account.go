@@ -115,9 +115,6 @@ type AccountSummary struct {
 	Arrangement  *ArrangementTerms `json:"invoiceArrangement,omitempty"`
 	// Services is what the account has, other than its usage.
 	Services []ServiceSummary `json:"services,omitempty"`
-	// Contract is the contract the account is billed under, when it has one
-	// and billing doesn't list its services, which say the same and more.
-	Contract *ContractSummary `json:"contract,omitempty"`
 	// Discounts is set when any of the account's prices is discounted.
 	Discounts *DiscountsSummary `json:"discounts,omitempty"`
 	// DefaultPaymentMethod is what invoices are charged to.
@@ -213,9 +210,6 @@ func SummarizeAccount(a *billingv1alpha1.BillingAccount, defaultPM *billingv1alp
 		LinkedProjects: a.Status.LinkedProjectsCount,
 		Services:       SummarizeServices(a),
 		Discounts:      SummarizeDiscounts(a),
-	}
-	if len(s.Services) == 0 {
-		s.Contract = SummarizeContract(a, now)
 	}
 	for _, c := range a.Status.Conditions {
 		if c.Type == "Ready" {

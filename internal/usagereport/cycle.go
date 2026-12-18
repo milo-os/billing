@@ -55,11 +55,14 @@ func BillingCycles(terms *billingv1alpha1.PaymentTerms, now time.Time) (current,
 
 // AccountCycles returns an account's current and previous billing cycles.
 // Once billing builds its invoices, the current one runs from its last
-// invoice to its next; until then they follow its terms (see CycleTerms),
-// and calendar months without an account.
+// invoice to its next; until then they follow its payment terms, and
+// calendar months without an account.
 func AccountCycles(account *billingv1alpha1.BillingAccount, now time.Time) (current, previous Window) {
-	if account == nil || account.Status.InvoiceSchedule == nil {
-		return BillingCycles(CycleTerms(account, now), now)
+	if account == nil {
+		return BillingCycles(nil, now)
+	}
+	if account.Status.InvoiceSchedule == nil {
+		return BillingCycles(account.Spec.PaymentTerms, now)
 	}
 	now = now.UTC()
 	schedule := account.Status.InvoiceSchedule
@@ -85,29 +88,7 @@ func invoiceDateAfter(t time.Time, day int) time.Time {
 	return next
 }
 
-// CycleTerms returns the terms an account's billing cycles follow: its
-// payment terms, except that a contract that has started bills monthly on
-// its own day until it stops. Nil when the account has neither.
-func CycleTerms(account *billingv1alpha1.BillingAccount, now time.Time) *billingv1alpha1.PaymentTerms {
-	if account == nil {
-		return nil
-	}
-	contract := account.Status.Contract
-	if contract == nil || now.Before(contract.StartsAt.Time) || contract.StoppedBy(now) {
-		return account.Spec.PaymentTerms
-	}
-	terms := &billingv1alpha1.PaymentTerms{}
-	if account.Spec.PaymentTerms != nil {
-		terms = account.Spec.PaymentTerms.DeepCopy()
-	}
-	terms.InvoiceFrequency = "Monthly"
-	terms.InvoiceDayOfMonth = contract.BillingDayOfMonth
-	return terms
-}
-
-// anchorDate is the invoice day in a month, clamped to the month's length:
-// payment terms allow days 1-28, but a contract can bill on the 29th to
-// 31st.
+// anchorDate is the invoice day in a month, clamped to the month's length.
 func anchorDate(year int, month time.Month, day int) time.Time {
 	lastDay := time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
 	if day > lastDay {

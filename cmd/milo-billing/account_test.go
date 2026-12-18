@@ -66,7 +66,7 @@ func (f *fakeAPI) balance(_ context.Context, org, account string) (*usagev1alpha
 
 func at(y int, m time.Month, d int) metav1.Time { return metav1.NewTime(date(y, m, d)) }
 
-// billingAPI has organization acme with one billing account on a contract,
+// billingAPI has organization acme with one billing account with a service,
 // billed to project web, and organization globex with two accounts.
 func billingAPI() *fakeAPI {
 	main := billingv1alpha1.BillingAccount{}
@@ -84,19 +84,13 @@ func billingAPI() *fakeAPI {
 		{Name: "server-v1", DisplayName: "Dedicated server", Percentage: 10},
 		{Name: "requests-v1", DisplayName: "ALB Requests", Percentage: 0},
 	}
-	due := at(2029, time.January, 18)
-	main.Status.Contract = &billingv1alpha1.BillingAccountContract{
-		StartsAt: at(2026, time.April, 18), BillingDayOfMonth: 18, BillingDay: billingv1alpha1.ContractBillingDayStartDate, UsageBilled: true,
-		Term: &billingv1alpha1.BillingAccountContractTerm{
-			Months: 36, AtEnd: billingv1alpha1.ContractTermAtEndRenew, RenewMonths: 12, Phase: billingv1alpha1.ContractTermPhaseInTerm,
-			CurrentTermStartsAt: at(2026, time.April, 18), EndsAt: at(2029, time.April, 18), RenewalDueAt: &due,
-		},
-		Fees: []billingv1alpha1.BillingAccountContractFee{{
-			Name: "server-v1", DisplayName: "Dedicated server", SKU: "SKU-SRV-001", ChargeType: billingv1alpha1.ChargeTypeRecurring,
-			Interval: billingv1alpha1.ChargeIntervalMonthly, BillingTiming: billingv1alpha1.BillingTimingInAdvance,
-			Amount: "1200.00", Quantity: 2, Currency: "USD",
-		}},
-	}
+	main.Status.InvoiceSchedule = &billingv1alpha1.InvoiceSchedule{Day: 18, PeriodStart: at(2026, time.October, 18), NextInvoiceDate: at(2026, time.November, 18)}
+	started := at(2026, time.April, 18)
+	main.Status.Services = []billingv1alpha1.BillingAccountService{{
+		Key: "server-v1", DisplayName: "Dedicated server", ChargeType: billingv1alpha1.ChargeTypeRecurring,
+		Interval: billingv1alpha1.ChargeIntervalMonthly, BillingTiming: billingv1alpha1.BillingTimingInAdvance,
+		Amount: "1200.00", Quantity: 2, Currency: "USD", StartsAt: &started, DiscountPercentage: 10,
+	}}
 	main.Status.Prices = []billingv1alpha1.BillingAccountPrice{
 		{Name: "server-v1", DisplayName: "Dedicated server", SKU: "SKU-SRV-001", ChargeType: billingv1alpha1.ChargeTypeRecurring,
 			Interval: billingv1alpha1.ChargeIntervalMonthly, Amount: "1200.00", Quantity: 2, Currency: "USD", DiscountPercentage: 10},
@@ -273,26 +267,13 @@ func TestAccountCommand(t *testing.T) {
 	wantAll(t, got,
 		"Billing account acme-main (Acme), organization acme",
 		"Status:", "Ready: Billing account is active.",
-		"Billing cycle:", "18 Oct - 18 Nov 2026", // the contract's day, not the invoice day
-		"Invoiced monthly on the 1st, due in 30 days",
+		"Billing cycle:", "18 Oct - 18 Nov 2026", // between the account's invoices
+		"Invoiced monthly on the 18th, due in 30 days, next invoice 2026-11-18",
 		"Visa ending 4242, expires 10/2030 (Active)",
 		"Discounts on 2 of the account's 3 prices", "20% off ALB Egress",
-		"Contract since 18 April 2026, with 1 fixed fee, plus usage at the account's rates. 36-month term, until 18 April 2029. "+
-			"Then it renews for 12 months at a time, at the same prices.",
-		"Bills on the 18th of each month, the day it starts.",
-		"FEE", "Dedicated server", "$2,400 / month (2 × $1,200)", "10% off: $2,160 / month", "In advance",
+		"SERVICE", "Dedicated server", "$2,400 / month (2 × $1,200)", "10% off: $2,160 / month",
 	)
 	wantNoLeaks(t, got)
-	if strings.Contains(got, "account manager") {
-		t.Errorf("the renewal notice is for the last 90 days of the term:\n%s", got)
-	}
-
-	// From 90 days before the term ends, the notice shows.
-	out.Reset()
-	if err := runAccount(context.Background(), &out, client, target, "table", date(2029, time.February, 1)); err != nil {
-		t.Fatal(err)
-	}
-	wantAll(t, out.String(), "contact your account manager")
 }
 
 func TestAccountCommandShowsServices(t *testing.T) {
@@ -330,10 +311,6 @@ Rack Setup        —          $500                                 —         
 	if services != want {
 		t.Errorf("services:\n%s\nwant:\n%s", services, want)
 	}
-	// They say what the contract did.
-	if strings.Contains(out.String(), "Contract") {
-		t.Errorf("shows a contract as well:\n%s", out.String())
-	}
 }
 
 func TestAccountCommandAsJSONAndYAML(t *testing.T) {
@@ -342,14 +319,14 @@ func TestAccountCommandAsJSONAndYAML(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &summary); err != nil {
 		t.Fatalf("not an account summary: %v\n%s", err, out)
 	}
-	if summary.Name != "acme-main" || summary.Contract == nil || summary.Contract.Term.EndsAt != "2029-04-18" || summary.DefaultPaymentMethod.Card.Last4 != "4242" {
+	if summary.Name != "acme-main" || len(summary.Services) != 1 || summary.Services[0].StartsAt != "2026-04-18" || summary.DefaultPaymentMethod.Card.Last4 != "4242" {
 		t.Errorf("summary = %+v", summary)
 	}
 	wantNoLeaks(t, out)
 
 	out = mustBilling(t, billingAPI(), "account", "--org", "acme", "-o", "yaml")
 	summary = usagereport.AccountSummary{}
-	if err := yaml.Unmarshal([]byte(out), &summary); err != nil || summary.Name != "acme-main" || len(summary.Contract.Fees) != 1 {
+	if err := yaml.Unmarshal([]byte(out), &summary); err != nil || summary.Name != "acme-main" || len(summary.Services) != 1 {
 		t.Errorf("yaml: %v\n%s", err, out)
 	}
 	wantNoLeaks(t, out)
@@ -445,7 +422,7 @@ func TestPricesCommand(t *testing.T) {
 	wantAll(t, out,
 		"Prices for billing account acme-main (Acme), before discounts and taxes",
 		"SERVICE", "PRICE", "DISCOUNT",
-		"Contract", "Dedicated server", "$2,400 / month (2 × $1,200), billed in advance", "10% off: $2,160 / month",
+		"Dedicated server", "$2,400 / month (2 × $1,200), billed in advance", "10% off: $2,160 / month",
 		"Compute", "Compute vCPU", "$0.0504 per vCPU per hour",
 		"Networking", "ALB Egress", "0 – 200 GB: Free", "200 GB+: $0.05 per GB", "20% off",
 		"Discounts on 2 of the account's 3 prices.",

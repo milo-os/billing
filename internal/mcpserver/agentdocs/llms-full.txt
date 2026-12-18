@@ -1,7 +1,7 @@
 # Billing: usage, spend, prices and billing accounts on Datum Cloud
 
 This describes how Datum Cloud meters usage and prices it, what a billing
-account's prices, discounts, contract and credits are, and how to read the
+account's prices, discounts, services and credits are, and how to read the
 billing tools' results. The tools read one project's usage and the billing
 account it is billed to, as the person asking, in the project the
 conversation is about, and Datum's public price list.
@@ -131,7 +131,7 @@ Labelling:
   don't advise switching, and point to support for a plan change.
 - When list_prices says every compared price matches, the account's prices
   are the standard prices; say so if asked how they compare. standard is
-  never given for a contract's fees or for a discount alone.
+  never given for a discount alone.
 - Quote a public price only labelled as Datum's public price, never as the
   account's. When the account's prices aren't published, or the person can't
   read its billing account, call list_public_prices, give the public price
@@ -150,8 +150,7 @@ Reading a price:
   figure to quote.
 - A fee is OneTime (charged once) or Recurring (its price says how often:
   "/ month", "/ quarter", "/ year"). quantity shows how the amount is made
-  up, e.g. "4 × $300 / port". Fees marked inContract belong to the account's
-  contract.
+  up, e.g. "4 × $300 / port".
 - Prices are before discounts and before taxes. discountPercent is what
   comes off that price; a fee also gives priceAfterDiscount. For a usage
   price, apply the percentage yourself only to explain it, and say so. A
@@ -198,36 +197,6 @@ support and so on. get_billing_account lists each under services:
 Services are agreed with Datum through the customer's account manager. They
 can't be added, changed or cancelled in the portal or by the assistant. Most
 accounts have none, and pay for usage at their plan's prices.
-
-## Contracts
-
-Some accounts have get_billing_account's contract instead of services, with
-what was agreed with Datum:
-
-- fees: the contract's fixed fees, before discounts. A recurring fee is
-  billed "In advance" (at the start of each period) or "In arrears" (at its
-  end, with that period's usage); duration and endsAt say when a fee with an
-  end stops. A one-time fee is charged once, when the contract starts.
-- usageBilled: whether usage is billed on top of the fees, at the account's
-  rates.
-- billing: the day of the month the contract bills on. A started contract
-  sets the account's billing cycle, so cycles in usage_summary follow it.
-- started is false for a contract agreed but not yet in effect: until
-  startsAt the account is billed as before.
-- term: how long it runs. Its summary reads it out, e.g. "36-month term,
-  until 18 April 2029. Then it renews for 12 months at a time, at the same
-  prices." phase is InTerm, MonthToMonth (the term ended and the contract
-  carries on a month at a time at the same prices) or Stopped. atEnd is what
-  happens when the term ends: Renew (another term of renewMonths),
-  MonthToMonth, or Stop (the contract's charges end and the account goes
-  back to plan prices). endsAt is the current term's end; stopsAt is set
-  when the contract is set to stop.
-- renewalDue turns on 90 days before the term ends (renewalDueAt). Then
-  give the term's notice: what happens next is agreed with Datum through the
-  customer's account manager. Contracts can't be renewed, changed or
-  cancelled in the portal or by the assistant.
-- A contract without a term runs until it is changed. A stopped contract
-  lists no fees; the account is billed at its plan's prices since.
 
 ## Credits and balance
 

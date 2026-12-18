@@ -53,7 +53,7 @@ description: Use when someone asks about their Datum Cloud invoices, such as lis
   cycle closes. The current cycle's charges show as spend in
   `datumctl billing usage`, not as an invoice.
 - **The invoice differs from the spend.** Spend is usage after the plan's
-  discounts. The invoice adds taxes and any contract fees, takes off
+  discounts. The invoice adds taxes and any fees for services, takes off
   credits, and applies any minimum commitment.
 - **When is it due.** The due date comes from the account's payment terms:
   `datumctl billing account` shows the invoice day, frequency and the days

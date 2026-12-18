@@ -15,7 +15,7 @@ func TestSummarizeServices(t *testing.T) {
 	at := func(m time.Month, d int) *metav1.Time {
 		return &metav1.Time{Time: time.Date(2026, m, d, 0, 0, 0, 0, time.UTC)}
 	}
-	a := contractAccount()
+	a := feeAccount()
 	a.Status.Prices = []billingv1alpha1.BillingAccountPrice{
 		{Name: "rack-v2", Key: "rack-v2-dfw", Location: "us-central-1", DisplayName: "Colocation Rack", ChargeType: billingv1alpha1.ChargeTypeRecurring, Currency: "USD", Amount: "1000.00", Quantity: 2, Interval: billingv1alpha1.ChargeIntervalMonthly},
 	}
@@ -42,16 +42,16 @@ func TestSummarizeServices(t *testing.T) {
 		t.Errorf("setup = %+v", setup)
 	}
 
-	// They take the contract's place, in the account and its prices, where
-	// two of something at the public price isn't a different price.
-	if s := SummarizeAccount(a, nil, accountNow); len(s.Services) != 2 || s.Contract != nil {
-		t.Errorf("services %+v, contract %+v", s.Services, s.Contract)
+	// They're on the account and in its prices, where two of something at
+	// the public price isn't a different price.
+	if s := SummarizeAccount(a, nil, accountNow); len(s.Services) != 2 {
+		t.Errorf("services %+v", s.Services)
 	}
 	public := &PublicPrices{byServicePricing: map[string]billingv1alpha1.PriceListPrice{"rack-v2": {
 		ChargeType: billingv1alpha1.ChargeTypeRecurring, Currency: "USD", Amount: "1000.00", Interval: billingv1alpha1.ChargeIntervalMonthly,
 	}}}
 	prices, compared := ComparePrices(a, PriceFilter{}, public)
-	if len(prices) != 1 || prices[0].Location != "Dallas" || prices[0].InContract || prices[0].Description == "" || prices[0].Standard != nil || compared != 1 {
+	if len(prices) != 1 || prices[0].Location != "Dallas" || prices[0].Description == "" || prices[0].Standard != nil || compared != 1 {
 		t.Errorf("prices = %+v, compared %d", prices, compared)
 	}
 }
