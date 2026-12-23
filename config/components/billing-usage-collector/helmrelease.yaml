@@ -79,13 +79,15 @@ spec:
             type: disk
             max_size: 1073741824
             when_full: block
+          retry_strategy:
+            type: custom
+            status_codes: [
+              401, 403, 404, 408, 429,
+              500, 502, 503, 504, 505, 506, 507, 508, 510, 511
+            ]
           request:
-            retry_policy:
-              max_retries: 30
-              initial_backoff_secs: 1
-              max_backoff_secs: 60
-              jitter_mode: full
-              
+            retry_max_duration_secs: 30
+
     initContainers:
       - name: init-data
         image: busybox:1.36
