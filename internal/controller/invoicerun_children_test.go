@@ -371,6 +371,77 @@ func TestChildLineFollowsAProposedOffer(t *testing.T) {
 	}
 }
 
+// A child published before billing checked its rate, with tiers, bills as
+// plain usage, as it did before, and never holds the invoice.
+func TestInvoiceRunBillsAnUnmeasurableChildAsUsage(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, true)
+	var offer billingv1alpha1.Offer
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: "acme-v1"}, &offer); err != nil {
+		t.Fatal(err)
+	}
+	offer.Spec.ServicePricings[2].Spec.Rates = []billingv1alpha1.PricingRate{{Tiered: []billingv1alpha1.PricingTierBand{{Rate: "150"}}}}
+	if err := cl.Update(context.Background(), &offer); err != nil {
+		t.Fatal(err)
+	}
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}}
+	toFebruary(t, cl, usage)
+	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); !strings.Contains(got, "Usage Power Overage 999.00 2027-01-15/2027-02-15") || strings.Contains(got, "committed") {
+		t.Fatalf("15 February:\n%s", got)
+	}
+}
+
+// A master period whose child's usage was billed as plain usage, before
+// billing measured children, stays billed that way: overage starts with
+// the first period nothing was billed for.
+func TestInvoiceRunLeavesAPeriodBilledAsUsage(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, true)
+	freeze(t, cl, "acme-2027-02-15", "2027-02-15", false)
+	draft := getDraft(t, cl, "acme-2027-02-15")
+	draft.Spec.Lines = []billingv1alpha1.InvoiceLine{{
+		Source: billingv1alpha1.InvoiceLineSourceUsage, Description: "Power Overage", ServiceKey: "power-overage", Amount: "999.00",
+		Period: &billingv1alpha1.BilledPeriod{Start: metav1.NewTime(runDay("2027-01-15")), End: metav1.NewTime(runDay("2027-02-15"))},
+	}}
+	if err := cl.Update(context.Background(), draft); err != nil {
+		t.Fatal(err)
+	}
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5", "2027-02-15": "3.5"}, complete: runDay("2028-01-01")}
+	reconcileRun(t, cl, usage, "2027-02-16T09:00:00Z")
+	upcoming := onlyUpcoming(t, cl, "2027-03-15")
+	got := showDraft(upcoming)
+	for _, l := range upcoming.Spec.Lines {
+		if l.ParentKey != "" && l.Period.Start.UTC().Equal(runDay("2027-01-15")) {
+			t.Errorf("January was billed again as overage:\n%s", got)
+		}
+	}
+	if !strings.Contains(got, "Power Overage, above 2 kW committed 225.00 2027-02-15/2027-03-15") {
+		t.Errorf("February has no overage:\n%s", got)
+	}
+}
+
+// A child's meter billed as plain usage by another line on an Offer during
+// the period isn't measured as overage over it, so it's billed once.
+func TestInvoiceRunDoesNotMeasureAMeterBilledAsUsage(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, true)
+	moveTo(t, cl, "acme-v2", "2027-02-01", func(o *billingv1alpha1.Offer) {
+		plain := powerOverage()
+		plain.Name, plain.Key, plain.ParentKey = "power-v1", "power", ""
+		o.Spec.ServicePricings = append(o.Spec.ServicePricings, plain)
+		for i := range o.Spec.ServicePricings {
+			if o.Spec.ServicePricings[i].ParentKey != "" {
+				o.Spec.ServicePricings[i].Spec.Metric = "power-kw-v2"
+			}
+		}
+	})
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}, powerOn: map[string]bool{"acme-v1": true}}
+	toFebruary(t, cl, usage)
+	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); strings.Contains(got, "committed") {
+		t.Errorf("measured overage over a period its meter changed in:\n%s", got)
+	}
+}
+
 // A key that's a child on one Offer and plain usage on a later one bills
 // its usage as usage there.
 func TestInvoiceRunBillsAReusedKeyAsUsage(t *testing.T) {

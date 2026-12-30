@@ -113,8 +113,9 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 		Services:     run.services,
 		BilledBefore: run.billedBefore,
 	}
+	in.Billed = run.billed(drafts, date)
 	overage, measured, through, err := r.priceOverage(ctx, account,
-		in.ChildPeriods(run.usageStart, run.children, invoiced, run.reopened(drafts, date), run.reopenedOverage(drafts, date)), run, rates)
+		in.ChildPeriods(run.usageStart, run.children, invoiced, run.reopened(drafts, date), run.reopenedOverage(drafts, date)), run, in.Billed, rates)
 	inv.childPeriods = measured
 	if err != nil && inv.usageErr == nil {
 		inv.usageErr = err
@@ -124,7 +125,6 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 	}
 
 	in.Usage = usageToBill(append(slices.Clone(inv.usage), overage...), drafts, date)
-	in.Billed = run.billed(drafts, date)
 	inv.lines, err = invoicerun.Lines(in)
 	if err != nil {
 		return nil, fmt.Errorf("working out the invoice for %s: %w", date.Format(time.DateOnly), err)

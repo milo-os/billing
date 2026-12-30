@@ -536,7 +536,12 @@ How it's measured:
   Offers that have it as a child, so its usage is never billed both ways.
   An Offer that has the same key as a plain usage line bills it as usage.
 - An Offer whose child has more than one rate, a tiered or matched rate,
-  or a unit that isn't its master's isn't published.
+  or a unit that isn't its master's isn't published. A child published
+  before that check bills as plain usage, as it did before.
+- A master period isn't measured when the child's usage over any of it was
+  already billed as plain usage, when the child's meter changes during it,
+  or when another line bills that meter as plain usage during it. Its usage
+  is billed once, the way it already was.
 
 ### One-Time Fees and Staff Lines
 

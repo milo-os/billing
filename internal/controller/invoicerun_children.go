@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"slices"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -28,7 +30,7 @@ func offersAndChildren(offers []invoicerun.OfferAt) (map[string]*billingv1alpha1
 	for _, at := range offers {
 		byName[at.Offer.Name] = at.Offer
 		for _, sp := range at.Offer.Spec.ServicePricings {
-			if sp.ParentKey == "" || sp.Spec.ChargeType != billingv1alpha1.ChargeTypeUsage {
+			if !isChild(sp) {
 				continue
 			}
 			c := invoicerun.Child{Key: validation.SnapshotServiceKey(sp), ParentKey: sp.ParentKey}
@@ -41,6 +43,18 @@ func offersAndChildren(offers []invoicerun.OfferAt) (map[string]*billingv1alpha1
 	return byName, children
 }
 
+// isChild reports whether an Offer line is a child service billing
+// measures: a Usage line with a parent and one flat rate. One published
+// before billing checked the rate bills as plain usage, so it never holds
+// an invoice.
+func isChild(sp billingv1alpha1.ServicePricingSnapshot) bool {
+	if sp.ParentKey == "" || sp.Spec.ChargeType != billingv1alpha1.ChargeTypeUsage {
+		return false
+	}
+	_, err := childRate(sp)
+	return err == nil
+}
+
 // childKeysByOffer is the keys of the child services on each Offer, by
 // its name. A key is only a child's on the Offers that have it as one: an
 // Offer that has the same key as a plain usage line bills its usage.
@@ -48,7 +62,7 @@ func childKeysByOffer(offers map[string]*billingv1alpha1.Offer) map[string]map[s
 	out := map[string]map[string]bool{}
 	for name, o := range offers {
 		for _, sp := range o.Spec.ServicePricings {
-			if sp.ParentKey == "" || sp.Spec.ChargeType != billingv1alpha1.ChargeTypeUsage {
+			if !isChild(sp) {
 				continue
 			}
 			if out[name] == nil {
@@ -62,7 +76,8 @@ func childKeysByOffer(offers map[string]*billingv1alpha1.Offer) map[string]map[s
 
 // childLine is the child's line on the Offer in effect when the master
 // period starts, and that Offer's name. ok is false unless every Offer in
-// effect during the period has the child, so a period is only measured
+// effect during the period has the child, with the same meter and no other
+// line billing that meter as plain usage, so a period is only measured
 // when the child was on the account for all of it: a period it was added
 // or dropped part way through isn't, and its usage is never measured
 // against usage billed as plain usage. An Offer is in effect from the day
@@ -81,7 +96,9 @@ func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp bil
 			continue
 		}
 		line, found := run.childOn(history[i].Offer.Name, c)
-		if !found {
+		if !found || ok && line.Spec.Metric != sp.Spec.Metric || run.meterBilledElsewhere(history[i].Offer.Name, line) {
+			// Not on for all of it, measured with another meter part of
+			// it, or its meter billed as plain usage too.
 			return "", billingv1alpha1.ServicePricingSnapshot{}, time.Time{}, false
 		}
 		if !ok {
@@ -120,11 +137,38 @@ func (run *accountRun) childOn(name string, c invoicerun.ChildPeriod) (billingv1
 		return billingv1alpha1.ServicePricingSnapshot{}, false
 	}
 	for _, line := range o.Spec.ServicePricings {
-		if line.ParentKey == c.Parent && validation.SnapshotServiceKey(line) == c.Child {
+		if line.ParentKey == c.Parent && validation.SnapshotServiceKey(line) == c.Child && isChild(line) {
 			return line, true
 		}
 	}
 	return billingv1alpha1.ServicePricingSnapshot{}, false
+}
+
+// meterBilledElsewhere reports whether another Usage line on the named
+// Offer bills the child's meter as plain usage.
+func (run *accountRun) meterBilledElsewhere(name string, child billingv1alpha1.ServicePricingSnapshot) bool {
+	o, found := run.offers[name]
+	if !found {
+		return false
+	}
+	key := validation.SnapshotServiceKey(child)
+	for _, line := range o.Spec.ServicePricings {
+		if line.Spec.ChargeType == billingv1alpha1.ChargeTypeUsage && line.Spec.Metric == child.Spec.Metric &&
+			validation.SnapshotServiceKey(line) != key && !isChild(line) {
+			return true
+		}
+	}
+	return false
+}
+
+// billedAsUsage reports whether an invoice that isn't voided billed the
+// child's key as plain usage over any of the period, as it was before
+// billing measured children: that period stays billed that way.
+func billedAsUsage(billed []invoicerun.BilledLine, cp invoicerun.ChildPeriod) bool {
+	return slices.ContainsFunc(billed, func(b invoicerun.BilledLine) bool {
+		return b.Usage && (b.Key == cp.Child || strings.HasPrefix(b.Key, cp.Child+"/")) &&
+			b.Period.Start.Before(cp.Period.End) && b.Period.End.After(cp.Period.Start)
+	})
 }
 
 // priceOverage measures each child service over its master's periods and
@@ -137,7 +181,7 @@ func (run *accountRun) childOn(name string, c invoicerun.ChildPeriod) (billingv1
 // The whole period is one query on that Offer, so the meter's aggregation,
 // such as the peak, covers the whole period.
 func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.NamespacedName, periods []invoicerun.ChildPeriod,
-	run *accountRun, rates map[string]usageRate) ([]invoicerun.PricedUsage, []invoicerun.ChildPeriod, time.Time, error) {
+	run *accountRun, billed []invoicerun.BilledLine, rates map[string]usageRate) ([]invoicerun.PricedUsage, []invoicerun.ChildPeriod, time.Time, error) {
 	var (
 		out      []invoicerun.PricedUsage
 		measured []invoicerun.ChildPeriod
@@ -155,7 +199,7 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 	}
 	for _, cp := range periods {
 		offer, sp, from, ok := run.childLine(cp)
-		if !ok {
+		if !ok || billedAsUsage(billed, cp) {
 			continue
 		}
 		rate, err := childRate(sp)
