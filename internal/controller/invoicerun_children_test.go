@@ -409,6 +409,15 @@ func TestInvoiceRunDoesNotWaitForAChildNotYetOn(t *testing.T) {
 	}
 }
 
+// An overage line's description fits a line however long its pricing's.
+func TestDescribeOverageFits(t *testing.T) {
+	l := invoicerun.Line{Kind: invoicerun.KindLateOverage, Commitment: 10}
+	got := describeOverage(strings.Repeat("x", 500), l, "kW")
+	if n := len([]rune(got)); n != maxLineDescription || !strings.HasSuffix(got, "…, above 10 kW committed, usage that arrived after its invoice") {
+		t.Errorf("%d characters: %q", n, got)
+	}
+}
+
 // A child service's lines follow its master's, after any already there.
 func TestUnderParents(t *testing.T) {
 	line := func(source billingv1alpha1.InvoiceLineSource, key, parent string) billingv1alpha1.InvoiceLine {

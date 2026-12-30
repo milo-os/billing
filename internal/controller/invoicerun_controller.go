@@ -1015,11 +1015,19 @@ func describeOverage(name string, l invoicerun.Line, unit string) string {
 	if unit != "" {
 		committed += " " + unit
 	}
+	suffix := ", above " + committed + " committed"
 	if l.Kind == invoicerun.KindLateOverage {
-		return name + ", above " + committed + " committed, usage that arrived after its invoice"
+		suffix += ", usage that arrived after its invoice"
 	}
-	return name + ", above " + committed + " committed"
+	// The pricing's own words can take up a line's whole description.
+	if room := maxLineDescription - len([]rune(suffix)); len([]rune(name)) > room {
+		name = string([]rune(name)[:room-1]) + "…"
+	}
+	return name + suffix
 }
+
+// maxLineDescription is the most an invoice line's description can be.
+const maxLineDescription = 500
 
 // underParents moves each child service's lines to just after its
 // master's, so they sit under it on the invoice. A child whose master has

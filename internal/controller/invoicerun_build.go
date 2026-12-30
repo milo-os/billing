@@ -114,7 +114,7 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 		BilledBefore: run.billedBefore,
 	}
 	overage, measured, through, err := r.priceOverage(ctx, account,
-		in.ChildPeriods(run.usageStart, run.children, invoiced, run.reopened(drafts, date)), run, rates)
+		in.ChildPeriods(run.usageStart, run.children, invoiced, run.reopened(drafts, date), run.reopenedOverage(drafts, date)), run, rates)
 	inv.childPeriods = measured
 	if err != nil && inv.usageErr == nil {
 		inv.usageErr = err

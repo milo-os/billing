@@ -60,36 +60,64 @@ func (run *accountRun) billed(drafts []billingv1alpha1.InvoiceDraft, date time.T
 // has billed. It's priced again however long ago it was: by then its period
 // is usually closed to late usage.
 func (run *accountRun) reopened(drafts []billingv1alpha1.InvoiceDraft, date time.Time) []invoicerun.Period {
-	usageOf := func(d *billingv1alpha1.InvoiceDraft) map[string]invoicerun.Period {
-		out := map[string]invoicerun.Period{}
+	open := run.reopenedLines(drafts, date)
+	out := make([]invoicerun.Period, 0, len(open))
+	for _, l := range open {
+		out = append(out, l.period)
+	}
+	return out
+}
+
+// reopenedOverage is the overage on voided invoices before date that no
+// invoice since has billed, by child: billed again, it isn't late.
+func (run *accountRun) reopenedOverage(drafts []billingv1alpha1.InvoiceDraft, date time.Time) map[string][]invoicerun.Period {
+	out := map[string][]invoicerun.Period{}
+	for _, l := range run.reopenedLines(drafts, date) {
+		if l.overage {
+			out[l.key] = append(out[l.key], l.period)
+		}
+	}
+	return out
+}
+
+type reopenedLine struct {
+	key     string
+	period  invoicerun.Period
+	overage bool
+}
+
+func (run *accountRun) reopenedLines(drafts []billingv1alpha1.InvoiceDraft, date time.Time) map[string]reopenedLine {
+	usageOf := func(d *billingv1alpha1.InvoiceDraft) map[string]reopenedLine {
+		out := map[string]reopenedLine{}
 		for _, l := range d.Spec.Lines {
 			if l.Source == billingv1alpha1.InvoiceLineSourceUsage && l.Period != nil {
 				p := invoicerun.Period{Start: l.Period.Start.UTC(), End: l.Period.End.UTC()}
-				out[l.ServiceKey+"/"+l.Rate+"@"+p.String()] = p
+				overage := l.ParentKey != ""
+				id := l.ServiceKey + "/" + l.Rate + "@" + p.String()
+				if overage {
+					id = overageKey(l.ServiceKey) + "@" + p.String()
+				}
+				out[id] = reopenedLine{key: l.ServiceKey, period: p, overage: overage}
 			}
 		}
 		return out
 	}
 	// By date, so an invoice only settles what earlier ones reopened.
-	open := map[string]invoicerun.Period{}
+	open := map[string]reopenedLine{}
 	for i := range drafts {
 		d := &drafts[i]
 		if building(d) || !d.Spec.Date.Time.Before(date) {
 			continue
 		}
-		for k, p := range usageOf(d) {
+		for k, l := range usageOf(d) {
 			if run.voided[d.Name] {
-				open[k] = p
+				open[k] = l
 			} else {
 				delete(open, k)
 			}
 		}
 	}
-	out := make([]invoicerun.Period, 0, len(open))
-	for _, p := range open {
-		out = append(out, p)
-	}
-	return out
+	return open
 }
 
 // voidedNow passes an invoice on when it's voided, and nothing else about it.

@@ -83,7 +83,7 @@ func TestChildPeriods(t *testing.T) {
 			if tt.services != nil {
 				in.Services = tt.services
 			}
-			got := showChildPeriods(in.ChildPeriods(tt.usageStart, power, tt.invoiced, tt.reopened))
+			got := showChildPeriods(in.ChildPeriods(tt.usageStart, power, tt.invoiced, tt.reopened, nil))
 			if got != tt.want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
 			}
@@ -110,26 +110,40 @@ func TestOverage(t *testing.T) {
 }
 
 // Overage for a master period an invoice has gone out since is late, even
-// when that invoice had no overage for it; billed again from a voided
-// invoice, it isn't.
+// when that invoice had no overage for it. Billed again from a voided
+// invoice's overage for that child and period, it isn't; voided plain usage
+// over the same days doesn't change that.
 func TestChildPeriodsLate(t *testing.T) {
 	rack := monthly("rack", "2027-01-01", 10, "100")
 	in := Input{Date: d("2027-03-01"), InvoiceDay: 1, Services: []Service{rack}}
 	power := []Child{{Key: "power", ParentKey: "rack"}}
-	late := func(reopened []Period) string {
+	january := Period{d("2027-01-01"), d("2027-02-01")}
+	late := func(reopened []Period, voided map[string][]Period) string {
 		var out []string
-		for _, cp := range in.ChildPeriods(d("2027-01-01"), power, []time.Time{d("2027-02-01")}, reopened) {
+		for _, cp := range in.ChildPeriods(d("2027-01-01"), power, []time.Time{d("2027-02-01")}, reopened, voided) {
 			out = append(out, cp.Period.String()+" "+strconv.FormatBool(cp.Late))
 		}
 		return strings.Join(out, ", ")
 	}
-	if got, want := late(nil), "2027-01-01/2027-02-01 true, 2027-02-01/2027-03-01 false"; got != want {
-		t.Errorf("got %s, want %s", got, want)
+	tests := []struct {
+		name     string
+		reopened []Period
+		voided   map[string][]Period
+		want     string
+	}{
+		{name: "nothing voided", want: "2027-01-01/2027-02-01 true, 2027-02-01/2027-03-01 false"},
+		{name: "plain usage voided", reopened: []Period{january}, want: "2027-01-01/2027-02-01 true, 2027-02-01/2027-03-01 false"},
+		{name: "another child's overage voided", reopened: []Period{january}, voided: map[string][]Period{"bandwidth": {january}},
+			want: "2027-01-01/2027-02-01 true, 2027-02-01/2027-03-01 false"},
+		{name: "its overage voided", reopened: []Period{january}, voided: map[string][]Period{"power": {january}},
+			want: "2027-01-01/2027-02-01 false, 2027-02-01/2027-03-01 false"},
 	}
-	if got, want := late([]Period{{d("2027-01-01"), d("2027-02-01")}}), "2027-01-01/2027-02-01 false, 2027-02-01/2027-03-01 false"; got != want {
-		t.Errorf("reopened: got %s, want %s", got, want)
+	for _, tt := range tests {
+		if got := late(tt.reopened, tt.voided); got != tt.want {
+			t.Errorf("%s: got %s, want %s", tt.name, got, tt.want)
+		}
 	}
-	cp := ChildPeriod{Child: "power", Period: Period{d("2027-01-01"), d("2027-02-01")}, Commitment: 10, Late: true}
+	cp := ChildPeriod{Child: "power", Period: january, Commitment: 10, Late: true}
 	a := &account{t: t, invoiceDay: 1}
 	a.expectWithUsage("2027-03-01", []PricedUsage{Overage(cp, rat("12"), rat("150"), 0)},
 		"Usage LateOverage power 1 Jan 2027..31 Jan 2027 300.00")

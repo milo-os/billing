@@ -29,15 +29,17 @@ type ChildPeriod struct {
 	Commitment int64
 	// Late is set when an invoice has gone out since the period ended:
 	// anything billed for it now arrived late, whether or not that
-	// invoice had an overage line for it. A period a voided invoice
-	// reopened isn't late: it's billed again.
+	// invoice had an overage line for it. Overage a voided invoice billed
+	// for the period isn't late: it's billed again.
 	Late bool
 }
 
 // ChildPeriods returns the periods of their masters each child is measured
 // over on the invoice for in.Date, oldest first: every master period that
 // has ended by then and is still open to usage arriving late, or falls in
-// reopened, usage to bill again from voided invoices. A period is open
+// reopened, usage to bill again from voided invoices. voided is the master
+// periods of each child's overage on voided invoices, billed again: those
+// aren't late. A period is open
 // until LateUsageWindow after it ends, counted to the account's last
 // invoice before in.Date, as usage periods are. On an account never
 // invoiced, every period is open.
@@ -48,7 +50,7 @@ type ChildPeriod struct {
 // midnight on the day the account moved onto its Offer. A child whose
 // master has no periods, because it hasn't started or it has ended, has
 // none either.
-func (in Input) ChildPeriods(usageStartsAt time.Time, children []Child, invoiced []time.Time, reopened []Period) []ChildPeriod {
+func (in Input) ChildPeriods(usageStartsAt time.Time, children []Child, invoiced []time.Time, reopened []Period, voided map[string][]Period) []ChildPeriod {
 	date := in.Date.UTC()
 	previous := PreviousInvoiceDate(date, invoiced)
 	// Services start at midnight on the day the account's usage starts, so
@@ -70,8 +72,9 @@ func (in Input) ChildPeriods(usageStartsAt time.Time, children []Child, invoiced
 				}
 				out = append(out, ChildPeriod{
 					Child: c.Key, Parent: c.ParentKey, Period: p.Period, Commitment: p.terms.Quantity,
-					// Billed again from a voided invoice, it isn't late.
-					Late: len(invoiced) > 0 && !p.End.After(previous) && !again,
+					// Billed again from a voided invoice's overage line for
+					// it, it isn't late.
+					Late: len(invoiced) > 0 && !p.End.After(previous) && !slices.Contains(voided[c.Key], p.Period),
 				})
 			}
 		}
