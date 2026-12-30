@@ -4,12 +4,14 @@ package controller
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	usagev1alpha1 "go.miloapis.com/billing/api/usage/v1alpha1"
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
@@ -17,10 +19,13 @@ import (
 )
 
 // powerUsage reports CPU usage of 20.00 for any period, and the account's
-// peak power in kW for a period starting on each date in peak. The provider
-// prices the power at its own rate, which billing must not bill.
+// peak power in kW for a period starting on each date in peak, on each
+// Offer over the period that meters it: every Offer, unless powerOn says
+// which. The provider prices the power at its own rate, which billing must
+// not bill as overage.
 type powerUsage struct {
 	peak     map[string]string
+	powerOn  map[string]bool
 	complete time.Time
 	queries  []string
 }
@@ -33,14 +38,75 @@ func (u *powerUsage) PriceUsage(_ context.Context, _ types.NamespacedName, p inv
 		StartTime: metav1.NewTime(p.Start), EndTime: metav1.NewTime(p.End),
 		Quantity: "20", Unit: "vcpu-hour", AmountBeforeDiscounts: "20", DiscountAmount: "0", Amount: "20", Currency: "USD",
 	}}
-	if peak, ok := u.peak[p.Start.Format(time.DateOnly)]; ok {
+	peak, ok := u.peak[p.Start.Format(time.DateOnly)]
+	for _, o := range offers {
+		if !ok || u.powerOn != nil && !u.powerOn[o.Name] {
+			continue
+		}
 		lines = append(lines, usagev1alpha1.PricedUsageLine{
-			Offer: offers[0].Name, ServiceKey: "power-overage", ServicePricing: "power-overage-v1", MeterDefinition: "power-kw",
-			StartTime: metav1.NewTime(p.Start), EndTime: metav1.NewTime(p.End),
+			Offer: o.Name, ServiceKey: "power-overage", ServicePricing: "power-overage-v1", MeterDefinition: "power-kw",
+			StartTime: o.StartTime, EndTime: o.EndTime,
 			Quantity: peak, Unit: "kW", AmountBeforeDiscounts: "999", DiscountAmount: "0", Amount: "999", Currency: "USD",
 		})
 	}
 	return lines, u.complete, nil
+}
+
+// powerOverage is the account's power overage line: a child of its racks,
+// at 150.00 a kW with 10% off.
+func powerOverage() billingv1alpha1.ServicePricingSnapshot {
+	return billingv1alpha1.ServicePricingSnapshot{
+		Name: "power-overage-v1", Key: "power-overage", ParentKey: "rack",
+		Discount: &billingv1alpha1.Discount{Percentage: 10},
+		Spec: billingv1alpha1.ServicePricingSpec{
+			ChargeType: billingv1alpha1.ChargeTypeUsage, DisplayName: "Power Overage", SKU: "PWR-OVERAGE",
+			Metric: "power-kw", PricingUnit: "kW", Rates: []billingv1alpha1.PricingRate{{Flat: "150"}},
+		},
+	}
+}
+
+// committedPower makes the account's racks 2 kW of committed power, with
+// power overage as their child when child is set.
+func committedPower(t *testing.T, cl client.Client, child bool) {
+	t.Helper()
+	var offer billingv1alpha1.Offer
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: "acme-v1"}, &offer); err != nil {
+		t.Fatal(err)
+	}
+	offer.Spec.ServicePricings[0].Spec.PricingUnit = "kW"
+	if child {
+		offer.Spec.ServicePricings = append(offer.Spec.ServicePricings, powerOverage())
+	}
+	if err := cl.Update(context.Background(), &offer); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// moveTo moves the account onto a copy of acme-v1, changed by change, from.
+func moveTo(t *testing.T, cl client.Client, name, from string, change func(*billingv1alpha1.Offer)) {
+	t.Helper()
+	var offer billingv1alpha1.Offer
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: "acme-v1"}, &offer); err != nil {
+		t.Fatal(err)
+	}
+	next := offer.DeepCopy()
+	next.ObjectMeta = metav1.ObjectMeta{Name: name}
+	change(next)
+	if err := cl.Create(context.Background(), next); err != nil {
+		t.Fatal(err)
+	}
+	be := getEntitlement(t, cl)
+	be.Status.Offers = append(be.Status.Offers, billingv1alpha1.OfferPeriod{Name: name, From: metav1.NewTime(runDay(from))})
+	if err := cl.Status().Update(context.Background(), be); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// withoutChild drops the power overage line from an Offer.
+func withoutChild(o *billingv1alpha1.Offer) {
+	o.Spec.ServicePricings = slices.DeleteFunc(o.Spec.ServicePricings, func(sp billingv1alpha1.ServicePricingSnapshot) bool {
+		return sp.ParentKey != ""
+	})
 }
 
 // A child service bills what's above its master's commitment over the
@@ -48,22 +114,7 @@ func (u *powerUsage) PriceUsage(_ context.Context, _ types.NamespacedName, p inv
 // the account's usage; and usage that arrives late tops it up.
 func TestInvoiceRunBillsChildOverage(t *testing.T) {
 	cl := switched(t)
-	var offer billingv1alpha1.Offer
-	if err := cl.Get(context.Background(), types.NamespacedName{Name: "acme-v1"}, &offer); err != nil {
-		t.Fatal(err)
-	}
-	offer.Spec.ServicePricings[0].Spec.PricingUnit = "kW"
-	offer.Spec.ServicePricings = append(offer.Spec.ServicePricings, billingv1alpha1.ServicePricingSnapshot{
-		Name: "power-overage-v1", Key: "power-overage", ParentKey: "rack",
-		Discount: &billingv1alpha1.Discount{Percentage: 10},
-		Spec: billingv1alpha1.ServicePricingSpec{
-			ChargeType: billingv1alpha1.ChargeTypeUsage, DisplayName: "Power Overage", SKU: "PWR-OVERAGE",
-			Metric: "power-kw", PricingUnit: "kW", Rates: []billingv1alpha1.PricingRate{{Flat: "150"}},
-		},
-	})
-	if err := cl.Update(context.Background(), &offer); err != nil {
-		t.Fatal(err)
-	}
+	committedPower(t, cl, true)
 	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}, complete: runDay("2027-01-10")}
 
 	// The first invoice bills the rack in advance, and no overage: the
@@ -109,6 +160,105 @@ func TestInvoiceRunBillsChildOverage(t *testing.T) {
 	}, "\n")
 	if got := showDraft(getDraft(t, cl, "acme-2027-03-15")); got != want {
 		t.Fatalf("March draft:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// toFebruary runs the account to its 15 February invoice and sends it.
+func toFebruary(t *testing.T, cl client.Client, usage *powerUsage) {
+	t.Helper()
+	usage.complete = runDay("2027-01-10")
+	reconcileRun(t, cl, usage, "2027-01-10T09:00:00Z")
+	reconcileRun(t, cl, usage, "2027-01-15T01:00:00Z")
+	reconcileRun(t, cl, usage, "2027-01-15T01:00:01Z")
+	usage.complete = runDay("2027-02-15T02:00:00Z")
+	reconcileRun(t, cl, usage, "2027-02-15T04:00:00Z")
+	if got := getDraft(t, cl, "acme-2027-02-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseFrozen {
+		t.Fatalf("15 February: phase = %s, want Frozen\n%s", got.Status.Phase, showDraft(got))
+	}
+}
+
+// A child is measured over a master period only when it was on the
+// account for all of it. Dropped part way through a period, while its
+// master carries on, it bills nothing for that period or after.
+func TestInvoiceRunStopsOverageWhenTheChildIsDropped(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, true)
+	moveTo(t, cl, "acme-v2", "2027-02-01", withoutChild)
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5", "2027-02-15": "3.5"}, powerOn: map[string]bool{"acme-v1": true}}
+	toFebruary(t, cl, usage)
+	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); strings.Contains(got, "Power") {
+		t.Fatalf("15 February bills power for a period the child was dropped in:\n%s", got)
+	}
+	reconcileRun(t, cl, usage, "2027-02-15T04:00:01Z")
+	want := strings.Join([]string{
+		"Service Colocation Rack 2000.00 2027-03-15/2027-04-15",
+		"Usage Compute 20.00 2027-02-15/2027-03-15",
+	}, "\n")
+	if got := showDraft(getDraft(t, cl, "acme-2027-03-15")); got != want {
+		t.Fatalf("March draft:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// Added part way through a master period, a child is measured from the
+// next one, so usage billed as plain usage before it's never measured
+// again as overage.
+func TestInvoiceRunStartsOverageFromTheNextMasterPeriod(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, false)
+	moveTo(t, cl, "acme-v2", "2027-02-01", func(o *billingv1alpha1.Offer) {
+		o.Spec.ServicePricings = append(o.Spec.ServicePricings, powerOverage())
+	})
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5", "2027-02-15": "4"}, powerOn: map[string]bool{"acme-v2": true}}
+	toFebruary(t, cl, usage)
+	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); strings.Contains(got, "Power") {
+		t.Fatalf("15 February measures power from before the child was on:\n%s", got)
+	}
+	reconcileRun(t, cl, usage, "2027-02-15T04:00:01Z")
+	want := strings.Join([]string{
+		"Service Colocation Rack 2000.00 2027-03-15/2027-04-15",
+		"Usage Power Overage, above 2 kW committed 300.00 2027-02-15/2027-03-15",
+		"Usage Compute 20.00 2027-02-15/2027-03-15",
+	}, "\n")
+	if got := showDraft(getDraft(t, cl, "acme-2027-03-15")); got != want {
+		t.Fatalf("March draft:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A key that's a child on one Offer and plain usage on a later one bills
+// its usage as usage there.
+func TestInvoiceRunBillsAReusedKeyAsUsage(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, true)
+	moveTo(t, cl, "acme-v2", "2027-02-15", func(o *billingv1alpha1.Offer) {
+		for i := range o.Spec.ServicePricings {
+			o.Spec.ServicePricings[i].ParentKey = ""
+		}
+	})
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5", "2027-02-15": "3.5"}}
+	toFebruary(t, cl, usage)
+	reconcileRun(t, cl, usage, "2027-02-15T04:00:01Z")
+	want := strings.Join([]string{
+		"Service Colocation Rack 2000.00 2027-03-15/2027-04-15",
+		"Usage Compute 20.00 2027-02-15/2027-03-15",
+		"Usage Power Overage 999.00 2027-02-15/2027-03-15",
+	}, "\n")
+	if got := showDraft(getDraft(t, cl, "acme-2027-03-15")); got != want {
+		t.Fatalf("March draft:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A child added after its master's last period ended has nothing to
+// measure, and the invoice goes out without waiting for it.
+func TestInvoiceRunDoesNotWaitForAChildNotYetOn(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, false)
+	moveTo(t, cl, "acme-v2", "2027-02-15T03:00:00Z", func(o *billingv1alpha1.Offer) {
+		o.Spec.ServicePricings = append(o.Spec.ServicePricings, powerOverage())
+	})
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}, powerOn: map[string]bool{"acme-v2": true}}
+	toFebruary(t, cl, usage)
+	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); strings.Contains(got, "Power") {
+		t.Errorf("15 February bills power from before the child was on:\n%s", got)
 	}
 }
 

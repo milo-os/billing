@@ -45,56 +45,87 @@ func offersAndChildren(be *billingv1alpha1.BillingEntitlement, offers []invoicer
 	return byName, children
 }
 
-// childKeys is the keys of the child services.
-func childKeys(children []invoicerun.Child) map[string]bool {
-	out := make(map[string]bool, len(children))
-	for _, c := range children {
-		out[c.Key] = true
+// childKeysByOffer is the keys of the child services on each Offer, by
+// its name. A key is only a child's on the Offers that have it as one: an
+// Offer that has the same key as a plain usage line bills its usage.
+func childKeysByOffer(offers map[string]*billingv1alpha1.Offer) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for name, o := range offers {
+		for _, sp := range o.Spec.ServicePricings {
+			if sp.ParentKey == "" || sp.Spec.ChargeType != billingv1alpha1.ChargeTypeUsage {
+				continue
+			}
+			if out[name] == nil {
+				out[name] = map[string]bool{}
+			}
+			out[name][validation.SnapshotServiceKey(sp)] = true
+		}
 	}
 	return out
 }
 
-// childLine is the child's line on the last Offer that applied during p
-// and has it, and that Offer's name. ok is false when none has it: the
-// child wasn't on the account then.
+// childLine is the child's line on the Offer in effect when the master
+// period starts, and that Offer's name. ok is false unless every Offer in
+// effect during the period has the child, so a period is only measured
+// when the child was on the account for all of it: a period it was added
+// or dropped part way through isn't, and its usage is never measured
+// against usage billed as plain usage. An Offer is in effect from its from
+// until the next one's.
 func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp billingv1alpha1.ServicePricingSnapshot, ok bool) {
 	history := run.be.Status.Offers
-	for i := len(history) - 1; i >= 0; i-- {
-		if !history[i].From.Before(&metav1.Time{Time: c.Period.End}) {
+	for i := range history {
+		if !history[i].From.UTC().Before(c.Period.End) {
+			break
+		}
+		if i+1 < len(history) && !history[i+1].From.UTC().After(c.Period.Start) {
 			continue
 		}
-		o, found := run.offers[history[i].Name]
+		line, found := run.childOn(history[i].Name, c)
 		if !found {
-			continue
+			return "", billingv1alpha1.ServicePricingSnapshot{}, false
 		}
-		for _, line := range o.Spec.ServicePricings {
-			if line.ParentKey == c.Parent && validation.SnapshotServiceKey(line) == c.Child {
-				return o.Name, line, true
-			}
+		if !ok {
+			offer, sp, ok = history[i].Name, line, true
 		}
 	}
-	return "", billingv1alpha1.ServicePricingSnapshot{}, false
+	return offer, sp, ok
+}
+
+// childOn is the child's line on the named Offer, when it has it.
+func (run *accountRun) childOn(name string, c invoicerun.ChildPeriod) (billingv1alpha1.ServicePricingSnapshot, bool) {
+	o, found := run.offers[name]
+	if !found {
+		return billingv1alpha1.ServicePricingSnapshot{}, false
+	}
+	for _, line := range o.Spec.ServicePricings {
+		if line.ParentKey == c.Parent && validation.SnapshotServiceKey(line) == c.Child {
+			return line, true
+		}
+	}
+	return billingv1alpha1.ServicePricingSnapshot{}, false
 }
 
 // priceOverage measures each child service over its master's periods and
 // prices what's above the master's commitment, at the child's rate on the
-// last Offer over the period that has it. It adds each child's line
-// metadata to rates, and returns how far usage is complete: the earliest
-// any query reported.
+// Offer in effect when the period starts (see childLine). It adds each child's
+// line metadata to rates, and returns the periods it measured, and how far
+// usage is complete: the earliest any query reported, or zero when it made
+// none.
 //
 // The whole period is one query on that Offer, so the meter's aggregation,
 // such as the peak, covers the whole period.
 func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.NamespacedName, periods []invoicerun.ChildPeriod,
-	run *accountRun, rates map[string]usageRate) ([]invoicerun.PricedUsage, time.Time, error) {
+	run *accountRun, rates map[string]usageRate) ([]invoicerun.PricedUsage, []invoicerun.ChildPeriod, time.Time, error) {
 	var (
 		out      []invoicerun.PricedUsage
+		measured []invoicerun.ChildPeriod
 		complete time.Time
 	)
 	if len(periods) == 0 {
-		return nil, complete, nil
+		return nil, nil, complete, nil
 	}
 	if r.Usage == nil {
-		return nil, complete, fmt.Errorf("no usage provider")
+		return nil, nil, complete, fmt.Errorf("no usage provider")
 	}
 	locations := map[string]string{}
 	for _, s := range run.services {
@@ -107,13 +138,13 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 		}
 		rate, err := childRate(sp)
 		if err != nil {
-			return nil, complete, fmt.Errorf("child service %s: %w", cp.Child, err)
+			return nil, nil, complete, fmt.Errorf("child service %s: %w", cp.Child, err)
 		}
 		lines, through, err := r.Usage.PriceUsage(ctx, account, cp.Period, []usagev1alpha1.UsagePricingOffer{{
 			Name: offer, StartTime: metav1.NewTime(cp.Period.Start), EndTime: metav1.NewTime(cp.Period.End),
 		}})
 		if err != nil {
-			return nil, complete, fmt.Errorf("child service %s: %w", cp.Child, err)
+			return nil, nil, complete, fmt.Errorf("child service %s: %w", cp.Child, err)
 		}
 		if complete.IsZero() || through.Before(complete) {
 			complete = through
@@ -125,7 +156,7 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 			}
 			q, ok := new(big.Rat).SetString(l.Quantity)
 			if !ok {
-				return nil, complete, fmt.Errorf("child service %s: usage %q isn't a decimal", cp.Child, l.Quantity)
+				return nil, nil, complete, fmt.Errorf("child service %s: usage %q isn't a decimal", cp.Child, l.Quantity)
 			}
 			used.Add(used, q)
 		}
@@ -133,16 +164,22 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 		if sp.Discount != nil {
 			discount = int64(sp.Discount.Percentage)
 		}
+		measured = append(measured, cp)
 		u := invoicerun.Overage(cp, used, rate, discount)
-		u.Meter, u.Name, u.Unit = sp.Spec.Metric, lineDescription(sp), sp.Spec.PricingUnit
+		u.Key, u.Meter, u.Name, u.Unit = overageKey(cp.Child), sp.Spec.Metric, lineDescription(sp), sp.Spec.PricingUnit
 		out = append(out, u)
-		rates[cp.Child] = usageRate{
+		rates[u.Key] = usageRate{
 			serviceKey: cp.Child, pricing: sp.Name, unit: sp.Spec.PricingUnit, meter: sp.Spec.Metric,
 			parentKey: cp.Parent, location: locations[cp.Parent],
 		}
 	}
-	return out, complete, nil
+	return out, measured, complete, nil
 }
+
+// overageKey is what the run knows a child's overage by: apart from its
+// key's plain usage, which an Offer that has the key as a plain usage line
+// bills, so the two never share line metadata or what was billed.
+func overageKey(child string) string { return child + "@overage" }
 
 // childRate is a child service's price for each unit above its master's
 // commitment: its one flat rate.

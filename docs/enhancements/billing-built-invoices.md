@@ -518,12 +518,18 @@ How it's measured:
 - The child's pricing has one flat rate for all its usage. Billing works
   out the overage and its amount itself, with the child line's discount.
 - A master period is measured once it has ended, if it started on or after
-  the day billing's usage starts. Usage that arrives late tops it up on a
-  later invoice, for 30 days after the period ends, like any late usage.
+  the day billing's usage starts, and only when the child was on the
+  account for all of it: every Offer in effect during the period has it.
+  A child added part way through a period is measured from the next one,
+  and one dropped part way through bills nothing for that period. Its rate
+  is the one on the Offer in effect when the period starts. Usage that
+  arrives late tops it up on a later invoice, for 30 days after the period
+  ends, like any late usage.
 - The overage line's `parentKey` is the master's key. It follows the
   master's lines on the invoice, and is at the master's location.
-- The child's meter is left out of the account's usage lines, so its usage
-  is never billed at the child's rate as well.
+- The child's meter is left out of the account's usage lines on the
+  Offers that have it as a child, so its usage is never billed both ways.
+  An Offer that has the same key as a plain usage line bills it as usage.
 - An Offer whose child has more than one rate, a tiered or matched rate,
   or a unit that isn't its master's isn't published.
 

@@ -52,7 +52,7 @@ type builtInvoice struct {
 	draftLines        []billingv1alpha1.InvoiceLine
 	periods           []invoicerun.Period
 	usage             []invoicerun.PricedUsage
-	// childPeriods is the master periods child services are measured over.
+	// childPeriods is the master periods child services were measured over.
 	childPeriods []invoicerun.ChildPeriod
 	// usageThrough is how far the usage is complete, and usageErr why there
 	// isn't any.
@@ -102,7 +102,7 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 	inv.periods = invoicerun.UsagePeriods(date, run.usageStart, invoiced, run.reopened(drafts, date))
 	account := types.NamespacedName{Namespace: run.be.Namespace, Name: run.be.Spec.BillingAccountRef.Name}
 	var rates map[string]usageRate
-	inv.usage, rates, inv.usageThrough, inv.usageErr = r.priceUsage(ctx, account, inv.periods, run.be.Status.Offers, run.pricings, childKeys(run.children))
+	inv.usage, rates, inv.usageThrough, inv.usageErr = r.priceUsage(ctx, account, inv.periods, run.be.Status.Offers, run.pricings, childKeysByOffer(run.offers))
 	in := invoicerun.Input{
 		Date:         date,
 		InvoiceDay:   int(run.be.Spec.InvoiceDay),
@@ -110,12 +110,13 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 		Services:     run.services,
 		BilledBefore: run.billedBefore,
 	}
-	inv.childPeriods = in.ChildPeriods(run.usageStart, run.children, invoiced, run.reopened(drafts, date))
-	overage, through, err := r.priceOverage(ctx, account, inv.childPeriods, run, rates)
+	overage, measured, through, err := r.priceOverage(ctx, account,
+		in.ChildPeriods(run.usageStart, run.children, invoiced, run.reopened(drafts, date)), run, rates)
+	inv.childPeriods = measured
 	if err != nil && inv.usageErr == nil {
 		inv.usageErr = err
 	}
-	if len(inv.childPeriods) > 0 && err == nil && (inv.usageThrough.IsZero() || through.Before(inv.usageThrough)) {
+	if err == nil && !through.IsZero() && (inv.usageThrough.IsZero() || through.Before(inv.usageThrough)) {
 		inv.usageThrough = through
 	}
 
