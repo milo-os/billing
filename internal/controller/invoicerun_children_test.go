@@ -300,6 +300,22 @@ func TestInvoiceRunMeasuresTheWholePeriodAcrossOffersWithTheChild(t *testing.T) 
 	}
 }
 
+// A new account's first Offer counts from the moment it was made, during
+// the day, but its services from that midnight: overage is measured for its
+// master's first period.
+func TestInvoiceRunMeasuresANewAccountsFirstMasterPeriod(t *testing.T) {
+	cl := newAccount(t, "2026-12-15T10:30:00Z", true)
+	committedPower(t, cl, true)
+	usage := &powerUsage{peak: map[string]string{"2026-12-15": "3.5"}, complete: runDay("2028-01-01")}
+	reconcileRun(t, cl, usage, "2026-12-15T11:00:00Z")
+	reconcileRun(t, cl, usage, "2026-12-15T11:00:01Z")
+	reconcileRun(t, cl, usage, "2026-12-15T11:00:02Z")
+	reconcileRun(t, cl, usage, "2026-12-15T11:00:03Z")
+	if got := showDraft(onlyUpcoming(t, cl, "2027-01-15")); !strings.Contains(got, "Power Overage, above 2 kW committed 225.00 2026-12-15/2027-01-15") {
+		t.Fatalf("15 January has no overage for the first rack period:\n%s", got)
+	}
+}
+
 // A key that's a child on one Offer and plain usage on a later one bills
 // its usage as usage there.
 func TestInvoiceRunBillsAReusedKeyAsUsage(t *testing.T) {

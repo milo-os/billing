@@ -47,6 +47,11 @@ func TestChildPeriods(t *testing.T) {
 		usageStart: d("2027-01-15"),
 		want:       "power 2027-02-01/2027-03-01 12",
 	}, {
+		name:       "billing's usage starting during the day the stub starts",
+		usageStart: d("2026-12-10").Add(10*time.Hour + 30*time.Minute),
+		want: "power 2026-12-10/2027-01-01 10\npower 2027-01-01/2027-02-01 10\n" +
+			"power 2027-02-01/2027-03-01 12",
+	}, {
 		name:       "a period closed to late usage before the last invoice isn't measured again",
 		usageStart: d("2026-12-01"),
 		invoiced:   []time.Time{d("2027-01-15"), d("2027-02-15")},

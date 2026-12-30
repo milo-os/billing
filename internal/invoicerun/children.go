@@ -37,13 +37,18 @@ type ChildPeriod struct {
 // invoice before in.Date, as usage periods are. On an account never
 // invoiced, every period is open.
 //
-// A period that starts before usageStartsAt, where billing's usage starts,
-// isn't measured: its commitment covers days billing doesn't bill usage
-// for. A child whose master has no periods, because it hasn't started or
-// it has ended, has none either.
+// A period that starts before the day of usageStartsAt, where billing's
+// usage starts, isn't measured: its commitment covers days billing doesn't
+// bill usage for. One that starts that day is, as services start at
+// midnight on the day the account moved onto its Offer. A child whose
+// master has no periods, because it hasn't started or it has ended, has
+// none either.
 func (in Input) ChildPeriods(usageStartsAt time.Time, children []Child, invoiced []time.Time, reopened []Period) []ChildPeriod {
 	date := in.Date.UTC()
 	previous := PreviousInvoiceDate(date, invoiced)
+	// Services start at midnight on the day the account's usage starts, so
+	// the first master period does too.
+	usageDay := usageStartsAt.UTC().Truncate(24 * time.Hour)
 	var out []ChildPeriod
 	for _, c := range children {
 		for _, svc := range in.Services {
@@ -51,7 +56,7 @@ func (in Input) ChildPeriods(usageStartsAt time.Time, children []Child, invoiced
 				continue
 			}
 			for _, p := range periods(svc, in.alignDay(svc), date) {
-				if p.End.After(date) || p.Start.Before(usageStartsAt) {
+				if p.End.After(date) || p.Start.Before(usageDay) {
 					continue
 				}
 				open := len(invoiced) == 0 || p.End.Add(LateUsageWindow).After(previous) ||
