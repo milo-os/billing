@@ -72,8 +72,11 @@ func childKeysByOffer(offers map[string]*billingv1alpha1.Offer) map[string]map[s
 // against usage billed as plain usage. An Offer is in effect from the day
 // of its from until the day of the next one's, in whole UTC days as
 // services are: an account moved during the day has the new Offer's
-// services from that midnight.
-func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp billingv1alpha1.ServicePricingSnapshot, ok bool) {
+// services from that midnight. from is when its usage is measured from:
+// the period's start, or the moment the account moved, when that was during
+// the period's first day. Usage before that moment was priced on the Offer
+// before, as usage periods are, so it's never measured again as overage.
+func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp billingv1alpha1.ServicePricingSnapshot, from time.Time, ok bool) {
 	history := run.be.Status.Offers
 	day := func(i int) time.Time { return history[i].From.UTC().Truncate(24 * time.Hour) }
 	for i := range history {
@@ -85,13 +88,16 @@ func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp bil
 		}
 		line, found := run.childOn(history[i].Name, c)
 		if !found {
-			return "", billingv1alpha1.ServicePricingSnapshot{}, false
+			return "", billingv1alpha1.ServicePricingSnapshot{}, time.Time{}, false
 		}
 		if !ok {
-			offer, sp, ok = history[i].Name, line, true
+			offer, sp, from, ok = history[i].Name, line, c.Period.Start, true
+			if moved := history[i].From.UTC(); moved.After(from) {
+				from = moved
+			}
 		}
 	}
-	return offer, sp, ok
+	return offer, sp, from, ok
 }
 
 // childOn is the child's line on the named Offer, when it has it.
@@ -135,7 +141,7 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 		locations[s.Key] = s.Location
 	}
 	for _, cp := range periods {
-		offer, sp, ok := run.childLine(cp)
+		offer, sp, from, ok := run.childLine(cp)
 		if !ok {
 			continue
 		}
@@ -143,9 +149,8 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 		if err != nil {
 			return nil, nil, complete, fmt.Errorf("child service %s: %w", cp.Child, err)
 		}
-		lines, through, err := r.Usage.PriceUsage(ctx, account, cp.Period, []usagev1alpha1.UsagePricingOffer{{
-			Name: offer, StartTime: metav1.NewTime(cp.Period.Start), EndTime: metav1.NewTime(cp.Period.End),
-		}})
+		lines, through, err := r.Usage.PriceUsage(ctx, account, invoicerun.Period{Start: from, End: cp.Period.End},
+			[]usagev1alpha1.UsagePricingOffer{{Name: offer, StartTime: metav1.NewTime(from), EndTime: metav1.NewTime(cp.Period.End)}})
 		if err != nil {
 			return nil, nil, complete, fmt.Errorf("child service %s: %w", cp.Child, err)
 		}

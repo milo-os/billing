@@ -28,11 +28,14 @@ type powerUsage struct {
 	powerOn  map[string]bool
 	complete time.Time
 	queries  []string
+	// starts is when each query started.
+	starts []string
 }
 
 func (u *powerUsage) PriceUsage(_ context.Context, _ types.NamespacedName, p invoicerun.Period,
 	offers []usagev1alpha1.UsagePricingOffer) ([]usagev1alpha1.PricedUsageLine, time.Time, error) {
 	u.queries = append(u.queries, p.String())
+	u.starts = append(u.starts, p.Start.Format(time.RFC3339))
 	lines := []usagev1alpha1.PricedUsageLine{{
 		Offer: offers[0].Name, ServiceKey: "cpu", ServicePricing: "cpu-v1", MeterDefinition: "cpu-hours",
 		StartTime: metav1.NewTime(p.Start), EndTime: metav1.NewTime(p.End),
@@ -237,6 +240,45 @@ func TestInvoiceRunMeasuresAChildAddedDuringTheDay(t *testing.T) {
 	toFebruary(t, cl, usage)
 	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); !strings.Contains(got, "Power Overage, above 2 kW committed 225.00 2027-01-15/2027-02-15") {
 		t.Fatalf("15 February has no overage for the period the child was added on the first day of:\n%s", got)
+	}
+}
+
+// A key moved from plain usage to a child during the first day of its
+// master's period is measured from the moment it moved: the usage before
+// that is billed once, as plain usage on the Offer before.
+func TestInvoiceRunMeasuresAKeyMovedToAChildFromTheMove(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, false)
+	var v1 billingv1alpha1.Offer
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: "acme-v1"}, &v1); err != nil {
+		t.Fatal(err)
+	}
+	plain := powerOverage()
+	plain.ParentKey = ""
+	v1.Spec.ServicePricings = append(v1.Spec.ServicePricings, plain)
+	if err := cl.Update(context.Background(), &v1); err != nil {
+		t.Fatal(err)
+	}
+	moveTo(t, cl, "acme-v2", "2027-01-15T10:30:00Z", func(o *billingv1alpha1.Offer) {
+		for i := range o.Spec.ServicePricings {
+			if o.Spec.ServicePricings[i].Key == "power-overage" {
+				o.Spec.ServicePricings[i].ParentKey = "rack"
+			}
+		}
+	})
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}}
+	toFebruary(t, cl, usage)
+	want := strings.Join([]string{
+		"Service Colocation Rack 2000.00 2027-02-15/2027-03-15",
+		"Usage Power Overage, above 2 kW committed 225.00 2027-01-15/2027-02-15",
+		"Usage Compute 20.00 2027-01-15/2027-02-15",
+		"Usage Power Overage 999.00 2027-01-15/2027-01-15",
+	}, "\n")
+	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); got != want {
+		t.Fatalf("15 February:\n%s\nwant:\n%s", got, want)
+	}
+	if !slices.Contains(usage.starts, "2027-01-15T10:30:00Z") {
+		t.Errorf("overage wasn't measured from the move: queries started at %v", usage.starts)
 	}
 }
 
