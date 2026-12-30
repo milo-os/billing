@@ -32,6 +32,13 @@ type accountRun struct {
 	billedBefore, usageStart time.Time
 	services                 []invoicerun.Service
 	pricings                 map[string]billingv1alpha1.ServicePricingSnapshot
+	// offers is the Offers in the account's history, by name, and
+	// children its child services on any of them.
+	offers   map[string]*billingv1alpha1.Offer
+	children []invoicerun.Child
+	// history is the Offers the run bills from, oldest first, with the one
+	// the account is moving onto, or a preview proposes, last.
+	history []invoicerun.OfferAt
 	// places is what customers call each Location the services are at.
 	places map[string]string
 	// separate is the account's separate invoices that bill services. What
@@ -48,6 +55,14 @@ type builtInvoice struct {
 	draftLines        []billingv1alpha1.InvoiceLine
 	periods           []invoicerun.Period
 	usage             []invoicerun.PricedUsage
+	// overage is the child services' overage measured for it, and billed
+	// what invoices before it billed.
+	overage []invoicerun.PricedUsage
+	billed  []invoicerun.BilledLine
+	// childPeriods is the master periods child services were measured over,
+	// and unmeasured the ones staff should look at (see
+	// InvoiceDraftHoldChildNotMeasured).
+	childPeriods, unmeasured []invoicerun.ChildPeriod
 	// usageThrough is how far the usage is complete, and usageErr why there
 	// isn't any.
 	usageThrough time.Time
@@ -96,18 +111,32 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 	inv.periods = invoicerun.UsagePeriods(date, run.usageStart, invoiced, run.reopened(drafts, date))
 	account := types.NamespacedName{Namespace: run.be.Namespace, Name: run.be.Spec.BillingAccountRef.Name}
 	var rates map[string]usageRate
-	inv.usage, rates, inv.usageThrough, inv.usageErr = r.priceUsage(ctx, account, inv.periods, run.be.Status.Offers, run.pricings)
-
-	var err error
-	inv.lines, err = invoicerun.Lines(invoicerun.Input{
+	billed := run.billed(drafts, date)
+	inv.usage, rates, inv.usageThrough, inv.usageErr = r.priceUsage(ctx, account, inv.periods, run.be.Status.Offers, run.pricings,
+		childKeysByOffer(run.offers), billed)
+	in := invoicerun.Input{
 		Date:         date,
 		InvoiceDay:   int(run.be.Spec.InvoiceDay),
 		EarlierDays:  earlierDays(run.be),
 		Services:     run.services,
-		Usage:        usageToBill(inv.usage, drafts, date),
-		Billed:       run.billed(drafts, date),
 		BilledBefore: run.billedBefore,
-	})
+	}
+	in.Billed = billed
+	over, err := r.priceOverage(ctx, account,
+		in.ChildPeriods(run.usageStart, run.children, invoiced, run.reopened(drafts, date), run.reopenedOverage(drafts, date)), run, in.Billed, rates)
+	if err != nil {
+		over = &overage{}
+		if inv.usageErr == nil {
+			inv.usageErr = err
+		}
+	}
+	inv.childPeriods, inv.unmeasured, inv.overage, inv.billed = over.measured, over.unmeasured, over.usage, billed
+	if through := over.complete; !through.IsZero() && (inv.usageThrough.IsZero() || through.Before(inv.usageThrough)) {
+		inv.usageThrough = through
+	}
+
+	in.Usage = usageToBill(append(slices.Clone(inv.usage), over.usage...), drafts, date)
+	inv.lines, err = invoicerun.Lines(in)
 	if err != nil {
 		return nil, fmt.Errorf("working out the invoice for %s: %w", date.Format(time.DateOnly), err)
 	}
@@ -119,7 +148,7 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 // usage period on it, such as the first invoice after the switch, there's
 // none to wait for.
 func (inv *builtInvoice) complete() bool {
-	return len(inv.periods) == 0 || !inv.usageThrough.Before(inv.date)
+	return len(inv.periods) == 0 && len(inv.childPeriods) == 0 || !inv.usageThrough.Before(inv.date)
 }
 
 // missingDays is the hold of an invoice whose usage isn't all in.
@@ -157,9 +186,12 @@ func (inv *builtInvoice) status(draft *billingv1alpha1.InvoiceDraft, now time.Ti
 func (r *InvoiceRunReconciler) holds(inv *builtInvoice) []billingv1alpha1.InvoiceDraftHold {
 	var out []billingv1alpha1.InvoiceDraftHold
 	for _, f := range invoicerun.Check(invoicerun.CheckInput{
-		Lines: inv.lines, Usage: inv.usage, Periods: inv.periods, First: inv.first,
+		Lines: inv.lines, Usage: inv.usage, Periods: inv.periods, First: inv.first, Overage: inv.overage, Billed: inv.billed,
 	}, r.Limits) {
 		out = append(out, billingv1alpha1.InvoiceDraftHold{Check: f.Check, Message: f.Message})
+	}
+	if len(inv.unmeasured) > 0 {
+		out = append(out, unmeasuredHold(inv.unmeasured))
 	}
 	return out
 }

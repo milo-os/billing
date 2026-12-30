@@ -73,17 +73,23 @@ func usageLines(usage []PricedUsage, billed ledger) []Line {
 			continue
 		}
 		kind := KindUsage
-		if wasBilled {
+		switch {
+		case u.Overage && (wasBilled || u.Late):
+			kind = KindLateOverage
+		case u.Overage:
+			kind = KindOverage
+		case wasBilled:
 			kind = KindLateUsage
 		}
 		lines = append(lines, Line{
-			Source:   SourceUsage,
-			Kind:     kind,
-			Key:      u.Key,
-			Period:   u.Period,
-			Quantity: u.Quantity,
-			Amount:   diff.amount,
-			Discount: diff.discount,
+			Source:     SourceUsage,
+			Kind:       kind,
+			Key:        u.Key,
+			Period:     u.Period,
+			Quantity:   u.Quantity,
+			Commitment: u.Commitment,
+			Amount:     diff.amount,
+			Discount:   diff.discount,
 		})
 	}
 	return lines

@@ -220,6 +220,15 @@ type InvoiceLine struct {
 	// +kubebuilder:validation:MaxLength=200
 	Rate string `json:"rate,omitempty"`
 
+	// ParentKey is set on a child service's overage line: the key of its
+	// master service, such as the power reservation power overage is
+	// measured against. The line follows the master's lines, and portals
+	// show it under them. Its period is the master's period.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=63
+	ParentKey string `json:"parentKey,omitempty"`
+
 	// Period is what the line bills for: a service's period, or a usage
 	// period. Every billing line has one. On a Staff line it's the service
 	// period, in whole UTC days, and defaults to the account's current

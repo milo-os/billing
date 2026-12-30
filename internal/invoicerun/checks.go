@@ -54,6 +54,11 @@ type CheckInput struct {
 	Periods []Period
 	// First is set for the account's first invoice.
 	First bool
+	// Overage is the child services' overage measured for the invoice, and
+	// Billed what invoices before it billed, which has the overage for each
+	// master period before.
+	Overage []PricedUsage
+	Billed  []BilledLine
 }
 
 // Finding is a check an invoice failed, and what it found.
@@ -75,11 +80,12 @@ func Check(in CheckInput, limits Limits) []Finding {
 	}
 	if on(CheckUsageChange, limits.UsageChangeAmount) {
 		out = append(out, usageChanges(in, limits)...)
+		out = append(out, overageRises(in, limits)...)
 	}
 	if on(CheckLateUsage, limits.LateUsage) {
 		late := new(big.Rat)
 		for _, l := range in.Lines {
-			if l.Kind == KindLateUsage {
+			if l.Kind == KindLateUsage || l.Kind == KindLateOverage {
 				late.Add(late, net(l.Amount, l.Discount))
 			}
 		}
@@ -171,6 +177,44 @@ func usageChanges(in CheckInput, limits Limits) []Finding {
 		}
 		out = append(out, Finding{CheckUsageChange, fmt.Sprintf("%s usage %s: %s %s for %s, from %s for %s",
 			cur.name, change, amountOf(cur.quantity), cur.unit, dollars(cur.cost), amountOf(was.quantity), dollars(was.cost))})
+	}
+	return out
+}
+
+// overageRises compares each child's overage over a master period that has
+// just ended with what was billed for the master period before, over as many
+// days, by what it costs. Overage is often nothing, so only a rise is
+// checked: one of at least UsageChangeAmount, and more than
+// UsageChangePercent unless there was none before. Late overage is the late
+// usage check's.
+func overageRises(in CheckInput, limits Limits) []Finding {
+	var out []Finding
+	for _, u := range in.Overage {
+		if !u.Overage || u.Late {
+			continue
+		}
+		cur := net(ratOrZero(u.AmountBeforeDiscounts), ratOrZero(u.Discount))
+		was := new(big.Rat)
+		for _, b := range in.Billed {
+			if b.Usage && b.Key == u.Key && b.Period.End.Equal(u.Period.Start) {
+				scale := big.NewRat(int64(u.Period.End.Sub(u.Period.Start)), int64(b.Period.End.Sub(b.Period.Start)))
+				was.Add(was, new(big.Rat).Mul(net(ratOrZero(b.Amount), ratOrZero(b.Discount)), scale))
+			}
+		}
+		rise := new(big.Rat).Sub(cur, was)
+		if rise.Cmp(limits.UsageChangeAmount) < 0 || rise.Sign() <= 0 {
+			continue
+		}
+		change := "is new this period"
+		if was.Sign() > 0 {
+			percent := new(big.Rat).Mul(new(big.Rat).Quo(rise, was), big.NewRat(100, 1))
+			if percent.Cmp(big.NewRat(limits.UsageChangePercent, 1)) <= 0 {
+				continue
+			}
+			change = fmt.Sprintf("is up %s%% on the period before", percent.FloatString(0))
+		}
+		out = append(out, Finding{CheckUsageChange, fmt.Sprintf("%s overage %s: %s %s above the commitment for %s, from %s",
+			u.Name, change, u.Quantity, u.Unit, dollars(cur), dollars(was))})
 	}
 	return out
 }

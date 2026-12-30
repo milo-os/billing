@@ -238,6 +238,9 @@ func validateStaffLine(ctx context.Context, c client.Reader, line *billingv1alph
 	if line.Rate != "" {
 		errs = append(errs, field.Forbidden(fldPath.Child("rate"), "only usage lines have a rate"))
 	}
+	if line.ParentKey != "" {
+		errs = append(errs, field.Forbidden(fldPath.Child("parentKey"), "only a child service's overage lines have a parent"))
+	}
 	errs = append(errs, validateStaffLineLocation(line.Location, pricing, fldPath.Child("location"))...)
 	if pricing != nil && pricing.Spec.Tax.AtFacility() && line.TaxCode != pricingTaxCode(pricing.Spec.Tax) {
 		// The invoicing provider taxes it at the facility through the

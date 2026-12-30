@@ -508,6 +508,50 @@ An example: a customer reserves 10 kW of power in Dallas, billed monthly in
 advance. Anything above 10 kW in the period bills as power overage in
 Dallas, on the next invoice.
 
+How it's measured:
+
+- The child is priced in its master's unit, and the master's quantity is
+  what's included. The child's meter reports the master's unit for the
+  whole period, such as peak kW, so 12 kW at peak on a 10 kW reservation
+  bills 2 kW. Billing measures each master period with one query, so the
+  meter's aggregation covers the whole period.
+- The child's pricing has one flat rate for all its usage. Billing works
+  out the overage and its amount itself, with the child line's discount.
+- A master period is measured once it has ended, if it started on or after
+  the day billing's usage starts, and only when the child was on the
+  account for all of it: every Offer in effect during the period has it.
+  A child added part way through a period is measured from the next one,
+  and one dropped part way through bills nothing for that period. Offers
+  count from the day the account moved onto them, as services do. Moved
+  during the period's first day from an Offer without the child, it's
+  measured from the moment it moved: usage before that was priced on the
+  Offer before. From an Offer with the child, it's measured over the whole
+  period. Its rate is the
+  one on the Offer in effect when the period starts. Usage that
+  arrives late tops it up on a later invoice, for 30 days after the period
+  ends, like any late usage.
+- The overage line's `parentKey` is the master's key. It follows the
+  master's lines on the invoice, and is at the master's location.
+- Overage that rises on the master period before, by the usage change
+  limits, holds the invoice as `UsageChange`, like a change in usage. A
+  fall doesn't, since overage is often nothing. Late overage counts towards
+  the late usage limit.
+- The child's meter is left out of the account's usage lines on the
+  Offers that have it as a child, so its usage is never billed both ways.
+  An Offer that has the same key as a plain usage line bills it as usage.
+- An Offer whose child has more than one rate, a tiered or matched rate,
+  or a unit that isn't its master's isn't published. A child published
+  before that check bills as plain usage, as it did before.
+- A master period isn't measured when the child's usage over any of it was
+  already billed as plain usage, when the child's meter changes during it,
+  or when another line bills that meter as plain usage during it. Its usage
+  is billed once, the way it already was.
+- A master period the child was on for but billing couldn't measure, for
+  any of these reasons, holds the first invoice after it ends
+  (`ChildNotMeasured`), naming the child and the period. Billing bills no
+  overage for it, so staff add a line for any that's owed and release the
+  invoice. Later invoices aren't held for it again.
+
 ### One-Time Fees and Staff Lines
 
 **One-time fees agreed with the customer** stay on the Offer, as one-time

@@ -178,11 +178,15 @@ func TestValidateServiceLineChargeTypes(t *testing.T) {
 }
 
 func TestServiceLineProblems(t *testing.T) {
-	recurring := billingv1alpha1.ServicePricingSpec{ChargeType: billingv1alpha1.ChargeTypeRecurring}
+	recurring := billingv1alpha1.ServicePricingSpec{ChargeType: billingv1alpha1.ChargeTypeRecurring, PricingUnit: "kW"}
 	usage := billingv1alpha1.ServicePricingSpec{ChargeType: billingv1alpha1.ChargeTypeUsage}
+	overage := billingv1alpha1.ServicePricingSpec{
+		ChargeType: billingv1alpha1.ChargeTypeUsage, PricingUnit: "kW",
+		Rates: []billingv1alpha1.PricingRate{{Flat: "150"}},
+	}
 	ok := []billingv1alpha1.ServicePricingSnapshot{
 		{Name: "rack", Key: "rack", StartsAt: day(2026, time.December, 15), Spec: recurring},
-		{Name: "power-overage", Key: "power-overage", ParentKey: "rack", Spec: usage},
+		{Name: "power-overage", Key: "power-overage", ParentKey: "rack", Spec: overage},
 	}
 	if got := ServiceLineProblems(ok); len(got) > 0 {
 		t.Errorf("ServiceLineProblems() = %v, want none", got)
@@ -192,6 +196,27 @@ func TestServiceLineProblems(t *testing.T) {
 	}
 	if got := ServiceLineProblems(bad); len(got) != 1 || !strings.Contains(got[0], "only allowed for Recurring fees") {
 		t.Errorf("ServiceLineProblems() = %v, want one about Recurring fees", got)
+	}
+
+	// A child bills what's above its parent's quantity: one flat rate, in
+	// the parent's unit.
+	for name, child := range map[string]billingv1alpha1.ServicePricingSpec{
+		"one flat rate": {ChargeType: billingv1alpha1.ChargeTypeUsage, PricingUnit: "kW", Rates: []billingv1alpha1.PricingRate{
+			{Flat: "150"}, {Match: &billingv1alpha1.DimensionMatch{Dimension: "region", Value: "dfw"}, Flat: "160"},
+		}},
+		"not tiered": {ChargeType: billingv1alpha1.ChargeTypeUsage, PricingUnit: "kW", Rates: []billingv1alpha1.PricingRate{
+			{Tiered: []billingv1alpha1.PricingTierBand{{Rate: "150"}}},
+		}},
+		"parent's unit": {ChargeType: billingv1alpha1.ChargeTypeUsage, PricingUnit: "kWh", Rates: []billingv1alpha1.PricingRate{{Flat: "1"}}},
+	} {
+		lines := []billingv1alpha1.ServicePricingSnapshot{ok[0], {Name: "power-overage", Key: "power-overage", ParentKey: "rack", Spec: child}}
+		want := "one flat rate"
+		if name == "parent's unit" {
+			want = `"kWh" isn't "kW"`
+		}
+		if got := ServiceLineProblems(lines); len(got) != 1 || !strings.Contains(got[0], want) {
+			t.Errorf("%s: ServiceLineProblems() = %v, want one saying %q", name, got, want)
+		}
 	}
 }
 
