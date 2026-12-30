@@ -496,6 +496,22 @@ func TestInvoiceRunDoesNotMeasureAMeterBilledAsUsage(t *testing.T) {
 	}
 }
 
+// Overage that rises sharply on the master period before holds the invoice
+// for a change in usage.
+func TestInvoiceRunHoldsARiseInOverage(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, true)
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3"}}
+	toFebruary(t, cl, usage)
+	usage.peak = map[string]string{"2027-01-15": "3", "2027-02-15": "6"}
+	usage.complete = runDay("2027-03-15T02:00:00Z")
+	checkedRun(t, cl, usage, "2027-03-15T04:00:00Z")
+	held := getDraft(t, cl, "acme-2027-03-15")
+	if got := holdsOf(held); got != "Held UsageChange" || !strings.Contains(held.Status.Holds[0].Message, "Power Overage overage is up") {
+		t.Errorf("15 March is %s %+v, want held for the rise in overage\n%s", got, held.Status.Holds, showDraft(held))
+	}
+}
+
 // A key that's a child on one Offer and plain usage on a later one bills
 // its usage as usage there.
 func TestInvoiceRunBillsAReusedKeyAsUsage(t *testing.T) {

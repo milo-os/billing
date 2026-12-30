@@ -532,6 +532,10 @@ How it's measured:
   ends, like any late usage.
 - The overage line's `parentKey` is the master's key. It follows the
   master's lines on the invoice, and is at the master's location.
+- Overage that rises on the master period before, by the usage change
+  limits, holds the invoice as `UsageChange`, like a change in usage. A
+  fall doesn't, since overage is often nothing. Late overage counts towards
+  the late usage limit.
 - The child's meter is left out of the account's usage lines on the
   Offers that have it as a child, so its usage is never billed both ways.
   An Offer that has the same key as a plain usage line bills it as usage.

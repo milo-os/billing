@@ -135,3 +135,41 @@ func TestCheck(t *testing.T) {
 		})
 	}
 }
+
+// A child's overage that rises on the master period before, by enough,
+// holds the invoice like a change in usage. A fall doesn't: overage is often
+// nothing.
+func TestCheckOverageRises(t *testing.T) {
+	january, february := Period{d("2027-01-01"), d("2027-02-01")}, Period{d("2027-02-01"), d("2027-03-01")}
+	overage := func(cost string, late bool) PricedUsage {
+		return PricedUsage{Key: "power@overage", Name: "Power Overage", Unit: "kW", Period: february, Quantity: "4",
+			AmountBeforeDiscounts: dollarsOf(cost), Overage: true, Late: late}
+	}
+	billed := func(cost string) []BilledLine {
+		return []BilledLine{{Usage: true, Key: "power@overage", Period: january, Amount: dollarsOf(cost), Discount: new(big.Rat)}}
+	}
+	// January has 31 days and February 28: January's $155 is $140 over as
+	// many days.
+	for _, tc := range []struct {
+		name string
+		in   CheckInput
+		want string
+	}{
+		{name: "a rise", in: CheckInput{Overage: []PricedUsage{overage("600", false)}, Billed: billed("155")},
+			want: "UsageChange: Power Overage overage is up 329% on the period before: 4 kW above the commitment for $600.00, from $140.00"},
+		{name: "new this period", in: CheckInput{Overage: []PricedUsage{overage("600", false)}},
+			want: "UsageChange: Power Overage overage is new this period: 4 kW above the commitment for $600.00, from $0.00"},
+		{name: "a small rise", in: CheckInput{Overage: []PricedUsage{overage("230", false)}, Billed: billed("155")}},
+		{name: "a rise under the percentage", in: CheckInput{Overage: []PricedUsage{overage("1100", false)}, Billed: billed("1000")}},
+		{name: "a fall", in: CheckInput{Overage: []PricedUsage{overage("0", false)}, Billed: billed("600")}},
+		{name: "late overage is the late usage check's", in: CheckInput{Overage: []PricedUsage{overage("600", true)}}},
+	} {
+		var got []string
+		for _, f := range Check(tc.in, Limits{UsageChangePercent: 30, UsageChangeAmount: dollarsOf("100")}) {
+			got = append(got, f.Check+": "+f.Message)
+		}
+		if strings.Join(got, "\n") != tc.want {
+			t.Errorf("%s:\n%s\nwant:\n%s", tc.name, strings.Join(got, "\n"), tc.want)
+		}
+	}
+}

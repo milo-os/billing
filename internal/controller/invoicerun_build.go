@@ -55,6 +55,10 @@ type builtInvoice struct {
 	draftLines        []billingv1alpha1.InvoiceLine
 	periods           []invoicerun.Period
 	usage             []invoicerun.PricedUsage
+	// overage is the child services' overage measured for it, and billed
+	// what invoices before it billed.
+	overage []invoicerun.PricedUsage
+	billed  []invoicerun.BilledLine
 	// childPeriods is the master periods child services were measured over,
 	// and unmeasured the ones staff should look at (see
 	// InvoiceDraftHoldChildNotMeasured).
@@ -126,7 +130,7 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 			inv.usageErr = err
 		}
 	}
-	inv.childPeriods, inv.unmeasured = over.measured, over.unmeasured
+	inv.childPeriods, inv.unmeasured, inv.overage, inv.billed = over.measured, over.unmeasured, over.usage, billed
 	if through := over.complete; !through.IsZero() && (inv.usageThrough.IsZero() || through.Before(inv.usageThrough)) {
 		inv.usageThrough = through
 	}
@@ -182,7 +186,7 @@ func (inv *builtInvoice) status(draft *billingv1alpha1.InvoiceDraft, now time.Ti
 func (r *InvoiceRunReconciler) holds(inv *builtInvoice) []billingv1alpha1.InvoiceDraftHold {
 	var out []billingv1alpha1.InvoiceDraftHold
 	for _, f := range invoicerun.Check(invoicerun.CheckInput{
-		Lines: inv.lines, Usage: inv.usage, Periods: inv.periods, First: inv.first,
+		Lines: inv.lines, Usage: inv.usage, Periods: inv.periods, First: inv.first, Overage: inv.overage, Billed: inv.billed,
 	}, r.Limits) {
 		out = append(out, billingv1alpha1.InvoiceDraftHold{Check: f.Check, Message: f.Message})
 	}
