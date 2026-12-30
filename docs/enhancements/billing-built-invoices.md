@@ -523,8 +523,10 @@ How it's measured:
   A child added part way through a period is measured from the next one,
   and one dropped part way through bills nothing for that period. Offers
   count from the day the account moved onto them, as services do. Moved
-  during the period's first day, the child is measured from the moment it
-  moved: usage before that was priced on the Offer before. Its rate is the
+  during the period's first day from an Offer without the child, it's
+  measured from the moment it moved: usage before that was priced on the
+  Offer before. From an Offer with the child, it's measured over the whole
+  period. Its rate is the
   one on the Offer in effect when the period starts. Usage that
   arrives late tops it up on a later invoice, for 30 days after the period
   ends, like any late usage.

@@ -282,6 +282,24 @@ func TestInvoiceRunMeasuresAKeyMovedToAChildFromTheMove(t *testing.T) {
 	}
 }
 
+// Moved during a master period's first day between two Offers that both
+// have the child, it's measured over the whole period: the morning's usage
+// was left out of the usage lines as the child's on the Offer before.
+func TestInvoiceRunMeasuresTheWholePeriodAcrossOffersWithTheChild(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, true)
+	moveTo(t, cl, "acme-v2", "2027-01-15T10:30:00Z", func(*billingv1alpha1.Offer) {})
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}}
+	toFebruary(t, cl, usage)
+	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); !strings.Contains(got, "Power Overage, above 2 kW committed 225.00 2027-01-15/2027-02-15") ||
+		strings.Contains(got, "999.00") {
+		t.Fatalf("15 February:\n%s", got)
+	}
+	if slices.Contains(usage.starts, "2027-01-15T10:30:00Z") {
+		t.Errorf("overage was measured from the move, not the period's start: queries started at %v", usage.starts)
+	}
+}
+
 // A key that's a child on one Offer and plain usage on a later one bills
 // its usage as usage there.
 func TestInvoiceRunBillsAReusedKeyAsUsage(t *testing.T) {

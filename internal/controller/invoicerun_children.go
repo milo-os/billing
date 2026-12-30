@@ -72,10 +72,8 @@ func childKeysByOffer(offers map[string]*billingv1alpha1.Offer) map[string]map[s
 // against usage billed as plain usage. An Offer is in effect from the day
 // of its from until the day of the next one's, in whole UTC days as
 // services are: an account moved during the day has the new Offer's
-// services from that midnight. from is when its usage is measured from:
-// the period's start, or the moment the account moved, when that was during
-// the period's first day. Usage before that moment was priced on the Offer
-// before, as usage periods are, so it's never measured again as overage.
+// services from that midnight. from is when its usage is measured from
+// (see measuredFrom).
 func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp billingv1alpha1.ServicePricingSnapshot, from time.Time, ok bool) {
 	history := run.be.Status.Offers
 	day := func(i int) time.Time { return history[i].From.UTC().Truncate(24 * time.Hour) }
@@ -91,13 +89,32 @@ func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp bil
 			return "", billingv1alpha1.ServicePricingSnapshot{}, time.Time{}, false
 		}
 		if !ok {
-			offer, sp, from, ok = history[i].Name, line, c.Period.Start, true
-			if moved := history[i].From.UTC(); moved.After(from) {
-				from = moved
-			}
+			offer, sp, from, ok = history[i].Name, line, run.measuredFrom(c, i), true
 		}
 	}
 	return offer, sp, from, ok
+}
+
+// measuredFrom is when a child is measured from over its master period,
+// when the Offer history[i] is the first in effect during it: the
+// period's start, unless the account moved onto that Offer during the
+// period's first day from one that didn't have the child. Usage before then
+// was priced on the Offer before as plain usage, or not at all, so it's
+// measured from the move. Usage on an earlier Offer that has the child too
+// is left out of the usage lines, so it's measured with the rest.
+func (run *accountRun) measuredFrom(c invoicerun.ChildPeriod, i int) time.Time {
+	history := run.be.Status.Offers
+	from := history[i].From.UTC()
+	for j := i - 1; j >= 0 && from.After(c.Period.Start); j-- {
+		if _, found := run.childOn(history[j].Name, c); !found {
+			break
+		}
+		from = history[j].From.UTC()
+	}
+	if from.Before(c.Period.Start) {
+		return c.Period.Start
+	}
+	return from
 }
 
 // childOn is the child's line on the named Offer, when it has it.
