@@ -296,6 +296,29 @@ func TestInvoiceRunMeasuresAKeyMovedToAChildFromTheMove(t *testing.T) {
 	if !slices.Contains(usage.starts, "2027-01-15T10:30:00Z") {
 		t.Errorf("overage wasn't measured from the move: queries started at %v", usage.starts)
 	}
+
+	// The morning's plain usage doesn't stop late overage after the move
+	// being billed on the next invoice.
+	usage.peak = map[string]string{"2027-01-15": "4"}
+	reconcileRun(t, cl, usage, "2027-02-15T04:00:01Z")
+	if got := showDraft(getDraft(t, cl, "acme-2027-03-15")); !strings.Contains(got, "committed, usage that arrived after its invoice 75.00 2027-01-15/2027-02-15") {
+		t.Errorf("March has no late overage for January:\n%s", got)
+	}
+}
+
+// A child that becomes plain usage during its master period's first day
+// was the child's that morning: the period can't be measured, and staff are
+// asked about it.
+func TestInvoiceRunHoldsForAChildMovedToPlainUsageDuringTheDay(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, true)
+	moveTo(t, cl, "acme-v2", "2027-01-15T10:30:00Z", func(o *billingv1alpha1.Offer) {
+		for i := range o.Spec.ServicePricings {
+			o.Spec.ServicePricings[i].ParentKey = ""
+		}
+	})
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}}
+	toFebruary(t, cl, usage, "power-overage from 2027-01-15 to 2027-02-14")
 }
 
 // Moved during a master period's first day between two Offers that both
@@ -427,7 +450,7 @@ func TestInvoiceRunLeavesAPeriodBilledAsUsage(t *testing.T) {
 	freeze(t, cl, "acme-2027-02-15", "2027-02-15", false)
 	draft := getDraft(t, cl, "acme-2027-02-15")
 	draft.Spec.Lines = []billingv1alpha1.InvoiceLine{{
-		Source: billingv1alpha1.InvoiceLineSourceUsage, Description: "Power Overage", ServiceKey: "power-overage", Amount: "999.00",
+		Source: billingv1alpha1.InvoiceLineSourceUsage, Description: "Power Overage", ServiceKey: "power-overage", Amount: "900.00",
 		Period: &billingv1alpha1.BilledPeriod{Start: metav1.NewTime(runDay("2027-01-15")), End: metav1.NewTime(runDay("2027-02-15"))},
 	}}
 	if err := cl.Update(context.Background(), draft); err != nil {
@@ -444,6 +467,10 @@ func TestInvoiceRunLeavesAPeriodBilledAsUsage(t *testing.T) {
 	}
 	if !strings.Contains(got, "Power Overage, above 2 kW committed 225.00 2027-02-15/2027-03-15") {
 		t.Errorf("February has no overage:\n%s", got)
+	}
+	// What arrives late for it is still billed as plain usage.
+	if !strings.Contains(got, "Usage Power Overage, usage that arrived after its invoice 99.00 2027-01-15/2027-02-15") {
+		t.Errorf("January's late usage isn't billed as plain usage:\n%s", got)
 	}
 }
 

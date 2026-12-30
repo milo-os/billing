@@ -107,7 +107,9 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 	inv.periods = invoicerun.UsagePeriods(date, run.usageStart, invoiced, run.reopened(drafts, date))
 	account := types.NamespacedName{Namespace: run.be.Namespace, Name: run.be.Spec.BillingAccountRef.Name}
 	var rates map[string]usageRate
-	inv.usage, rates, inv.usageThrough, inv.usageErr = r.priceUsage(ctx, account, inv.periods, run.be.Status.Offers, run.pricings, childKeysByOffer(run.offers))
+	billed := run.billed(drafts, date)
+	inv.usage, rates, inv.usageThrough, inv.usageErr = r.priceUsage(ctx, account, inv.periods, run.be.Status.Offers, run.pricings,
+		childKeysByOffer(run.offers), billed)
 	in := invoicerun.Input{
 		Date:         date,
 		InvoiceDay:   int(run.be.Spec.InvoiceDay),
@@ -115,7 +117,7 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 		Services:     run.services,
 		BilledBefore: run.billedBefore,
 	}
-	in.Billed = run.billed(drafts, date)
+	in.Billed = billed
 	over, err := r.priceOverage(ctx, account,
 		in.ChildPeriods(run.usageStart, run.children, invoiced, run.reopened(drafts, date), run.reopenedOverage(drafts, date)), run, in.Billed, rates)
 	if err != nil {

@@ -814,7 +814,8 @@ type usageRate struct {
 // the usage, each price's metadata, and how far usage is complete: the
 // earliest any query reported.
 func (r *InvoiceRunReconciler) priceUsage(ctx context.Context, account types.NamespacedName, periods []invoicerun.Period,
-	history []billingv1alpha1.OfferPeriod, pricings map[string]billingv1alpha1.ServicePricingSnapshot, children map[string]map[string]bool) (
+	history []billingv1alpha1.OfferPeriod, pricings map[string]billingv1alpha1.ServicePricingSnapshot, children map[string]map[string]bool,
+	billed []invoicerun.BilledLine) (
 	[]invoicerun.PricedUsage, map[string]usageRate, time.Time, error) {
 	rates := map[string]usageRate{}
 	var (
@@ -833,9 +834,11 @@ func (r *InvoiceRunReconciler) priceUsage(ctx context.Context, account types.Nam
 			complete = through
 		}
 		for _, l := range lines {
-			if children[l.Offer][l.ServiceKey] {
+			if children[l.Offer][l.ServiceKey] && !billedAsUsage(billed, l.ServiceKey, invoicerun.Period{Start: l.StartTime.UTC(), End: l.EndTime.UTC()}) {
 				// A child service's usage is billed over its master's
-				// periods, as overage: see priceOverage.
+				// periods, as overage: see priceOverage. A usage period
+				// already billed as plain usage, before billing measured
+				// children, keeps billing what arrives late that way.
 				continue
 			}
 			rate := ""

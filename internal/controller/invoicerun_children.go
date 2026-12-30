@@ -103,7 +103,6 @@ func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp bil
 			continue
 		}
 		line, found := run.childOn(history[i].Offer.Name, c)
-		partly = partly || found
 		if !found || ok && line.Spec.Metric != sp.Spec.Metric || run.meterBilledElsewhere(history[i].Offer.Name, line) {
 			// Not on for all of it, measured with another meter part of
 			// it, or its meter billed as plain usage too.
@@ -112,6 +111,20 @@ func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp bil
 		}
 		if !ok {
 			offer, sp, from, ok = history[i].Offer.Name, line, run.measuredFrom(c, i), true
+		}
+	}
+	// It was on for some of the period if any Offer that had it applied
+	// to any of it, to the moment: an Offer left during the period's first
+	// day still priced that morning's usage as the child's.
+	for i := range history {
+		end := c.Period.End
+		if i+1 < len(history) {
+			end = history[i+1].From.UTC()
+		}
+		if history[i].From.UTC().Before(c.Period.End) && end.After(c.Period.Start) {
+			if _, found := run.childOn(history[i].Offer.Name, c); found {
+				partly = true
+			}
 		}
 	}
 	if broken {
@@ -173,13 +186,12 @@ func (run *accountRun) meterBilledElsewhere(name string, child billingv1alpha1.S
 	return false
 }
 
-// billedAsUsage reports whether an invoice that isn't voided billed the
-// child's key as plain usage over any of the period, as it was before
-// billing measured children: that period stays billed that way.
-func billedAsUsage(billed []invoicerun.BilledLine, cp invoicerun.ChildPeriod) bool {
+// billedAsUsage reports whether an invoice that isn't voided billed key as
+// plain usage over any of p, as it was before billing measured children.
+func billedAsUsage(billed []invoicerun.BilledLine, key string, p invoicerun.Period) bool {
 	return slices.ContainsFunc(billed, func(b invoicerun.BilledLine) bool {
-		return b.Usage && (b.Key == cp.Child || strings.HasPrefix(b.Key, cp.Child+"/")) &&
-			b.Period.Start.Before(cp.Period.End) && b.Period.End.After(cp.Period.Start)
+		return b.Usage && (b.Key == key || strings.HasPrefix(b.Key, key+"/")) &&
+			b.Period.Start.Before(p.End) && b.Period.End.After(p.Start)
 	})
 }
 
@@ -207,7 +219,13 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 	}
 	for _, cp := range periods {
 		offer, sp, from, ok, partly := run.childLine(cp)
-		if asUsage := billedAsUsage(billed, cp); !ok || asUsage {
+		measuring := cp.Period
+		if ok {
+			measuring.Start = from
+		}
+		// Usage over the days it measures that was billed as plain usage
+		// stays billed that way.
+		if asUsage := billedAsUsage(billed, cp.Child, measuring); !ok || asUsage {
 			if (partly || asUsage) && !cp.Late {
 				// Staff see it once, on the first invoice after the
 				// period, and add a line for any overage owed.
