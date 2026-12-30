@@ -69,15 +69,18 @@ func childKeysByOffer(offers map[string]*billingv1alpha1.Offer) map[string]map[s
 // effect during the period has the child, so a period is only measured
 // when the child was on the account for all of it: a period it was added
 // or dropped part way through isn't, and its usage is never measured
-// against usage billed as plain usage. An Offer is in effect from its from
-// until the next one's.
+// against usage billed as plain usage. An Offer is in effect from the day
+// of its from until the day of the next one's, in whole UTC days as
+// services are: an account moved during the day has the new Offer's
+// services from that midnight.
 func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp billingv1alpha1.ServicePricingSnapshot, ok bool) {
 	history := run.be.Status.Offers
+	day := func(i int) time.Time { return history[i].From.UTC().Truncate(24 * time.Hour) }
 	for i := range history {
-		if !history[i].From.UTC().Before(c.Period.End) {
+		if !day(i).Before(c.Period.End) {
 			break
 		}
-		if i+1 < len(history) && !history[i+1].From.UTC().After(c.Period.Start) {
+		if i+1 < len(history) && !day(i+1).After(c.Period.Start) {
 			continue
 		}
 		line, found := run.childOn(history[i].Name, c)

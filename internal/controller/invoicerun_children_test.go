@@ -224,6 +224,22 @@ func TestInvoiceRunStartsOverageFromTheNextMasterPeriod(t *testing.T) {
 	}
 }
 
+// Offers count from the day the account moves onto them, as their services
+// do: a child added during the day its master's period starts is on for
+// the whole period.
+func TestInvoiceRunMeasuresAChildAddedDuringTheDay(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, false)
+	moveTo(t, cl, "acme-v2", "2027-01-15T10:30:00Z", func(o *billingv1alpha1.Offer) {
+		o.Spec.ServicePricings = append(o.Spec.ServicePricings, powerOverage())
+	})
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}, powerOn: map[string]bool{"acme-v2": true}}
+	toFebruary(t, cl, usage)
+	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); !strings.Contains(got, "Power Overage, above 2 kW committed 225.00 2027-01-15/2027-02-15") {
+		t.Fatalf("15 February has no overage for the period the child was added on the first day of:\n%s", got)
+	}
+}
+
 // A key that's a child on one Offer and plain usage on a later one bills
 // its usage as usage there.
 func TestInvoiceRunBillsAReusedKeyAsUsage(t *testing.T) {
