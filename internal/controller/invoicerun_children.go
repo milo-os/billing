@@ -122,8 +122,16 @@ func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp bil
 			end = history[i+1].From.UTC()
 		}
 		if history[i].From.UTC().Before(c.Period.End) && end.After(c.Period.Start) {
-			if _, found := run.childOn(history[i].Offer.Name, c); found {
-				partly = true
+			line, found := run.childOn(history[i].Offer.Name, c)
+			if !found {
+				continue
+			}
+			partly = true
+			// One left that morning measured it with another meter, or
+			// billed its meter as plain usage too: the morning can't be
+			// measured with the rest.
+			if ok && (line.Spec.Metric != sp.Spec.Metric || run.meterBilledElsewhere(history[i].Offer.Name, line)) {
+				broken = true
 			}
 		}
 	}
@@ -237,8 +245,12 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 		if err != nil {
 			return nil, fmt.Errorf("child service %s: %w", cp.Child, err)
 		}
+		query, measurable := run.queryOffer(offer, cp, sp)
+		if !measurable {
+			continue
+		}
 		lines, through, err := r.Usage.PriceUsage(ctx, account, invoicerun.Period{Start: from, End: cp.Period.End},
-			[]usagev1alpha1.UsagePricingOffer{{Name: offer, StartTime: metav1.NewTime(from), EndTime: metav1.NewTime(cp.Period.End)}})
+			[]usagev1alpha1.UsagePricingOffer{{Name: query, StartTime: metav1.NewTime(from), EndTime: metav1.NewTime(cp.Period.End)}})
 		if err != nil {
 			return nil, fmt.Errorf("child service %s: %w", cp.Child, err)
 		}
@@ -270,6 +282,28 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 		}
 	}
 	return o, nil
+}
+
+// queryOffer is the Offer a child's usage is read on: the one its rate is
+// from, or, when a preview proposes that one and it isn't published, the
+// latest published Offer the account has been on with the child on the same
+// meter. The usage provider only prices published Offers, and reading
+// usage needs no more than the meter. measurable is false when there's none:
+// a preview of a child that's new on the proposed Offer.
+func (run *accountRun) queryOffer(offer string, cp invoicerun.ChildPeriod, sp billingv1alpha1.ServicePricingSnapshot) (string, bool) {
+	if o, ok := run.offers[offer]; ok && o.Spec.LaunchStage == billingv1alpha1.OfferLaunchStageGA {
+		return offer, true
+	}
+	for i := len(run.history) - 1; i >= 0; i-- {
+		o := run.history[i].Offer
+		if o.Spec.LaunchStage != billingv1alpha1.OfferLaunchStageGA {
+			continue
+		}
+		if line, found := run.childOn(o.Name, cp); found && line.Spec.Metric == sp.Spec.Metric {
+			return o.Name, true
+		}
+	}
+	return "", false
 }
 
 // overage is what priceOverage found: the overage to bill, the periods it

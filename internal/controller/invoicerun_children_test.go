@@ -512,6 +512,57 @@ func TestInvoiceRunHoldsARiseInOverage(t *testing.T) {
 	}
 }
 
+// A child moved to another meter during its master period's first day was
+// measured with the old one that morning: the period can't be measured with
+// either alone, and staff are asked about it.
+func TestInvoiceRunHoldsForAMeterChangedDuringTheDay(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, true)
+	moveTo(t, cl, "acme-v2", "2027-01-15T10:30:00Z", func(o *billingv1alpha1.Offer) {
+		for i := range o.Spec.ServicePricings {
+			if o.Spec.ServicePricings[i].ParentKey != "" {
+				o.Spec.ServicePricings[i].Spec.Metric = "power-kw-v2"
+			}
+		}
+	})
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}}
+	toFebruary(t, cl, usage, "power-overage from 2027-01-15 to 2027-02-14")
+}
+
+// A preview of an Offer that isn't published reads the child's usage on the
+// published Offer that has it on the same meter: the usage provider only
+// prices published Offers.
+func TestQueryOfferInAPreview(t *testing.T) {
+	rack := billingv1alpha1.ServicePricingSnapshot{Name: "rack-v1", Key: "rack", Spec: billingv1alpha1.ServicePricingSpec{
+		ChargeType: billingv1alpha1.ChargeTypeRecurring, Interval: billingv1alpha1.ChargeIntervalMonthly, PricingUnit: "kW",
+	}}
+	offer := func(name string, stage billingv1alpha1.OfferLaunchStage, metric string) *billingv1alpha1.Offer {
+		child := powerOverage()
+		child.Spec.Metric = metric
+		return &billingv1alpha1.Offer{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: billingv1alpha1.OfferSpec{
+			LaunchStage: stage, ServicePricings: []billingv1alpha1.ServicePricingSnapshot{rack, child},
+		}}
+	}
+	cp := invoicerun.ChildPeriod{Child: "power-overage", Parent: "rack"}
+	for name, tc := range map[string]struct {
+		proposed *billingv1alpha1.Offer
+		want     string
+		ok       bool
+	}{
+		"published":                 {proposed: offer("acme-v2", billingv1alpha1.OfferLaunchStageGA, "power-kw"), want: "acme-v2", ok: true},
+		"a draft on the same meter": {proposed: offer("acme-v2", billingv1alpha1.OfferLaunchStageDraft, "power-kw"), want: "acme-v1", ok: true},
+		"a draft on another meter":  {proposed: offer("acme-v2", billingv1alpha1.OfferLaunchStageDraft, "power-kw-v2")},
+	} {
+		history := []invoicerun.OfferAt{{Offer: offer("acme-v1", billingv1alpha1.OfferLaunchStageGA, "power-kw")}, {Offer: tc.proposed}}
+		byName, children := offersAndChildren(history)
+		run := &accountRun{history: history, offers: byName, children: children}
+		sp, _ := run.childOn("acme-v2", cp)
+		if got, ok := run.queryOffer("acme-v2", cp, sp); got != tc.want || ok != tc.ok {
+			t.Errorf("%s: %q %v, want %q %v", name, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
 // A key that's a child on one Offer and plain usage on a later one bills
 // its usage as usage there.
 func TestInvoiceRunBillsAReusedKeyAsUsage(t *testing.T) {
