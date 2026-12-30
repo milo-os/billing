@@ -352,7 +352,9 @@ func TestInvoiceRunKeepsEachPeriodsMaster(t *testing.T) {
 // master period measures it as the invoice will: not for that period.
 func TestChildLineFollowsAProposedOffer(t *testing.T) {
 	with := &billingv1alpha1.Offer{ObjectMeta: metav1.ObjectMeta{Name: "acme-v1"}, Spec: billingv1alpha1.OfferSpec{
-		ServicePricings: []billingv1alpha1.ServicePricingSnapshot{powerOverage()},
+		ServicePricings: []billingv1alpha1.ServicePricingSnapshot{{Name: "rack-v1", Key: "rack", Spec: billingv1alpha1.ServicePricingSpec{
+			ChargeType: billingv1alpha1.ChargeTypeRecurring, Interval: billingv1alpha1.ChargeIntervalMonthly, PricingUnit: "kW",
+		}}, powerOverage()},
 	}}
 	without := &billingv1alpha1.Offer{ObjectMeta: metav1.ObjectMeta{Name: "acme-v2"}}
 	history := []invoicerun.OfferAt{{Offer: with, From: runDay("2026-12-15")}, {Offer: without, From: runDay("2027-01-25")}}
@@ -371,23 +373,33 @@ func TestChildLineFollowsAProposedOffer(t *testing.T) {
 	}
 }
 
-// A child published before billing checked its rate, with tiers, bills as
-// plain usage, as it did before, and never holds the invoice.
+// A child published before billing checked it, with tiers or in another
+// unit from its master, bills as plain usage, as it did before, and never
+// holds the invoice.
 func TestInvoiceRunBillsAnUnmeasurableChildAsUsage(t *testing.T) {
-	cl := switched(t)
-	committedPower(t, cl, true)
-	var offer billingv1alpha1.Offer
-	if err := cl.Get(context.Background(), types.NamespacedName{Name: "acme-v1"}, &offer); err != nil {
-		t.Fatal(err)
-	}
-	offer.Spec.ServicePricings[2].Spec.Rates = []billingv1alpha1.PricingRate{{Tiered: []billingv1alpha1.PricingTierBand{{Rate: "150"}}}}
-	if err := cl.Update(context.Background(), &offer); err != nil {
-		t.Fatal(err)
-	}
-	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}}
-	toFebruary(t, cl, usage)
-	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); !strings.Contains(got, "Usage Power Overage 999.00 2027-01-15/2027-02-15") || strings.Contains(got, "committed") {
-		t.Fatalf("15 February:\n%s", got)
+	for name, change := range map[string]func(*billingv1alpha1.ServicePricingSnapshot){
+		"tiered": func(sp *billingv1alpha1.ServicePricingSnapshot) {
+			sp.Spec.Rates = []billingv1alpha1.PricingRate{{Tiered: []billingv1alpha1.PricingTierBand{{Rate: "150"}}}}
+		},
+		"another unit": func(sp *billingv1alpha1.ServicePricingSnapshot) { sp.Spec.PricingUnit = "kWh" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cl := switched(t)
+			committedPower(t, cl, true)
+			var offer billingv1alpha1.Offer
+			if err := cl.Get(context.Background(), types.NamespacedName{Name: "acme-v1"}, &offer); err != nil {
+				t.Fatal(err)
+			}
+			change(&offer.Spec.ServicePricings[2])
+			if err := cl.Update(context.Background(), &offer); err != nil {
+				t.Fatal(err)
+			}
+			usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}}
+			toFebruary(t, cl, usage)
+			if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); !strings.Contains(got, "Usage Power Overage 999.00 2027-01-15/2027-02-15") || strings.Contains(got, "committed") {
+				t.Fatalf("15 February:\n%s", got)
+			}
+		})
 	}
 }
 

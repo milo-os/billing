@@ -30,7 +30,7 @@ func offersAndChildren(offers []invoicerun.OfferAt) (map[string]*billingv1alpha1
 	for _, at := range offers {
 		byName[at.Offer.Name] = at.Offer
 		for _, sp := range at.Offer.Spec.ServicePricings {
-			if !isChild(sp) {
+			if !isChild(at.Offer, sp) {
 				continue
 			}
 			c := invoicerun.Child{Key: validation.SnapshotServiceKey(sp), ParentKey: sp.ParentKey}
@@ -44,15 +44,20 @@ func offersAndChildren(offers []invoicerun.OfferAt) (map[string]*billingv1alpha1
 }
 
 // isChild reports whether an Offer line is a child service billing
-// measures: a Usage line with a parent and one flat rate. One published
-// before billing checked the rate bills as plain usage, so it never holds
-// an invoice.
-func isChild(sp billingv1alpha1.ServicePricingSnapshot) bool {
+// measures: a Usage line with one flat rate whose parent is a Recurring line
+// on the same Offer in the same unit. One published before billing checked
+// those bills as plain usage, so it never holds an invoice.
+func isChild(o *billingv1alpha1.Offer, sp billingv1alpha1.ServicePricingSnapshot) bool {
 	if sp.ParentKey == "" || sp.Spec.ChargeType != billingv1alpha1.ChargeTypeUsage {
 		return false
 	}
-	_, err := childRate(sp)
-	return err == nil
+	if _, err := childRate(sp); err != nil {
+		return false
+	}
+	return slices.ContainsFunc(o.Spec.ServicePricings, func(p billingv1alpha1.ServicePricingSnapshot) bool {
+		return validation.SnapshotServiceKey(p) == sp.ParentKey && p.Spec.ChargeType == billingv1alpha1.ChargeTypeRecurring &&
+			p.Spec.PricingUnit == sp.Spec.PricingUnit
+	})
 }
 
 // childKeysByOffer is the keys of the child services on each Offer, by
@@ -62,7 +67,7 @@ func childKeysByOffer(offers map[string]*billingv1alpha1.Offer) map[string]map[s
 	out := map[string]map[string]bool{}
 	for name, o := range offers {
 		for _, sp := range o.Spec.ServicePricings {
-			if !isChild(sp) {
+			if !isChild(o, sp) {
 				continue
 			}
 			if out[name] == nil {
@@ -137,7 +142,7 @@ func (run *accountRun) childOn(name string, c invoicerun.ChildPeriod) (billingv1
 		return billingv1alpha1.ServicePricingSnapshot{}, false
 	}
 	for _, line := range o.Spec.ServicePricings {
-		if line.ParentKey == c.Parent && validation.SnapshotServiceKey(line) == c.Child && isChild(line) {
+		if line.ParentKey == c.Parent && validation.SnapshotServiceKey(line) == c.Child && isChild(o, line) {
 			return line, true
 		}
 	}
@@ -154,7 +159,7 @@ func (run *accountRun) meterBilledElsewhere(name string, child billingv1alpha1.S
 	key := validation.SnapshotServiceKey(child)
 	for _, line := range o.Spec.ServicePricings {
 		if line.Spec.ChargeType == billingv1alpha1.ChargeTypeUsage && line.Spec.Metric == child.Spec.Metric &&
-			validation.SnapshotServiceKey(line) != key && !isChild(line) {
+			validation.SnapshotServiceKey(line) != key && !isChild(o, line) {
 			return true
 		}
 	}
