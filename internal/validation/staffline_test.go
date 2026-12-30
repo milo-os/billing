@@ -209,6 +209,7 @@ func TestValidateStaffLines(t *testing.T) {
 		{name: "an item that isn't there", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.ServicePricing = "gone-v1" }), wantErr: "Not found"},
 		{name: "no description", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.Description = " " }), wantErr: "a description is required"},
 		{name: "a service key", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.ServiceKey = "rack" }), wantErr: "only lines billing writes"},
+		{name: "a parent", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.ParentKey = "rack" }), wantErr: "only a child service's overage lines"},
 		{name: "untaxed without saying why", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) { l.TaxCode = billingv1alpha1.NontaxableTaxCode }), wantErr: "needs a note saying why"},
 		{name: "untaxed, with why", line: remoteHands(func(l *billingv1alpha1.InvoiceLine) {
 			l.TaxCode, l.Note = billingv1alpha1.NontaxableTaxCode, "Reimbursed shipping"

@@ -508,6 +508,25 @@ An example: a customer reserves 10 kW of power in Dallas, billed monthly in
 advance. Anything above 10 kW in the period bills as power overage in
 Dallas, on the next invoice.
 
+How it's measured:
+
+- The child is priced in its master's unit, and the master's quantity is
+  what's included. The child's meter reports the master's unit for the
+  whole period, such as peak kW, so 12 kW at peak on a 10 kW reservation
+  bills 2 kW. Billing measures each master period with one query, so the
+  meter's aggregation covers the whole period.
+- The child's pricing has one flat rate for all its usage. Billing works
+  out the overage and its amount itself, with the child line's discount.
+- A master period is measured once it has ended, if it started on or after
+  the day billing's usage starts. Usage that arrives late tops it up on a
+  later invoice, for 30 days after the period ends, like any late usage.
+- The overage line's `parentKey` is the master's key. It follows the
+  master's lines on the invoice, and is at the master's location.
+- The child's meter is left out of the account's usage lines, so its usage
+  is never billed at the child's rate as well.
+- An Offer whose child has more than one rate, a tiered or matched rate,
+  or a unit that isn't its master's isn't published.
+
 ### One-Time Fees and Staff Lines
 
 **One-time fees agreed with the customer** stay on the Offer, as one-time

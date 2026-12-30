@@ -205,6 +205,14 @@ spec:
                         stays on the draft and isn't copied to the customer's Invoice.
                       maxLength: 1000
                       type: string
+                    parentKey:
+                      description: |-
+                        ParentKey is set on a child service's overage line: the key of its
+                        master service, such as the power reservation power overage is
+                        measured against. The line follows the master's lines, and portals
+                        show it under them. Its period is the master's period.
+                      maxLength: 63
+                      type: string
                     period:
                       description: |-
                         Period is what the line bills for: a service's period, or a usage

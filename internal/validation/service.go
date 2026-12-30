@@ -200,6 +200,37 @@ const parentNotUsageMessage = "only a Usage line can be a child service"
 
 const parentNotRecurringMessage = "a child service's parent must be a Recurring fee"
 
+// validateChildPricings checks what a child service's pricing needs to be
+// measured against its master's commitment: one flat rate for all its usage,
+// and the master's unit, so the master's quantity is what's included.
+func validateChildPricings(pricings []billingv1alpha1.ServicePricingSnapshot, fldPath *field.Path) field.ErrorList {
+	byKey := make(map[string]billingv1alpha1.ServicePricingSnapshot, len(pricings))
+	for _, p := range pricings {
+		byKey[SnapshotServiceKey(p)] = p
+	}
+	var allErrs field.ErrorList
+	for i, p := range pricings {
+		if p.ParentKey == "" || p.Spec.ChargeType != billingv1alpha1.ChargeTypeUsage {
+			continue
+		}
+		path := fldPath.Index(i)
+		rates := p.Spec.Rates
+		if len(rates) != 1 || rates[0].Match != nil || rates[0].Flat == "" {
+			allErrs = append(allErrs, field.Invalid(path.Child("name"), p.Name, childRateMessage))
+		}
+		parent, ok := byKey[p.ParentKey]
+		if ok && parent.Spec.ChargeType == billingv1alpha1.ChargeTypeRecurring && parent.Spec.PricingUnit != p.Spec.PricingUnit {
+			allErrs = append(allErrs, field.Invalid(path.Child("name"), p.Name, fmt.Sprintf(
+				"a child service is priced in its parent's unit, so the parent's quantity is what's included: %q isn't %q",
+				p.Spec.PricingUnit, parent.Spec.PricingUnit)))
+		}
+	}
+	return allErrs
+}
+
+const childRateMessage = "a child service's pricing needs one flat rate that matches all usage: " +
+	"it bills what's above its parent's quantity at that rate"
+
 // ServiceLineProblems returns what's wrong with the service fields of an
 // Offer's snapshots, which depend on each pricing's charge type: one
 // message per line, for the Offer's conditions. Empty when nothing is.
@@ -222,6 +253,7 @@ func ServiceLineProblems(pricings []billingv1alpha1.ServicePricingSnapshot) []st
 	}
 	errs := validateServiceLines(refs, field.NewPath("spec", "servicePricings"))
 	errs = append(errs, validateServiceLineChargeTypes(refs, chargeTypes, field.NewPath("spec", "servicePricings"))...)
+	errs = append(errs, validateChildPricings(pricings, field.NewPath("spec", "servicePricings"))...)
 	msgs := make([]string, 0, len(errs))
 	for _, e := range errs {
 		msgs = append(msgs, e.Error())

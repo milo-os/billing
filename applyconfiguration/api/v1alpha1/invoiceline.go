@@ -37,6 +37,11 @@ type InvoiceLineApplyConfiguration struct {
 	// dimension value, as "<dimension>=<value>", such as "region=us-east".
 	// Unset for the catch-all rate and a price with one rate.
 	Rate *string `json:"rate,omitempty"`
+	// ParentKey is set on a child service's overage line: the key of its
+	// master service, such as the power reservation power overage is
+	// measured against. The line follows the master's lines, and portals
+	// show it under them. Its period is the master's period.
+	ParentKey *string `json:"parentKey,omitempty"`
 	// Period is what the line bills for: a service's period, or a usage
 	// period. Every billing line has one. On a Staff line it's the service
 	// period, in whole UTC days, and defaults to the account's current
@@ -121,6 +126,14 @@ func (b *InvoiceLineApplyConfiguration) WithLocation(value string) *InvoiceLineA
 // If called multiple times, the Rate field is set to the value of the last call.
 func (b *InvoiceLineApplyConfiguration) WithRate(value string) *InvoiceLineApplyConfiguration {
 	b.Rate = &value
+	return b
+}
+
+// WithParentKey sets the ParentKey field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ParentKey field is set to the value of the last call.
+func (b *InvoiceLineApplyConfiguration) WithParentKey(value string) *InvoiceLineApplyConfiguration {
+	b.ParentKey = &value
 	return b
 }
 

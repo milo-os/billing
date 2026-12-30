@@ -32,6 +32,10 @@ type accountRun struct {
 	billedBefore, usageStart time.Time
 	services                 []invoicerun.Service
 	pricings                 map[string]billingv1alpha1.ServicePricingSnapshot
+	// offers is the Offers in the account's history, by name, and
+	// children its child services on any of them.
+	offers   map[string]*billingv1alpha1.Offer
+	children []invoicerun.Child
 	// places is what customers call each Location the services are at.
 	places map[string]string
 	// separate is the account's separate invoices that bill services. What
@@ -48,6 +52,8 @@ type builtInvoice struct {
 	draftLines        []billingv1alpha1.InvoiceLine
 	periods           []invoicerun.Period
 	usage             []invoicerun.PricedUsage
+	// childPeriods is the master periods child services are measured over.
+	childPeriods []invoicerun.ChildPeriod
 	// usageThrough is how far the usage is complete, and usageErr why there
 	// isn't any.
 	usageThrough time.Time
@@ -96,18 +102,26 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 	inv.periods = invoicerun.UsagePeriods(date, run.usageStart, invoiced, run.reopened(drafts, date))
 	account := types.NamespacedName{Namespace: run.be.Namespace, Name: run.be.Spec.BillingAccountRef.Name}
 	var rates map[string]usageRate
-	inv.usage, rates, inv.usageThrough, inv.usageErr = r.priceUsage(ctx, account, inv.periods, run.be.Status.Offers, run.pricings)
-
-	var err error
-	inv.lines, err = invoicerun.Lines(invoicerun.Input{
+	inv.usage, rates, inv.usageThrough, inv.usageErr = r.priceUsage(ctx, account, inv.periods, run.be.Status.Offers, run.pricings, childKeys(run.children))
+	in := invoicerun.Input{
 		Date:         date,
 		InvoiceDay:   int(run.be.Spec.InvoiceDay),
 		EarlierDays:  earlierDays(run.be),
 		Services:     run.services,
-		Usage:        usageToBill(inv.usage, drafts, date),
-		Billed:       run.billed(drafts, date),
 		BilledBefore: run.billedBefore,
-	})
+	}
+	inv.childPeriods = in.ChildPeriods(run.usageStart, run.children, invoiced, run.reopened(drafts, date))
+	overage, through, err := r.priceOverage(ctx, account, inv.childPeriods, run, rates)
+	if err != nil && inv.usageErr == nil {
+		inv.usageErr = err
+	}
+	if len(inv.childPeriods) > 0 && err == nil && (inv.usageThrough.IsZero() || through.Before(inv.usageThrough)) {
+		inv.usageThrough = through
+	}
+
+	in.Usage = usageToBill(append(slices.Clone(inv.usage), overage...), drafts, date)
+	in.Billed = run.billed(drafts, date)
+	inv.lines, err = invoicerun.Lines(in)
 	if err != nil {
 		return nil, fmt.Errorf("working out the invoice for %s: %w", date.Format(time.DateOnly), err)
 	}
@@ -119,7 +133,7 @@ func (r *InvoiceRunReconciler) build(ctx context.Context, run *accountRun, draft
 // usage period on it, such as the first invoice after the switch, there's
 // none to wait for.
 func (inv *builtInvoice) complete() bool {
-	return len(inv.periods) == 0 || !inv.usageThrough.Before(inv.date)
+	return len(inv.periods) == 0 && len(inv.childPeriods) == 0 || !inv.usageThrough.Before(inv.date)
 }
 
 // missingDays is the hold of an invoice whose usage isn't all in.

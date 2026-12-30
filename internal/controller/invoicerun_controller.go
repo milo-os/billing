@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -289,6 +290,7 @@ func (r *InvoiceRunReconciler) accountRun(ctx context.Context, be *billingv1alph
 	if err != nil {
 		return nil, 0, err
 	}
+	byName, children := offersAndChildren(be, offers)
 	anchor, retry, err := r.periodAnchor(ctx, be)
 	if err != nil || retry > 0 {
 		return nil, retry, err
@@ -310,7 +312,7 @@ func (r *InvoiceRunReconciler) accountRun(ctx context.Context, be *billingv1alph
 	}
 	run = &accountRun{
 		be: be, now: now, own: start.own, since: start.since, billedBefore: billedBefore, usageStart: usageStart,
-		services: services, pricings: pricings, separate: separate,
+		services: services, pricings: pricings, separate: separate, offers: byName, children: children,
 	}
 	if run.voided, err = r.voidedDrafts(ctx, be.Namespace); err != nil {
 		return nil, 0, err
@@ -802,16 +804,17 @@ func (r *InvoiceRunReconciler) nextOffer(ctx context.Context, be *billingv1alpha
 	return &invoicerun.OfferAt{Offer: &offer, From: from, MadeAt: madeAt}, nil
 }
 
-// usageRate is a usage price's line metadata, by its key.
+// usageRate is a usage price's line metadata, by its key. parentKey and
+// location are a child service's master and where it is.
 type usageRate struct {
-	serviceKey, pricing, rate, unit, meter string
+	serviceKey, pricing, rate, unit, meter, parentKey, location string
 }
 
 // priceUsage prices each usage period from the Offers over it. It returns
 // the usage, each price's metadata, and how far usage is complete: the
 // earliest any query reported.
 func (r *InvoiceRunReconciler) priceUsage(ctx context.Context, account types.NamespacedName, periods []invoicerun.Period,
-	history []billingv1alpha1.OfferPeriod, pricings map[string]billingv1alpha1.ServicePricingSnapshot) (
+	history []billingv1alpha1.OfferPeriod, pricings map[string]billingv1alpha1.ServicePricingSnapshot, children map[string]bool) (
 	[]invoicerun.PricedUsage, map[string]usageRate, time.Time, error) {
 	rates := map[string]usageRate{}
 	var (
@@ -830,6 +833,11 @@ func (r *InvoiceRunReconciler) priceUsage(ctx context.Context, account types.Nam
 			complete = through
 		}
 		for _, l := range lines {
+			if children[l.ServiceKey] {
+				// A child service's usage is billed over its master's
+				// periods, as overage: see priceOverage.
+				continue
+			}
 			rate := ""
 			if l.Match != nil {
 				rate = l.Match.Dimension + "=" + l.Match.Value
@@ -963,7 +971,8 @@ func invoiceLines(lines []invoicerun.Line, run *accountRun, rates map[string]usa
 		pricing := serviceOf[l.Key].Pricing
 		il.ServiceKey, il.Location = l.Key, serviceOf[l.Key].Location
 		if r, ok := rates[l.Key]; ok {
-			pricing, il.ServiceKey, il.Rate, il.Unit, il.Location = r.pricing, r.serviceKey, r.rate, r.unit, ""
+			pricing, il.ServiceKey, il.Rate, il.Unit, il.Location = r.pricing, r.serviceKey, r.rate, r.unit, r.location
+			il.ParentKey = r.parentKey
 		}
 		il.ServicePricing = pricing
 		sp, ok := run.pricings[pricing]
@@ -980,12 +989,60 @@ func invoiceLines(lines []invoicerun.Line, run *accountRun, rates map[string]usa
 			name += " (" + il.Rate[strings.Index(il.Rate, "=")+1:] + ")"
 		}
 		il.Description = describe(name, l.Kind)
+		if l.Kind == invoicerun.KindOverage || l.Kind == invoicerun.KindLateOverage {
+			il.Description = describeOverage(name, l, il.Unit)
+		}
 		if l.Kind == invoicerun.KindPeriod || l.Kind == invoicerun.KindOnce {
 			if q, ok := new(big.Rat).SetString(il.Quantity); ok && q.Sign() > 0 {
 				il.UnitAmount = new(big.Rat).Quo(l.Amount, q).FloatString(2)
 			}
 		}
 		out = append(out, il)
+	}
+	return underParents(out)
+}
+
+// describeOverage says what a child service's overage line is above.
+func describeOverage(name string, l invoicerun.Line, unit string) string {
+	committed := strconv.FormatInt(l.Commitment, 10)
+	if unit != "" {
+		committed += " " + unit
+	}
+	if l.Kind == invoicerun.KindLateOverage {
+		return name + ", above " + committed + " committed, usage that arrived after its invoice"
+	}
+	return name + ", above " + committed + " committed"
+}
+
+// underParents moves each child service's lines to just after its
+// master's, so they sit under it on the invoice. A child whose master has
+// no line on this invoice stays where it is.
+func underParents(lines []billingv1alpha1.InvoiceLine) []billingv1alpha1.InvoiceLine {
+	var children []billingv1alpha1.InvoiceLine
+	out := make([]billingv1alpha1.InvoiceLine, 0, len(lines))
+	for _, l := range lines {
+		if l.ParentKey != "" {
+			children = append(children, l)
+			continue
+		}
+		out = append(out, l)
+	}
+	for _, c := range children {
+		at := -1
+		for i, l := range out {
+			if l.ParentKey == "" && l.Source == billingv1alpha1.InvoiceLineSourceService && l.ServiceKey == c.ParentKey {
+				at = i
+			}
+		}
+		if at < 0 {
+			out = append(out, c)
+			continue
+		}
+		// After the master's lines and the children already under it.
+		for at+1 < len(out) && out[at+1].ParentKey == c.ParentKey {
+			at++
+		}
+		out = slices.Insert(out, at+1, c)
 	}
 	return out
 }

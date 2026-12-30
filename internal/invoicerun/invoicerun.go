@@ -59,6 +59,12 @@ const (
 	// KindLateUsage is usage that arrived after its period was invoiced,
 	// billed on the next invoice for its own period.
 	KindLateUsage Kind = "LateUsage"
+	// KindOverage is a child service's usage above its master's commitment
+	// over one of the master's periods.
+	KindOverage Kind = "Overage"
+	// KindLateOverage is overage that arrived after its master's period
+	// was invoiced.
+	KindLateOverage Kind = "LateOverage"
 )
 
 // LateUsageWindow is how long after a usage period ends its usage can
@@ -150,6 +156,10 @@ type PricedUsage struct {
 	// AmountBeforeDiscounts and Discount are what the usage costs.
 	AmountBeforeDiscounts *big.Rat
 	Discount              *big.Rat
+	// Overage is set for a child service's usage above its master's
+	// Commitment, over one of the master's periods (see Overage).
+	Overage    bool
+	Commitment int64
 }
 
 // BilledLine is what an invoice that isn't voided already billed for a
@@ -174,6 +184,8 @@ type Line struct {
 	Period Period
 	// Quantity is the service's quantity or the usage, for the line.
 	Quantity string
+	// Commitment is the master's quantity an overage line is above.
+	Commitment int64
 	// Amount is before the discount, and Discount what comes off it, both
 	// rounded to the cent. Negative for a credit.
 	Amount   *big.Rat
