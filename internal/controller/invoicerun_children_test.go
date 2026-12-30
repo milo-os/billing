@@ -168,7 +168,9 @@ func TestInvoiceRunBillsChildOverage(t *testing.T) {
 }
 
 // toFebruary runs the account to its 15 February invoice and sends it.
-func toFebruary(t *testing.T, cl client.Client, usage *powerUsage) {
+// With unmeasured set, it's held instead for a child period billing
+// couldn't measure, and staff release it.
+func toFebruary(t *testing.T, cl client.Client, usage *powerUsage, unmeasured ...string) {
 	t.Helper()
 	usage.complete = runDay("2027-01-10")
 	reconcileRun(t, cl, usage, "2027-01-10T09:00:00Z")
@@ -176,7 +178,20 @@ func toFebruary(t *testing.T, cl client.Client, usage *powerUsage) {
 	reconcileRun(t, cl, usage, "2027-01-15T01:00:01Z")
 	usage.complete = runDay("2027-02-15T02:00:00Z")
 	reconcileRun(t, cl, usage, "2027-02-15T04:00:00Z")
-	if got := getDraft(t, cl, "acme-2027-02-15"); got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseFrozen {
+	got := getDraft(t, cl, "acme-2027-02-15")
+	if len(unmeasured) > 0 {
+		if got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseHeld || len(got.Status.Holds) != 1 ||
+			got.Status.Holds[0].Check != InvoiceDraftHoldChildNotMeasured || !strings.Contains(got.Status.Holds[0].Message, unmeasured[0]) {
+			t.Fatalf("15 February: phase %s, holds %+v; want held for %s", got.Status.Phase, got.Status.Holds, unmeasured[0])
+		}
+		// Released, it's sent as it is.
+		got.Spec.Release = true
+		if err := cl.Update(context.Background(), got); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if got.Status.Phase != billingv1alpha1.InvoiceDraftPhaseFrozen {
 		t.Fatalf("15 February: phase = %s, want Frozen\n%s", got.Status.Phase, showDraft(got))
 	}
 }
@@ -189,7 +204,7 @@ func TestInvoiceRunStopsOverageWhenTheChildIsDropped(t *testing.T) {
 	committedPower(t, cl, true)
 	moveTo(t, cl, "acme-v2", "2027-02-01", withoutChild)
 	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5", "2027-02-15": "3.5"}, powerOn: map[string]bool{"acme-v1": true}}
-	toFebruary(t, cl, usage)
+	toFebruary(t, cl, usage, "power-overage from 2027-01-15 to 2027-02-14")
 	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); strings.Contains(got, "Power") {
 		t.Fatalf("15 February bills power for a period the child was dropped in:\n%s", got)
 	}
@@ -213,7 +228,7 @@ func TestInvoiceRunStartsOverageFromTheNextMasterPeriod(t *testing.T) {
 		o.Spec.ServicePricings = append(o.Spec.ServicePricings, powerOverage())
 	})
 	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5", "2027-02-15": "4"}, powerOn: map[string]bool{"acme-v2": true}}
-	toFebruary(t, cl, usage)
+	toFebruary(t, cl, usage, "power-overage from 2027-01-15 to 2027-02-14")
 	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); strings.Contains(got, "Power") {
 		t.Fatalf("15 February measures power from before the child was on:\n%s", got)
 	}
@@ -364,11 +379,11 @@ func TestChildLineFollowsAProposedOffer(t *testing.T) {
 		history: history, offers: byName, children: children,
 	}
 	cp := invoicerun.ChildPeriod{Child: "power-overage", Parent: "rack", Period: invoicerun.Period{Start: runDay("2027-01-15"), End: runDay("2027-02-15")}}
-	if _, _, _, ok := run.childLine(cp); ok {
+	if _, _, _, ok, _ := run.childLine(cp); ok {
 		t.Error("measured over a period the proposed Offer drops the child in")
 	}
 	cp.Period = invoicerun.Period{Start: runDay("2026-12-15"), End: runDay("2027-01-15")}
-	if offer, _, _, ok := run.childLine(cp); !ok || offer != "acme-v1" {
+	if offer, _, _, ok, _ := run.childLine(cp); !ok || offer != "acme-v1" {
 		t.Errorf("the period before the change: offer %q, ok %v", offer, ok)
 	}
 }
@@ -448,7 +463,7 @@ func TestInvoiceRunDoesNotMeasureAMeterBilledAsUsage(t *testing.T) {
 		}
 	})
 	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}, powerOn: map[string]bool{"acme-v1": true}}
-	toFebruary(t, cl, usage)
+	toFebruary(t, cl, usage, "power-overage from 2027-01-15 to 2027-02-14")
 	if got := showDraft(getDraft(t, cl, "acme-2027-02-15")); strings.Contains(got, "committed") {
 		t.Errorf("measured overage over a period its meter changed in:\n%s", got)
 	}

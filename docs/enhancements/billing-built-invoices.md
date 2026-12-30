@@ -542,6 +542,11 @@ How it's measured:
   already billed as plain usage, when the child's meter changes during it,
   or when another line bills that meter as plain usage during it. Its usage
   is billed once, the way it already was.
+- A master period the child was on for but billing couldn't measure, for
+  any of these reasons, holds the first invoice after it ends
+  (`ChildNotMeasured`), naming the child and the period. Billing bills no
+  overage for it, so staff add a line for any that's owed and release the
+  invoice. Later invoices aren't held for it again.
 
 ### One-Time Fees and Staff Lines
 

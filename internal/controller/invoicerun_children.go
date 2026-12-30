@@ -89,10 +89,12 @@ func childKeysByOffer(offers map[string]*billingv1alpha1.Offer) map[string]map[s
 // of its from until the day of the next one's, in whole UTC days as
 // services are: an account moved during the day has the new Offer's
 // services from that midnight. from is when its usage is measured from
-// (see measuredFrom).
-func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp billingv1alpha1.ServicePricingSnapshot, from time.Time, ok bool) {
+// (see measuredFrom). partly is set when the child was on any Offer in
+// effect during the period, measured or not.
+func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp billingv1alpha1.ServicePricingSnapshot, from time.Time, ok, partly bool) {
 	history := run.history
 	day := func(i int) time.Time { return history[i].From.UTC().Truncate(24 * time.Hour) }
+	broken := false
 	for i := range history {
 		if !day(i).Before(c.Period.End) {
 			break
@@ -101,16 +103,21 @@ func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp bil
 			continue
 		}
 		line, found := run.childOn(history[i].Offer.Name, c)
+		partly = partly || found
 		if !found || ok && line.Spec.Metric != sp.Spec.Metric || run.meterBilledElsewhere(history[i].Offer.Name, line) {
 			// Not on for all of it, measured with another meter part of
 			// it, or its meter billed as plain usage too.
-			return "", billingv1alpha1.ServicePricingSnapshot{}, time.Time{}, false
+			broken = true
+			continue
 		}
 		if !ok {
 			offer, sp, from, ok = history[i].Offer.Name, line, run.measuredFrom(c, i), true
 		}
 	}
-	return offer, sp, from, ok
+	if broken {
+		return "", billingv1alpha1.ServicePricingSnapshot{}, time.Time{}, false, partly
+	}
+	return offer, sp, from, ok, partly
 }
 
 // measuredFrom is when a child is measured from over its master period,
@@ -186,38 +193,39 @@ func billedAsUsage(billed []invoicerun.BilledLine, cp invoicerun.ChildPeriod) bo
 // The whole period is one query on that Offer, so the meter's aggregation,
 // such as the peak, covers the whole period.
 func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.NamespacedName, periods []invoicerun.ChildPeriod,
-	run *accountRun, billed []invoicerun.BilledLine, rates map[string]usageRate) ([]invoicerun.PricedUsage, []invoicerun.ChildPeriod, time.Time, error) {
-	var (
-		out      []invoicerun.PricedUsage
-		measured []invoicerun.ChildPeriod
-		complete time.Time
-	)
+	run *accountRun, billed []invoicerun.BilledLine, rates map[string]usageRate) (*overage, error) {
+	o := &overage{}
 	if len(periods) == 0 {
-		return nil, nil, complete, nil
+		return o, nil
 	}
 	if r.Usage == nil {
-		return nil, nil, complete, fmt.Errorf("no usage provider")
+		return nil, fmt.Errorf("no usage provider")
 	}
 	locations := map[string]string{}
 	for _, s := range run.services {
 		locations[s.Key] = s.Location
 	}
 	for _, cp := range periods {
-		offer, sp, from, ok := run.childLine(cp)
-		if !ok || billedAsUsage(billed, cp) {
+		offer, sp, from, ok, partly := run.childLine(cp)
+		if asUsage := billedAsUsage(billed, cp); !ok || asUsage {
+			if (partly || asUsage) && !cp.Late {
+				// Staff see it once, on the first invoice after the
+				// period, and add a line for any overage owed.
+				o.unmeasured = append(o.unmeasured, cp)
+			}
 			continue
 		}
 		rate, err := childRate(sp)
 		if err != nil {
-			return nil, nil, complete, fmt.Errorf("child service %s: %w", cp.Child, err)
+			return nil, fmt.Errorf("child service %s: %w", cp.Child, err)
 		}
 		lines, through, err := r.Usage.PriceUsage(ctx, account, invoicerun.Period{Start: from, End: cp.Period.End},
 			[]usagev1alpha1.UsagePricingOffer{{Name: offer, StartTime: metav1.NewTime(from), EndTime: metav1.NewTime(cp.Period.End)}})
 		if err != nil {
-			return nil, nil, complete, fmt.Errorf("child service %s: %w", cp.Child, err)
+			return nil, fmt.Errorf("child service %s: %w", cp.Child, err)
 		}
-		if complete.IsZero() || through.Before(complete) {
-			complete = through
+		if o.complete.IsZero() || through.Before(o.complete) {
+			o.complete = through
 		}
 		used := new(big.Rat)
 		for _, l := range lines {
@@ -226,7 +234,7 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 			}
 			q, ok := new(big.Rat).SetString(l.Quantity)
 			if !ok {
-				return nil, nil, complete, fmt.Errorf("child service %s: usage %q isn't a decimal", cp.Child, l.Quantity)
+				return nil, fmt.Errorf("child service %s: usage %q isn't a decimal", cp.Child, l.Quantity)
 			}
 			used.Add(used, q)
 		}
@@ -234,16 +242,46 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 		if sp.Discount != nil {
 			discount = int64(sp.Discount.Percentage)
 		}
-		measured = append(measured, cp)
+		o.measured = append(o.measured, cp)
 		u := invoicerun.Overage(cp, used, rate, discount)
 		u.Key, u.Meter, u.Name, u.Unit = overageKey(cp.Child), sp.Spec.Metric, lineDescription(sp), sp.Spec.PricingUnit
-		out = append(out, u)
+		o.usage = append(o.usage, u)
 		rates[periodRateKey(u.Key, cp.Period)] = usageRate{
 			serviceKey: cp.Child, pricing: sp.Name, unit: sp.Spec.PricingUnit, meter: sp.Spec.Metric,
 			parentKey: cp.Parent, location: locations[cp.Parent],
 		}
 	}
-	return out, measured, complete, nil
+	return o, nil
+}
+
+// overage is what priceOverage found: the overage to bill, the periods it
+// measured, the ones it couldn't that staff should look at, and how far
+// usage is complete, zero when it made no query.
+type overage struct {
+	usage      []invoicerun.PricedUsage
+	measured   []invoicerun.ChildPeriod
+	unmeasured []invoicerun.ChildPeriod
+	complete   time.Time
+}
+
+// InvoiceDraftHoldChildNotMeasured holds the first invoice after a master
+// period a child service was on for, when billing couldn't measure it: the
+// child was added, dropped or moved to another meter part way through, or
+// part of its usage was already billed as plain usage. Billing bills no
+// overage for it, so nothing is billed twice; staff add a line for any
+// that's owed.
+const InvoiceDraftHoldChildNotMeasured = "ChildNotMeasured"
+
+// unmeasuredHold says which children's periods weren't measured.
+func unmeasuredHold(periods []invoicerun.ChildPeriod) billingv1alpha1.InvoiceDraftHold {
+	var each []string
+	for _, cp := range periods {
+		each = append(each, fmt.Sprintf("%s from %s to %s", cp.Child, cp.Period.Start.Format(time.DateOnly),
+			cp.Period.End.AddDate(0, 0, -1).Format(time.DateOnly)))
+	}
+	return billingv1alpha1.InvoiceDraftHold{Check: InvoiceDraftHoldChildNotMeasured, Message: "overage for " + strings.Join(each, ", ") +
+		" wasn't measured: the service changed part way through the period, or part of its usage was billed another way. " +
+		"Add a line for any overage owed, then release the invoice."}
 }
 
 // overageKey is what the run knows a child's overage by: apart from its
