@@ -79,7 +79,7 @@ func Check(in CheckInput, limits Limits) []Finding {
 	if on(CheckLateUsage, limits.LateUsage) {
 		late := new(big.Rat)
 		for _, l := range in.Lines {
-			if l.Kind == KindLateUsage {
+			if l.Kind == KindLateUsage || l.Kind == KindLateOverage {
 				late.Add(late, net(l.Amount, l.Discount))
 			}
 		}

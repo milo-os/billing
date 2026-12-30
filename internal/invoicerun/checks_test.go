@@ -93,6 +93,10 @@ func TestCheck(t *testing.T) {
 		in:   CheckInput{Lines: []Line{line(KindLateUsage, SourceUsage, "60"), line(KindLateUsage, SourceUsage, "40.01"), line(KindUsage, SourceUsage, "900")}},
 		want: []string{"LateUsage: $100.01 of usage arrived after the invoice for its period went out, over the limit of $100.00"},
 	}, {
+		name: "late overage counts as late usage",
+		in:   CheckInput{Lines: []Line{line(KindLateUsage, SourceUsage, "60"), line(KindLateOverage, SourceUsage, "50000"), line(KindOverage, SourceUsage, "900")}},
+		want: []string{"LateUsage: $50060.00 of usage arrived after the invoice for its period went out, over the limit of $100.00"},
+	}, {
 		name: "a large first invoice",
 		in:   CheckInput{First: true, Lines: []Line{line(KindPeriod, SourceService, "4000"), line(KindUsage, SourceUsage, "1000.01")}},
 		want: []string{"LargeFirstInvoice: it's the account's first invoice and comes to $5000.01, over the limit of $5000.00"},
