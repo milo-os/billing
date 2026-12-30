@@ -74,7 +74,7 @@ func usageLines(usage []PricedUsage, billed ledger) []Line {
 		}
 		kind := KindUsage
 		switch {
-		case u.Overage && wasBilled:
+		case u.Overage && (wasBilled || u.Late):
 			kind = KindLateOverage
 		case u.Overage:
 			kind = KindOverage

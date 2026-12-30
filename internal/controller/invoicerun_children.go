@@ -18,20 +18,16 @@ import (
 )
 
 // offersAndChildren is the Offers in the account's history by name, and
-// the child services on any of them, each once.
-func offersAndChildren(be *billingv1alpha1.BillingEntitlement, offers []invoicerun.OfferAt) (map[string]*billingv1alpha1.Offer, []invoicerun.Child) {
+// the child services on any of them, each once. offers is the history the
+// run bills from, with the Offer the account is moving onto, or a preview
+// proposes, last.
+func offersAndChildren(offers []invoicerun.OfferAt) (map[string]*billingv1alpha1.Offer, []invoicerun.Child) {
 	byName := map[string]*billingv1alpha1.Offer{}
-	for _, at := range offers {
-		byName[at.Offer.Name] = at.Offer
-	}
 	seen := map[invoicerun.Child]bool{}
 	var children []invoicerun.Child
-	for _, o := range be.Status.Offers {
-		offer, ok := byName[o.Name]
-		if !ok {
-			continue
-		}
-		for _, sp := range offer.Spec.ServicePricings {
+	for _, at := range offers {
+		byName[at.Offer.Name] = at.Offer
+		for _, sp := range at.Offer.Spec.ServicePricings {
 			if sp.ParentKey == "" || sp.Spec.ChargeType != billingv1alpha1.ChargeTypeUsage {
 				continue
 			}
@@ -75,7 +71,7 @@ func childKeysByOffer(offers map[string]*billingv1alpha1.Offer) map[string]map[s
 // services from that midnight. from is when its usage is measured from
 // (see measuredFrom).
 func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp billingv1alpha1.ServicePricingSnapshot, from time.Time, ok bool) {
-	history := run.be.Status.Offers
+	history := run.history
 	day := func(i int) time.Time { return history[i].From.UTC().Truncate(24 * time.Hour) }
 	for i := range history {
 		if !day(i).Before(c.Period.End) {
@@ -84,12 +80,12 @@ func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp bil
 		if i+1 < len(history) && !day(i+1).After(c.Period.Start) {
 			continue
 		}
-		line, found := run.childOn(history[i].Name, c)
+		line, found := run.childOn(history[i].Offer.Name, c)
 		if !found {
 			return "", billingv1alpha1.ServicePricingSnapshot{}, time.Time{}, false
 		}
 		if !ok {
-			offer, sp, from, ok = history[i].Name, line, run.measuredFrom(c, i), true
+			offer, sp, from, ok = history[i].Offer.Name, line, run.measuredFrom(c, i), true
 		}
 	}
 	return offer, sp, from, ok
@@ -103,10 +99,10 @@ func (run *accountRun) childLine(c invoicerun.ChildPeriod) (offer string, sp bil
 // measured from the move. Usage on an earlier Offer that has the child too
 // is left out of the usage lines, so it's measured with the rest.
 func (run *accountRun) measuredFrom(c invoicerun.ChildPeriod, i int) time.Time {
-	history := run.be.Status.Offers
+	history := run.history
 	from := history[i].From.UTC()
 	for j := i - 1; j >= 0 && from.After(c.Period.Start); j-- {
-		if _, found := run.childOn(history[j].Name, c); !found {
+		if _, found := run.childOn(history[j].Offer.Name, c); !found {
 			break
 		}
 		from = history[j].From.UTC()
@@ -193,7 +189,7 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 		u := invoicerun.Overage(cp, used, rate, discount)
 		u.Key, u.Meter, u.Name, u.Unit = overageKey(cp.Child), sp.Spec.Metric, lineDescription(sp), sp.Spec.PricingUnit
 		out = append(out, u)
-		rates[u.Key] = usageRate{
+		rates[periodRateKey(u.Key, cp.Period)] = usageRate{
 			serviceKey: cp.Child, pricing: sp.Name, unit: sp.Spec.PricingUnit, meter: sp.Spec.Metric,
 			parentKey: cp.Parent, location: locations[cp.Parent],
 		}
@@ -205,6 +201,12 @@ func (r *InvoiceRunReconciler) priceOverage(ctx context.Context, account types.N
 // key's plain usage, which an Offer that has the key as a plain usage line
 // bills, so the two never share line metadata or what was billed.
 func overageKey(child string) string { return child + "@overage" }
+
+// periodRateKey is what a child's line metadata is kept under for one of
+// its master's periods: a child can be on another master, or another
+// pricing, in another period, and late overage for an earlier period keeps
+// that period's.
+func periodRateKey(key string, p invoicerun.Period) string { return key + "|" + p.String() }
 
 // childRate is a child service's price for each unit above its master's
 // commitment: its one flat rate.

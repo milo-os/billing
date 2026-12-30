@@ -109,6 +109,32 @@ func TestOverage(t *testing.T) {
 	}
 }
 
+// Overage for a master period an invoice has gone out since is late, even
+// when that invoice had no overage for it; billed again from a voided
+// invoice, it isn't.
+func TestChildPeriodsLate(t *testing.T) {
+	rack := monthly("rack", "2027-01-01", 10, "100")
+	in := Input{Date: d("2027-03-01"), InvoiceDay: 1, Services: []Service{rack}}
+	power := []Child{{Key: "power", ParentKey: "rack"}}
+	late := func(reopened []Period) string {
+		var out []string
+		for _, cp := range in.ChildPeriods(d("2027-01-01"), power, []time.Time{d("2027-02-01")}, reopened) {
+			out = append(out, cp.Period.String()+" "+strconv.FormatBool(cp.Late))
+		}
+		return strings.Join(out, ", ")
+	}
+	if got, want := late(nil), "2027-01-01/2027-02-01 true, 2027-02-01/2027-03-01 false"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if got, want := late([]Period{{d("2027-01-01"), d("2027-02-01")}}), "2027-01-01/2027-02-01 false, 2027-02-01/2027-03-01 false"; got != want {
+		t.Errorf("reopened: got %s, want %s", got, want)
+	}
+	cp := ChildPeriod{Child: "power", Period: Period{d("2027-01-01"), d("2027-02-01")}, Commitment: 10, Late: true}
+	a := &account{t: t, invoiceDay: 1}
+	a.expectWithUsage("2027-03-01", []PricedUsage{Overage(cp, rat("12"), rat("150"), 0)},
+		"Usage LateOverage power 1 Jan 2027..31 Jan 2027 300.00")
+}
+
 // Overage bills once for its master's period, and late usage tops it up.
 func TestOverageLines(t *testing.T) {
 	cp := ChildPeriod{Child: "power", Parent: "rack", Period: Period{d("2027-01-01"), d("2027-02-01")}, Commitment: 10}

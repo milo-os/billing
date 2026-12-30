@@ -157,9 +157,11 @@ type PricedUsage struct {
 	AmountBeforeDiscounts *big.Rat
 	Discount              *big.Rat
 	// Overage is set for a child service's usage above its master's
-	// Commitment, over one of the master's periods (see Overage).
+	// Commitment, over one of the master's periods (see Overage), and Late
+	// when an invoice has gone out since that period ended.
 	Overage    bool
 	Commitment int64
+	Late       bool
 }
 
 // BilledLine is what an invoice that isn't voided already billed for a

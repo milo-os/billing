@@ -36,6 +36,9 @@ type accountRun struct {
 	// children its child services on any of them.
 	offers   map[string]*billingv1alpha1.Offer
 	children []invoicerun.Child
+	// history is the Offers the run bills from, oldest first, with the one
+	// the account is moving onto, or a preview proposes, last.
+	history []invoicerun.OfferAt
 	// places is what customers call each Location the services are at.
 	places map[string]string
 	// separate is the account's separate invoices that bill services. What

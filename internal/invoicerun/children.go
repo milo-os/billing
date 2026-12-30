@@ -27,6 +27,11 @@ type ChildPeriod struct {
 	// Commitment is the master's quantity for the period: what the child
 	// is measured against.
 	Commitment int64
+	// Late is set when an invoice has gone out since the period ended:
+	// anything billed for it now arrived late, whether or not that
+	// invoice had an overage line for it. A period a voided invoice
+	// reopened isn't late: it's billed again.
+	Late bool
 }
 
 // ChildPeriods returns the periods of their masters each child is measured
@@ -59,12 +64,15 @@ func (in Input) ChildPeriods(usageStartsAt time.Time, children []Child, invoiced
 				if p.End.After(date) || p.Start.Before(usageDay) {
 					continue
 				}
-				open := len(invoiced) == 0 || p.End.Add(LateUsageWindow).After(previous) ||
-					slices.ContainsFunc(reopened, func(r Period) bool { return r.Start.Before(p.End) && r.End.After(p.Start) })
-				if !open {
+				again := slices.ContainsFunc(reopened, func(r Period) bool { return r.Start.Before(p.End) && r.End.After(p.Start) })
+				if len(invoiced) > 0 && !p.End.Add(LateUsageWindow).After(previous) && !again {
 					continue
 				}
-				out = append(out, ChildPeriod{Child: c.Key, Parent: c.ParentKey, Period: p.Period, Commitment: p.terms.Quantity})
+				out = append(out, ChildPeriod{
+					Child: c.Key, Parent: c.ParentKey, Period: p.Period, Commitment: p.terms.Quantity,
+					// Billed again from a voided invoice, it isn't late.
+					Late: len(invoiced) > 0 && !p.End.After(previous) && !again,
+				})
 			}
 		}
 	}
@@ -95,6 +103,7 @@ func Overage(cp ChildPeriod, usage, rate *big.Rat, discountPercent int64) Priced
 		Discount:              new(big.Rat).Mul(amount, big.NewRat(discountPercent, 100)),
 		Overage:               true,
 		Commitment:            cp.Commitment,
+		Late:                  cp.Late,
 	}
 }
 

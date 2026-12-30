@@ -4,6 +4,7 @@ package controller
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -313,6 +314,60 @@ func TestInvoiceRunMeasuresANewAccountsFirstMasterPeriod(t *testing.T) {
 	reconcileRun(t, cl, usage, "2026-12-15T11:00:03Z")
 	if got := showDraft(onlyUpcoming(t, cl, "2027-01-15")); !strings.Contains(got, "Power Overage, above 2 kW committed 225.00 2026-12-15/2027-01-15") {
 		t.Fatalf("15 January has no overage for the first rack period:\n%s", got)
+	}
+}
+
+// A child moved to another master keeps the master, location and pricing
+// it had in each period: late overage for an earlier period is under the
+// master it was measured against then.
+func TestInvoiceRunKeepsEachPeriodsMaster(t *testing.T) {
+	cl := switched(t)
+	committedPower(t, cl, true)
+	moveTo(t, cl, "acme-v2", "2027-02-15", func(o *billingv1alpha1.Offer) {
+		cage := *o.Spec.ServicePricings[0].DeepCopy()
+		cage.Name, cage.Key, cage.Quantity = "cage-v1", "cage", 3
+		o.Spec.ServicePricings = append(o.Spec.ServicePricings, cage)
+		for i := range o.Spec.ServicePricings {
+			if o.Spec.ServicePricings[i].ParentKey != "" {
+				o.Spec.ServicePricings[i].ParentKey = "cage"
+			}
+		}
+	})
+	usage := &powerUsage{peak: map[string]string{"2027-01-15": "3.5"}}
+	toFebruary(t, cl, usage)
+	usage.peak = map[string]string{"2027-01-15": "4", "2027-02-15": "4"}
+	reconcileRun(t, cl, usage, "2027-02-15T04:00:01Z")
+	parents := map[string]string{}
+	for _, l := range getDraft(t, cl, "acme-2027-03-15").Spec.Lines {
+		if l.ServiceKey == "power-overage" {
+			parents[l.Period.Start.UTC().Format(time.DateOnly)] = l.ParentKey + " " + l.Amount
+		}
+	}
+	if want := map[string]string{"2027-01-15": "rack 75.00", "2027-02-15": "cage 150.00"}; !maps.Equal(parents, want) {
+		t.Errorf("overage by period = %v, want %v", parents, want)
+	}
+}
+
+// A preview of an Offer change that drops the child part way through a
+// master period measures it as the invoice will: not for that period.
+func TestChildLineFollowsAProposedOffer(t *testing.T) {
+	with := &billingv1alpha1.Offer{ObjectMeta: metav1.ObjectMeta{Name: "acme-v1"}, Spec: billingv1alpha1.OfferSpec{
+		ServicePricings: []billingv1alpha1.ServicePricingSnapshot{powerOverage()},
+	}}
+	without := &billingv1alpha1.Offer{ObjectMeta: metav1.ObjectMeta{Name: "acme-v2"}}
+	history := []invoicerun.OfferAt{{Offer: with, From: runDay("2026-12-15")}, {Offer: without, From: runDay("2027-01-25")}}
+	byName, children := offersAndChildren(history)
+	run := &accountRun{
+		be:      &billingv1alpha1.BillingEntitlement{Status: billingv1alpha1.BillingEntitlementStatus{Offers: []billingv1alpha1.OfferPeriod{{Name: "acme-v1", From: metav1.NewTime(runDay("2026-12-15"))}}}},
+		history: history, offers: byName, children: children,
+	}
+	cp := invoicerun.ChildPeriod{Child: "power-overage", Parent: "rack", Period: invoicerun.Period{Start: runDay("2027-01-15"), End: runDay("2027-02-15")}}
+	if _, _, _, ok := run.childLine(cp); ok {
+		t.Error("measured over a period the proposed Offer drops the child in")
+	}
+	cp.Period = invoicerun.Period{Start: runDay("2026-12-15"), End: runDay("2027-01-15")}
+	if offer, _, _, ok := run.childLine(cp); !ok || offer != "acme-v1" {
+		t.Errorf("the period before the change: offer %q, ok %v", offer, ok)
 	}
 }
 

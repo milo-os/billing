@@ -290,7 +290,7 @@ func (r *InvoiceRunReconciler) accountRun(ctx context.Context, be *billingv1alph
 	if err != nil {
 		return nil, 0, err
 	}
-	byName, children := offersAndChildren(be, offers)
+	byName, children := offersAndChildren(offers)
 	anchor, retry, err := r.periodAnchor(ctx, be)
 	if err != nil || retry > 0 {
 		return nil, retry, err
@@ -312,7 +312,7 @@ func (r *InvoiceRunReconciler) accountRun(ctx context.Context, be *billingv1alph
 	}
 	run = &accountRun{
 		be: be, now: now, own: start.own, since: start.since, billedBefore: billedBefore, usageStart: usageStart,
-		services: services, pricings: pricings, separate: separate, offers: byName, children: children,
+		services: services, pricings: pricings, separate: separate, offers: byName, children: children, history: offers,
 	}
 	if run.voided, err = r.voidedDrafts(ctx, be.Namespace); err != nil {
 		return nil, 0, err
@@ -973,7 +973,11 @@ func invoiceLines(lines []invoicerun.Line, run *accountRun, rates map[string]usa
 		}
 		pricing := serviceOf[l.Key].Pricing
 		il.ServiceKey, il.Location = l.Key, serviceOf[l.Key].Location
-		if r, ok := rates[l.Key]; ok {
+		r, ok := rates[periodRateKey(l.Key, l.Period)]
+		if !ok {
+			r, ok = rates[l.Key]
+		}
+		if ok {
 			pricing, il.ServiceKey, il.Rate, il.Unit, il.Location = r.pricing, r.serviceKey, r.rate, r.unit, r.location
 			il.ParentKey = r.parentKey
 		}
