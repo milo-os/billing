@@ -408,7 +408,8 @@ spec:
                             whether it's flat or tiered, and tier bounds. A OneTime or Recurring
                             pricing must match it in everything but its amount and displayName:
                             serviceRef, pricingUnit, trigger, interval and locations. Either kind
-                            has its list pricing's sku and tax.
+                            has its list pricing's sku and tax. When the list pricing gets another
+                            location, this one can too, but doesn't have to.
 
                             Billing doesn't change with basedOn: it records which list price the
                             customer's price replaces, so portals can show them side by side.
@@ -460,8 +461,9 @@ spec:
                             Location, or at any billing sells from.
 
                             Each is a Milo Location on the platform control plane, of a class
-                            billing sells from. The amount is the same at all of them. A new place
-                            means a new pricing, with the same sku, as any change to a price does.
+                            billing sells from. The amount is the same at all of them. Places can
+                            be added later, but not removed: an Offer may have the fee there. A
+                            pricing created without locations can't be given any.
                           items:
                             description: |-
                               PricingLocation is a place a fee is sold at. It's an object so a place can

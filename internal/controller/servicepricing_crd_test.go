@@ -4,6 +4,10 @@ package controller
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -108,5 +112,68 @@ var _ = Describe("ServicePricing locations", func() {
 		err := k8sClient.Create(ctx, sp)
 		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
 		Expect(err.Error()).To(ContainSubstring("locations is only allowed for OneTime and Recurring"))
+	})
+
+	It("lets a fee be sold at more places, and at no fewer", func() {
+		sp := rack("more-places", "us-central-1", "us-east-1")
+		Expect(k8sClient.Create(ctx, sp)).To(Succeed())
+
+		more := rack("", "us-west-1", "us-east-1", "us-central-1").Spec.Locations
+		sp.Spec.Locations = more
+		Expect(k8sClient.Update(ctx, sp)).To(Succeed())
+
+		for _, fewer := range [][]billingv1alpha1.PricingLocation{more[:1], nil} {
+			sp.Spec.Locations = fewer
+			err := k8sClient.Update(ctx, sp)
+			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+			Expect(err.Error()).To(ContainSubstring("locations can only be added to"))
+		}
+	})
+
+	It("refuses places for a fee created without any", func() {
+		sp := rack("anywhere")
+		Expect(k8sClient.Create(ctx, sp)).To(Succeed())
+		sp.Spec.Locations = rack("", "us-central-1").Spec.Locations
+		err := k8sClient.Update(ctx, sp)
+		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+	})
+
+	It("refuses any other change, and setting what wasn't set", func() {
+		sp := rack("fixed", "us-central-1")
+		Expect(k8sClient.Create(ctx, sp)).To(Succeed())
+		for _, change := range []func(*billingv1alpha1.ServicePricingSpec){
+			func(s *billingv1alpha1.ServicePricingSpec) { s.Amount = "1200.00" },
+			func(s *billingv1alpha1.ServicePricingSpec) { s.Interval = billingv1alpha1.ChargeIntervalAnnual },
+			func(s *billingv1alpha1.ServicePricingSpec) { s.SKU = "DC-CAB-01" },
+			func(s *billingv1alpha1.ServicePricingSpec) {
+				s.Tax = &billingv1alpha1.PricingTax{Code: "txcd_10103001"}
+			},
+		} {
+			changed := sp.DeepCopy()
+			change(&changed.Spec)
+			changed.Spec.Locations = rack("", "us-central-1", "us-east-1").Spec.Locations
+			err := k8sClient.Update(ctx, changed)
+			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+			Expect(err.Error()).To(ContainSubstring("only locations can be added to a ServicePricing"))
+		}
+	})
+
+	// A field added to the spec has to be added to the rule that keeps the
+	// rest of it from changing.
+	It("keeps every other field from changing", func() {
+		crd, err := os.ReadFile(filepath.Join("..", "..", "config", "base", "crd", "bases", "billing.miloapis.com_servicepricings.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		rule := strings.Join(strings.Fields(string(crd)), " ")
+		spec := reflect.TypeFor[billingv1alpha1.ServicePricingSpec]()
+		for i := range spec.NumField() {
+			name, rest, _ := strings.Cut(spec.Field(i).Tag.Get("json"), ",")
+			if name == "locations" {
+				continue
+			}
+			Expect(rule).To(ContainSubstring("self.%[1]s == oldSelf.%[1]s", name), "spec.%s can change", name)
+			if strings.Contains(rest, "omitempty") {
+				Expect(rule).To(ContainSubstring("has(self.%[1]s) == has(oldSelf.%[1]s)", name), "spec.%s can be set or unset", name)
+			}
+		}
 	})
 })

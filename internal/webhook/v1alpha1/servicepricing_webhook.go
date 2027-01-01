@@ -60,10 +60,10 @@ func (r *servicePricingWebhook) ValidateCreate(ctx context.Context, obj *billing
 }
 
 // ValidateUpdate implements admission.Validator.
-func (r *servicePricingWebhook) ValidateUpdate(_ context.Context, oldObj, newObj *billingv1alpha1.ServicePricing) (admission.Warnings, error) {
+func (r *servicePricingWebhook) ValidateUpdate(ctx context.Context, oldObj, newObj *billingv1alpha1.ServicePricing) (admission.Warnings, error) {
 	servicePricingLog.Info("validating update", "name", newObj.GetName(), "namespace", newObj.GetNamespace())
 
-	if errs := validation.ValidateServicePricingUpdate(oldObj, newObj); len(errs) > 0 {
+	if errs := validation.ValidateServicePricingUpdate(ctx, r.client, oldObj, newObj, r.locationClasses); len(errs) > 0 {
 		return nil, errors.NewInvalid(
 			newObj.GetObjectKind().GroupVersionKind().GroupKind(),
 			newObj.Name,

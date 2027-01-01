@@ -685,7 +685,7 @@ func TestValidateServicePricingUpdate(t *testing.T) {
 	t.Run("metadata change ok", func(t *testing.T) {
 		updated := old.DeepCopy()
 		updated.Finalizers = []string{"billing.miloapis.com/provider"}
-		if errs := ValidateServicePricingUpdate(old, updated); len(errs) != 0 {
+		if errs := ValidateServicePricingUpdate(context.Background(), newPricingClient(), old, updated, sellFrom); len(errs) != 0 {
 			t.Errorf("unexpected errors: %v", errs)
 		}
 	})
@@ -693,7 +693,7 @@ func TestValidateServicePricingUpdate(t *testing.T) {
 	t.Run("rate change rejected", func(t *testing.T) {
 		updated := old.DeepCopy()
 		updated.Spec.Rates[0].Flat = "0.030"
-		if errs := ValidateServicePricingUpdate(old, updated); len(errs) != 1 {
+		if errs := ValidateServicePricingUpdate(context.Background(), newPricingClient(), old, updated, sellFrom); len(errs) != 1 {
 			t.Errorf("got %d errors, want 1: %v", len(errs), errs)
 		}
 	})
@@ -787,6 +787,54 @@ func TestValidateServicePricingCreate_Locations(t *testing.T) {
 	}
 	if err := ValidateServicePricingCreate(ctx, bare, rack(), sellFrom).ToAggregate(); err != nil {
 		t.Errorf("a price without locations: %v", err)
+	}
+}
+
+// A fee can be sold at more places without a new price, and nothing else
+// about it can change.
+func TestValidateServicePricingUpdate_Locations(t *testing.T) {
+	list := recurringPrice("rack-v1", "us-central-1", "chi-1", "closed-1")
+	c := newPricingClient(
+		testLocation("us-central-1", "datum-managed", ""),
+		testLocation("us-east-1", "datum-managed", ""),
+		testLocation("chi-1", "datum-colocation", ""),
+		testLocation("customer-dc", "acme-own", ""),
+		list,
+	)
+	own := func(locations ...string) *billingv1alpha1.ServicePricing {
+		sp := recurringPrice("contract-acme-rack-1", locations...)
+		sp.Spec.BasedOn, sp.Spec.Amount = list.Name, "900"
+		return sp
+	}
+	dearer := recurringPrice("rack-v1", "chi-1", "us-east-1")
+	dearer.Spec.Amount = "1200"
+	for _, tc := range []struct {
+		name     string
+		old, new *billingv1alpha1.ServicePricing
+		wantErr  string
+	}{
+		{"another place", recurringPrice("rack-v1", "chi-1"), recurringPrice("rack-v1", "us-east-1", "chi-1"), ""},
+		{"another place, when one it had is gone", list, recurringPrice("rack-v1", "us-central-1", "chi-1", "closed-1", "us-east-1"), ""},
+		{"another order", recurringPrice("rack-v1", "chi-1", "us-east-1"), recurringPrice("rack-v1", "us-east-1", "chi-1"), ""},
+		{"a place that doesn't exist", recurringPrice("rack-v1", "chi-1"), recurringPrice("rack-v1", "chi-1", "mars-1"), `spec.locations[1].name: Invalid value: "mars-1": no Location has this name`},
+		{"a customer's own place", recurringPrice("rack-v1", "chi-1"), recurringPrice("rack-v1", "chi-1", "customer-dc"), "doesn't sell from Locations of class"},
+		{"one place fewer", recurringPrice("rack-v1", "chi-1", "us-east-1"), recurringPrice("rack-v1", "chi-1"), "us-east-1 can't be removed"},
+		{"one place for another", recurringPrice("rack-v1", "chi-1"), recurringPrice("rack-v1", "us-east-1"), "chi-1 can't be removed"},
+		{"no places any more", recurringPrice("rack-v1", "chi-1"), recurringPrice("rack-v1"), "chi-1 can't be removed"},
+		{"a place for a fee sold anywhere", recurringPrice("support-v1"), recurringPrice("support-v1", "chi-1"), "created without locations"},
+		{"another place and another amount", recurringPrice("rack-v1", "chi-1"), dearer, "only locations can be added"},
+		{"a customer's price, where its list price is now", own("chi-1"), own("chi-1", "us-central-1"), ""},
+		{"a customer's price, where its list price isn't", own("chi-1"), own("chi-1", "us-east-1"), "rack-v1, which this pricing is based on, isn't sold there"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ValidateServicePricingUpdate(context.Background(), c, tc.old, tc.new, sellFrom).ToAggregate()
+			switch {
+			case tc.wantErr == "" && got != nil:
+				t.Errorf("unexpected error: %v", got)
+			case tc.wantErr != "" && (got == nil || !strings.Contains(got.Error(), tc.wantErr)):
+				t.Errorf("error = %v, want it to contain %q", got, tc.wantErr)
+			}
+		})
 	}
 }
 

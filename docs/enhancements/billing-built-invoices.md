@@ -670,6 +670,14 @@ platform control plane whose class it sells from
 price is sold where its list price is. Each entry is an object, so a place
 can have its own amount when a price needs one.
 
+A price can be sold at more places without a new one: Locations can be added
+to a price that lists some, at the same amount. They're the only part of a
+price that can change, and they can't be removed, as an Offer may have the
+fee there. Offers that are already published don't change. When a list price
+gets another Location, a customer's own price based on it can too, but
+doesn't have to. For a price taxed at its facility, the provider needs the
+new facility's address before it can invoice a line there.
+
 An Offer line names its `location`, so one price can be on an Offer once for
 each place, with its own quantity, discount and dates. It has to when the
 price lists where it's sold. The line's key is the price's name and the
