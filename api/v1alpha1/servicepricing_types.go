@@ -23,7 +23,8 @@ import (
 // pricing basedOn names, with only its rate amounts (Usage) or its amount
 // (OneTime and Recurring) changed.
 //
-// The spec is immutable: a new price is a new ServicePricing.
+// A new price is a new ServicePricing: once created, the only change a spec
+// takes is more locations for a fee that lists them, at the same amount.
 //
 // +kubebuilder:validation:XValidation:rule="self.chargeType != 'Usage' || (has(self.metric) && has(self.pricingUnit) && has(self.rates))",message="Usage ServicePricing requires metric, pricingUnit, and rates"
 // +kubebuilder:validation:XValidation:rule="self.chargeType == 'Usage' || !has(self.unitConversion)",message="unitConversion is only allowed for Usage ServicePricing"
@@ -148,8 +149,9 @@ type ServicePricingSpec struct {
 	// Location, or at any billing sells from.
 	//
 	// Each is a Milo Location on the platform control plane, of a class
-	// billing sells from. The amount is the same at all of them. A new place
-	// means a new pricing, with the same sku, as any change to a price does.
+	// billing sells from. The amount is the same at all of them. Places can
+	// be added later, but not removed: an Offer may have the fee there. A
+	// pricing created without locations can't be given any.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MinItems=1
@@ -179,7 +181,8 @@ type ServicePricingSpec struct {
 	// whether it's flat or tiered, and tier bounds. A OneTime or Recurring
 	// pricing must match it in everything but its amount and displayName:
 	// serviceRef, pricingUnit, trigger, interval and locations. Either kind
-	// has its list pricing's sku and tax.
+	// has its list pricing's sku and tax. When the list pricing gets another
+	// location, this one can too, but doesn't have to.
 	//
 	// Billing doesn't change with basedOn: it records which list price the
 	// customer's price replaces, so portals can show them side by side.
@@ -320,7 +323,8 @@ type ServicePricing struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec is immutable; create a new ServicePricing for a new price"
+	// +kubebuilder:validation:XValidation:rule="self.chargeType == oldSelf.chargeType && has(self.serviceRef) == has(oldSelf.serviceRef) && (!has(self.serviceRef) || self.serviceRef == oldSelf.serviceRef) && self.currency == oldSelf.currency && has(self.displayName) == has(oldSelf.displayName) && (!has(self.displayName) || self.displayName == oldSelf.displayName) && has(self.description) == has(oldSelf.description) && (!has(self.description) || self.description == oldSelf.description) && has(self.notes) == has(oldSelf.notes) && (!has(self.notes) || self.notes == oldSelf.notes) && has(self.sku) == has(oldSelf.sku) && (!has(self.sku) || self.sku == oldSelf.sku) && has(self.tax) == has(oldSelf.tax) && (!has(self.tax) || self.tax == oldSelf.tax) && has(self.metric) == has(oldSelf.metric) && (!has(self.metric) || self.metric == oldSelf.metric) && has(self.pricingUnit) == has(oldSelf.pricingUnit) && (!has(self.pricingUnit) || self.pricingUnit == oldSelf.pricingUnit) && has(self.unitConversion) == has(oldSelf.unitConversion) && (!has(self.unitConversion) || self.unitConversion == oldSelf.unitConversion) && has(self.rates) == has(oldSelf.rates) && (!has(self.rates) || self.rates == oldSelf.rates) && has(self.amount) == has(oldSelf.amount) && (!has(self.amount) || self.amount == oldSelf.amount) && has(self.trigger) == has(oldSelf.trigger) && (!has(self.trigger) || self.trigger == oldSelf.trigger) && has(self.interval) == has(oldSelf.interval) && (!has(self.interval) || self.interval == oldSelf.interval) && has(self.basedOn) == has(oldSelf.basedOn) && (!has(self.basedOn) || self.basedOn == oldSelf.basedOn)",message="only locations can be added to a ServicePricing; create a new one for a new price"
+	// +kubebuilder:validation:XValidation:rule="has(self.locations) == has(oldSelf.locations) && (!has(oldSelf.locations) || oldSelf.locations.all(l, l in self.locations))",message="locations can only be added to, on a ServicePricing that has some"
 	Spec   ServicePricingSpec   `json:"spec,omitempty"`
 	Status ServicePricingStatus `json:"status,omitempty"`
 }

@@ -28,7 +28,8 @@ import (
 // pricing basedOn names, with only its rate amounts (Usage) or its amount
 // (OneTime and Recurring) changed.
 //
-// The spec is immutable: a new price is a new ServicePricing.
+// A new price is a new ServicePricing: once created, the only change a spec
+// takes is more locations for a fee that lists them, at the same amount.
 type ServicePricingSpecApplyConfiguration struct {
 	// ChargeType distinguishes Usage, OneTime, and Recurring pricing.
 	ChargeType *apiv1alpha1.ChargeType `json:"chargeType,omitempty"`
@@ -93,8 +94,9 @@ type ServicePricingSpecApplyConfiguration struct {
 	// Location, or at any billing sells from.
 	//
 	// Each is a Milo Location on the platform control plane, of a class
-	// billing sells from. The amount is the same at all of them. A new place
-	// means a new pricing, with the same sku, as any change to a price does.
+	// billing sells from. The amount is the same at all of them. Places can
+	// be added later, but not removed: an Offer may have the fee there. A
+	// pricing created without locations can't be given any.
 	Locations []PricingLocationApplyConfiguration `json:"locations,omitempty"`
 	// Trigger identifies when a OneTime charge fires.
 	Trigger *apiv1alpha1.ChargeTrigger `json:"trigger,omitempty"`
@@ -111,7 +113,8 @@ type ServicePricingSpecApplyConfiguration struct {
 	// whether it's flat or tiered, and tier bounds. A OneTime or Recurring
 	// pricing must match it in everything but its amount and displayName:
 	// serviceRef, pricingUnit, trigger, interval and locations. Either kind
-	// has its list pricing's sku and tax.
+	// has its list pricing's sku and tax. When the list pricing gets another
+	// location, this one can too, but doesn't have to.
 	//
 	// Billing doesn't change with basedOn: it records which list price the
 	// customer's price replaces, so portals can show them side by side.

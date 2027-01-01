@@ -163,16 +163,59 @@ func locationNames(locations []billingv1alpha1.PricingLocation) string {
 	return strings.Join(names, ", ")
 }
 
-// ValidateServicePricingUpdate validates a ServicePricing on update. The
-// spec can't change after create: a new price is a new ServicePricing, so a
-// pricing's name always means one price to the Offers that snapshot it.
-func ValidateServicePricingUpdate(oldSP, newSP *billingv1alpha1.ServicePricing) field.ErrorList {
+// ValidateServicePricingUpdate validates a ServicePricing on update. A new
+// price is a new ServicePricing, so a pricing's name always means one price
+// to the Offers that snapshot it. The one change a spec takes is more
+// Locations for a fee that lists them: the new ones are checked as they are
+// on create, and a customer's own price can only add its list pricing's.
+func ValidateServicePricingUpdate(
+	ctx context.Context,
+	c client.Client,
+	oldSP, newSP *billingv1alpha1.ServicePricing,
+	locationClasses []string,
+) field.ErrorList {
+	if apiequality.Semantic.DeepEqual(oldSP.Spec, newSP.Spec) {
+		return nil
+	}
+	fldPath := field.NewPath("spec")
+	locationsPath := fldPath.Child("locations")
+
+	samePlaces := newSP.Spec.DeepCopy()
+	samePlaces.Locations = oldSP.Spec.Locations
+	if !apiequality.Semantic.DeepEqual(oldSP.Spec, *samePlaces) {
+		return field.ErrorList{field.Forbidden(fldPath,
+			"only locations can be added to a ServicePricing; create a new one for a new price")}
+	}
+	if len(oldSP.Spec.Locations) == 0 {
+		return field.ErrorList{field.Forbidden(locationsPath,
+			"a ServicePricing created without locations can't be given any; create a new one")}
+	}
+	for _, l := range oldSP.Spec.Locations {
+		if !slices.Contains(newSP.Spec.Locations, l) {
+			return field.ErrorList{field.Forbidden(locationsPath,
+				fmt.Sprintf("%s can't be removed or changed; locations can only be added", l.Name))}
+		}
+	}
+
+	var list billingv1alpha1.ServicePricing
+	if newSP.Spec.BasedOn != "" {
+		key := client.ObjectKey{Namespace: newSP.Namespace, Name: newSP.Spec.BasedOn}
+		if err := c.Get(ctx, key, &list); err != nil {
+			return field.ErrorList{field.InternalError(fldPath.Child("basedOn"), fmt.Errorf("reading ServicePricing: %w", err))}
+		}
+	}
 	var allErrs field.ErrorList
-	if !apiequality.Semantic.DeepEqual(oldSP.Spec, newSP.Spec) {
-		allErrs = append(allErrs, field.Forbidden(
-			field.NewPath("spec"),
-			"ServicePricing spec is immutable; create a new ServicePricing for a new price",
-		))
+	for i, l := range newSP.Spec.Locations {
+		if slices.Contains(oldSP.Spec.Locations, l) {
+			continue
+		}
+		path := locationsPath.Index(i).Child("name")
+		if newSP.Spec.BasedOn != "" && !slices.Contains(list.Spec.Locations, l) {
+			allErrs = append(allErrs, field.Invalid(path, l.Name, fmt.Sprintf(
+				"%s, which this pricing is based on, isn't sold there; it's sold at %s", list.Name, locationNames(list.Spec.Locations))))
+			continue
+		}
+		allErrs = append(allErrs, validateSellLocation(ctx, c, locationClasses, l.Name, path)...)
 	}
 	return allErrs
 }
