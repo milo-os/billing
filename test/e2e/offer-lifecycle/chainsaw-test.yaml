@@ -70,14 +70,14 @@ spec:
                   (contains($error, 'no MeterDefinition')): true
 
     - name: reject-pricing-rate-change
-      description: Verify that a ServicePricing's spec can't change after create.
+      description: Verify that a ServicePricing's rates can't change after create.
       try:
         - apply:
             file: test-data/change-pricing-rate.yaml
             expect:
               - check:
                   ($error != null): true
-                  (contains($error, 'immutable')): true
+                  (contains($error, 'only locations can be added to a ServicePricing')): true
 
     - name: create-draft-offer
       description: Create a Draft Offer referencing the ServicePricing.
